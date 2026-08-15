@@ -5,11 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,11 +29,17 @@ import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.DatabaseConnection;
 import org.dbunit.database.DatabaseDataSourceConnection;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.InMemoryDatabaseConnection;
 import org.dbunit.database.MockDatabaseConnection;
 import org.dbunit.database.connection.AutoCommitOffWarning;
 import org.dbunit.database.connection.ClosedConnectionHandedOutWarning;
 import org.dbunit.database.connection.ClosedFixedConnectionWarning;
 import org.dbunit.database.connection.LeftOpenConnectionWarning;
+import org.dbunit.database.rowcount.ClearRowCountCheckSystemProperties;
+import org.dbunit.database.rowcount.RowCountCheck;
+import org.dbunit.database.rowcount.RowCountDifference;
+import org.dbunit.database.rowcount.RowCountSnapshot;
+import org.dbunit.database.rowcount.UnexpectedRowCountException;
 import org.dbunit.database.statement.IBatchStatement;
 import org.dbunit.database.statement.MockBatchStatement;
 import org.dbunit.database.statement.MockStatementFactory;
@@ -63,6 +72,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
 @ExtendWith(MockitoExtension.class)
+@ClearRowCountCheckSystemProperties
 class DefaultPrepAndExpectedTestCaseTest
 {
     @Mock
@@ -3248,6 +3258,625 @@ class DefaultPrepAndExpectedTestCaseTest
                 .containsExactly(new Column("COL2", DataType.VARCHAR));
     }
 
+    @Test
+    void testPostTest_testersListenerEnablesTheRowCountCheck_failsWhenARowIsLeftBehind()
+            throws Exception
+    {
+        final MockDatabaseConnection connectionGainingARow = makeConnectionWhoseTableGainsARow();
+        final IDatabaseTester ownTester = new DefaultDatabaseTester(connectionGainingARow);
+        ownTester.setOperationListener(new RowCountCheckEnablingListener());
+        final DefaultPrepAndExpectedTestCase testCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, ownTester);
+        testCase.preTest();
+
+        final Throwable thrown = catchThrowable(() -> testCase.postTest());
+
+        assertThat(thrown)
+                .as("A row left behind must fail the test when the tester's own listener enables"
+                        + " the row count check on the connection it is told about, as it does"
+                        + " when the tester drives onSetup() and onTearDown() itself.")
+                .isInstanceOf(UnexpectedRowCountException.class);
+    }
+
+    @Test
+    void testPreTest_testersListenerHasItsOwnListener_toldBeforeTheTableListIsFirstRead()
+            throws Exception
+    {
+        final List<String> events = new ArrayList<>();
+        final MockDatabaseConnection connectionGainingARow = makeConnectionWhoseTableGainsARow();
+        Mockito.lenient().doAnswer(invocation ->
+        {
+            events.add("createDataSet");
+            return invocation.callRealMethod();
+        }).when(connectionGainingARow).createDataSet();
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        Mockito.doAnswer(invocation ->
+        {
+            events.add("connectionRetrieved");
+            return null;
+        }).when(testersListener).connectionRetrieved(Mockito.any(IDatabaseConnection.class));
+        final IDatabaseTester ownTester = new DefaultDatabaseTester(connectionGainingARow);
+        ownTester.setOperationListener(testersListener);
+        final DefaultPrepAndExpectedTestCase testCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, ownTester);
+        connectionGainingARow.getConfig().setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+
+        testCase.preTest();
+
+        assertThat(events).first()
+                .as("The first read of the connection's tables builds the metadata the connection"
+                        + " keeps, from the configuration in force at that moment, so the"
+                        + " listener that may configure it must have been told before.")
+                .isEqualTo("connectionRetrieved");
+    }
+
+    @Test
+    void testSetUp_rowCountCheckEnabled_capturesTheBaselineBeforeSettingUpData() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final DatabaseOperation setUpOperation = Mockito.mock(DatabaseOperation.class);
+        tc.setRowCountCheck(mockRowCountCheck);
+        databaseTester.setSetUpOperation(setUpOperation);
+
+        tc.setUp();
+
+        final InOrder inOrder = Mockito.inOrder(mockRowCountCheck, setUpOperation);
+        inOrder.verify(mockRowCountCheck).capture(Mockito.any(), Mockito.any(IDataSet[].class));
+        inOrder.verify(setUpOperation).execute(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void testTearDown_rowCountCheckEnabledAndARowLeftBehind_throwsUnexpectedRowCountException()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        testCase.setUp();
+
+        final Throwable thrown = catchThrowable(() -> testCase.tearDown());
+
+        assertThat(thrown)
+                .as("A test driven through the legacy hooks must fail for a row left behind.")
+                .isInstanceOf(UnexpectedRowCountException.class);
+    }
+
+    @Test
+    void testSetUp_setupDataFails_discardsTheBaselineSoTearDownVerifiesNothing() throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        final DatabaseUnitException prepFailure = new DatabaseUnitException("The prep failed.");
+        testCase.getDatabaseTester()
+                .setSetUpOperation(new FailingDatabaseOperation(prepFailure));
+
+        assertThatThrownBy(() -> testCase.setUp()).as("The prep failure propagates unchanged.")
+                .isSameAs(prepFailure);
+
+        assertThatCode(() -> testCase.tearDown())
+                .as("The rows of a half done prep are no finding on top of the prep failure.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testTearDownThrowable_testFailedAndARowLeftBehind_throwsOnlyTheTestFailure()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        testCase.setUp();
+        final AssertionError testFailure = new AssertionError("The test failed.");
+
+        final Throwable thrown = catchThrowable(() -> testCase.tearDown(testFailure));
+
+        assertThat(thrown).as("The test failure in flight must be the one thrown.")
+                .isSameAs(testFailure);
+        assertThat(thrown.getSuppressed())
+                .as("A failed test gets no row count failure on top of its own.").isEmpty();
+    }
+
+    @Test
+    void testTearDown_afterRunTest_verifiesNoRowCountAgain() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.runTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {}, () -> null);
+
+        tc.tearDown();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(1)).verify(Mockito.eq(baseline),
+                Mockito.any());
+    }
+
+    @Test
+    void testSetUp_rowCountCheckDisabled_capturesNoBaseline() throws Exception
+    {
+        final MockDatabaseConnection connectionGainingARow = makeConnectionWhoseTableGainsARow();
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(connectionGainingARow));
+
+        testCase.setUp();
+        testCase.tearDown();
+
+        Mockito.verify(connectionGainingARow, Mockito.never()).getRowCount(Mockito.anyString());
+    }
+
+    @Test
+    void testPreTest_rowCountCheckEnabledAfterSetUp_keepsTheBaselineOfSetUp() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = makeMockRowCountCheckWithABaseline();
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.setUp();
+
+        tc.preTest();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(1)).capture(Mockito.any(), Mockito.any(IDataSet[].class));
+    }
+
+    @Test
+    void testSetUp_rowCountCheckEnabledAfterPreTest_keepsTheBaselineOfPreTest() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = makeMockRowCountCheckWithABaseline();
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+
+        tc.setUp();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(1)).capture(Mockito.any(), Mockito.any(IDataSet[].class));
+    }
+
+    @Test
+    void testPreTest_rowCountCheckEnabledAfterPostTest_capturesAFreshBaseline() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = makeMockRowCountCheckWithABaseline();
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+        tc.postTest();
+
+        tc.preTest();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(2)).capture(Mockito.any(), Mockito.any(IDataSet[].class));
+    }
+
+    @Test
+    void testPreTest_anotherSchemaOfTheSearchPathHoldsAPrepTable_failsBeforeSettingUpTheData()
+            throws Exception
+    {
+        final IDatabaseConnection connection = makeConnectionWhoseCurrentSchemaLacksAccount();
+        try
+        {
+            final DatabaseOperation setUpOperation = Mockito.mock(DatabaseOperation.class);
+            final DefaultPrepAndExpectedTestCase testCase =
+                    makeCheckedTestCase(connection, setUpOperation);
+            testCase.setPrepDs(new DefaultDataSet(new DefaultTable("ACCOUNT")));
+
+            final Throwable thrown = catchThrowable(() -> testCase.preTest());
+
+            assertThat(thrown)
+                    .as("A prep table that the current schema lacks and another schema of the"
+                            + " search path holds must fail the test, naming that schema.")
+                    .isExactlyInstanceOf(DatabaseUnitException.class)
+                    .hasMessageContaining("ACCOUNT, which schema PUBLIC holds")
+                    .hasMessageContaining("new DatabaseConnection(connection, \"PUBLIC\")");
+            Mockito.verify(setUpOperation, Mockito.never()).execute(Mockito.any(),
+                    Mockito.any());
+        } finally
+        {
+            connection.close();
+        }
+    }
+
+    @Test
+    void testPreTest_baselineHeldAndTheNextExpectedDataSetNamesATableOfAnotherSchema_fails()
+            throws Exception
+    {
+        final IDatabaseConnection connection = makeConnectionWhoseCurrentSchemaLacksAccount();
+        try
+        {
+            final DatabaseOperation setUpOperation = Mockito.mock(DatabaseOperation.class);
+            final DefaultPrepAndExpectedTestCase testCase =
+                    makeCheckedTestCase(connection, setUpOperation);
+            testCase.setPrepDs(new DefaultDataSet(new DefaultTable("H")));
+            testCase.preTest();
+            testCase.setExpectedDs(new DefaultDataSet(new DefaultTable("ACCOUNT")));
+
+            final Throwable thrown = catchThrowable(() -> testCase.preTest());
+
+            assertThat(thrown)
+                    .as("A run on a held baseline captures no baseline, yet the test case must"
+                            + " still check the tables of its datasets.")
+                    .isExactlyInstanceOf(DatabaseUnitException.class)
+                    .hasMessageContaining("ACCOUNT, which schema PUBLIC holds");
+        } finally
+        {
+            connection.close();
+        }
+    }
+
+    @Test
+    void testCleanupData_checkOfTheTablesFailedOnAHeldBaseline_verifiesNothing() throws Exception
+    {
+        final IDatabaseConnection connection = makeConnectionWhoseCurrentSchemaLacksAccount();
+        try
+        {
+            final DefaultPrepAndExpectedTestCase testCase =
+                    makeCheckedTestCase(connection, DatabaseOperation.CLEAN_INSERT);
+            final DefaultTable history =
+                    new DefaultTable("H", new Column[] {new Column("ID", DataType.INTEGER)});
+            history.addRow(new Object[] {1});
+            testCase.setPrepDs(new DefaultDataSet(history));
+            testCase.preTest();
+            testCase.setPrepDs(new DefaultDataSet(new DefaultTable("ACCOUNT")));
+            catchThrowable(() -> testCase.preTest());
+
+            assertThatCode(() -> testCase.cleanupData())
+                    .as("A failed check of the tables must discard the baseline that an earlier"
+                            + " run left held, so the cleanup does not report that run's prep"
+                            + " rows on top of the failure.")
+                    .doesNotThrowAnyException();
+        } finally
+        {
+            connection.close();
+        }
+    }
+
+    @Test
+    void testPreTest_setupDataFails_discardsTheBaselineSoCleanupDataVerifiesNothing()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        final DatabaseUnitException prepFailure = new DatabaseUnitException("The prep failed.");
+        testCase.getDatabaseTester()
+                .setSetUpOperation(new FailingDatabaseOperation(prepFailure));
+
+        assertThatThrownBy(() -> testCase.preTest()).as("The prep failure propagates unchanged.")
+                .isSameAs(prepFailure);
+
+        assertThatCode(() -> testCase.cleanupData())
+                .as("The rows of a half done prep are no finding on top of the prep failure.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testSetUp_setupDataFailsAfterPreTest_discardsTheBaselineOfPreTest() throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        testCase.preTest();
+        final DatabaseUnitException prepFailure = new DatabaseUnitException("The prep failed.");
+        testCase.getDatabaseTester()
+                .setSetUpOperation(new FailingDatabaseOperation(prepFailure));
+
+        assertThatThrownBy(() -> testCase.setUp()).as("The prep failure propagates unchanged.")
+                .isSameAs(prepFailure);
+
+        assertThatCode(() -> testCase.cleanupData())
+                .as("A failed prep leaves the database in an unknown state, so no row count is"
+                        + " verified.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testCleanupData_checkDisabled_doesNotCaptureABaseline() throws Exception
+    {
+        // MockDatabaseConnection's dataset/getRowCount() are unconfigured here, so a real
+        // capture()/verify() attempt would throw; reaching the end proves the disabled
+        // default RowCountCheck no-opped instead of querying the connection (#939)
+        tc.preTest();
+        tc.cleanupData();
+
+        assertThat(tc.getRowCountCheck())
+                .as("preTest() must still lazily resolve a RowCountCheck even though the"
+                        + " check is disabled, proving the disabled path was actually"
+                        + " exercised rather than skipped outright.")
+                .isNotNull();
+    }
+
+    @Test
+    void testCleanupData_calledTwiceWithNoBaseline_acquiresOnlyOneConnection() throws Exception
+    {
+        final IDatabaseTester countingTester = Mockito.spy(databaseTester);
+        final DefaultPrepAndExpectedTestCase countingTestCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, countingTester);
+        countingTestCase.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                new String[] {});
+
+        countingTestCase.cleanupData();
+        countingTestCase.cleanupData();
+
+        // The first cleanupData() closes the connection configureTest() acquired. The second has
+        // no baseline to verify and the tear down operation is NONE, so it needs none of its own.
+        Mockito.verify(countingTester, Mockito.times(1)).getConnection();
+    }
+
+    @Test
+    void testCleanupData_noBaselineCaptured_skipsTheCheck() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        tc.setRowCountCheck(mockRowCountCheck);
+
+        // cleanupData() called directly, without preTest() first, so no baseline was captured
+        tc.cleanupData();
+
+        Mockito.verify(mockRowCountCheck, Mockito.never())
+                .verify(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void testPreTest_baselineCaptureFailsWithAnError_releasesTheConnectionItAcquired()
+            throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class)))
+                .thenThrow(new AssertionError("capture boom"));
+        tc.setRowCountCheck(mockRowCountCheck);
+
+        assertThatThrownBy(tc::preTest)
+                .as("The capture failure propagates unchanged.")
+                .isInstanceOf(AssertionError.class).hasMessage("capture boom");
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // the baseline capture acquired the shared connection, and preTest() failed before
+        // setupData(), so no cleanupData() follows to release it
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+    }
+
+    @Test
+    void testPostTest_testStepsFailed_skipsTheCheck() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        tc.setRowCountCheck(mockRowCountCheck);
+
+        tc.preTest();
+        tc.postTest(false);
+
+        Mockito.verify(mockRowCountCheck, Mockito.never())
+                .verify(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void testPostTest_verifyDataFailed_skipsTheRowCountCheckSoTheVerifyFailureIsThrown()
+            throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        final AssertionError verifyFailure = new AssertionError("verify boom");
+        final DefaultPrepAndExpectedTestCase failingVerifyTc =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    public void verifyData() throws Exception
+                    {
+                        throw verifyFailure;
+                    }
+                };
+        failingVerifyTc.setRowCountCheck(mockRowCountCheck);
+        failingVerifyTc.preTest();
+
+        final Throwable thrown = catchThrowable(() -> failingVerifyTc.postTest());
+
+        assertThat(thrown)
+                .as("The comparison failure names what differs and is the finding to fix first, so"
+                        + " a row count difference must not replace it.")
+                .isSameAs(verifyFailure);
+        Mockito.verify(mockRowCountCheck, Mockito.never())
+                .verify(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void testCleanupData_rowCountChanged_throwsAndStillClosesTheConnection() throws Exception
+    {
+        databaseTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT_AUDIT", 0));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        final UnexpectedRowCountException failure = new UnexpectedRowCountException(
+                Collections.singletonList(new RowCountDifference("ACCOUNT_AUDIT", 0, 3)));
+        Mockito.doThrow(failure).when(mockRowCountCheck).verify(Mockito.any(), Mockito.any());
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+
+        assertThat(catchThrowable(() -> tc.cleanupData()))
+                .as("A row count difference detected during cleanup must propagate as-is,"
+                        + " the same as any other cleanupData() failure.")
+                .isSameAs(failure);
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // the existing catch block in cleanupData() must still close the connection even
+        // though the row count check, not the tear down operation, is what failed (#939)
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+    }
+
+    @Test
+    void testCleanupData_tearDownNoneAndARowLeftInATableEmptyAtTheBaseline_failureNamesNoneAndDeleteAll()
+            throws Exception
+    {
+        final UnexpectedRowCountException failure = rowCountFailureOf("ACCOUNT", 0, 1);
+
+        final Throwable thrown = cleanupDataFailingWith(failure);
+
+        assertThat(thrown)
+                .as("Rows that a NONE teardown left in a table empty at the baseline name"
+                        + " DELETE_ALL.")
+                .hasMessageContaining("ACCOUNT  0 -> 1")
+                .hasMessageContaining("The tester's teardown operation is DatabaseOperation.NONE,"
+                        + " its default, which removes no rows. Set one that removes rows with the"
+                        + " tester's setTearDownOperation(): DatabaseOperation.DELETE_ALL suits"
+                        + " ACCOUNT, which was empty before the setup.");
+        assertThat(thrown)
+                .as("The note goes onto the check's own failure, which is thrown as it is, with"
+                        + " no copy that holds it as a cause.")
+                .isSameAs(failure)
+                .hasNoCause();
+    }
+
+    @Test
+    void testCleanupData_tearDownNoneAndARowLeftBehind_stackTraceGivesTheDifferencesOnce()
+            throws Exception
+    {
+        final UnexpectedRowCountException failure = rowCountFailureOf("ACCOUNT", 0, 1);
+
+        final Throwable thrown = cleanupDataFailingWith(failure);
+
+        final StringWriter stackTrace = new StringWriter();
+        thrown.printStackTrace(new PrintWriter(stackTrace));
+        assertThat(stackTrace.toString())
+                .as("A test report prints the stack trace, which must give each table line, and"
+                        + " the note, once.")
+                .containsOnlyOnce("ACCOUNT  0 -> 1")
+                .containsOnlyOnce("The tester's teardown operation is DatabaseOperation.NONE");
+    }
+
+    @Test
+    void testCleanupData_tearDownNoneAndARowLeftInATableWithRowsAtTheBaseline_noteWarnsThatDeleteAllRemovesThem()
+            throws Exception
+    {
+        final UnexpectedRowCountException failure = rowCountFailureOf("ACCOUNT_TYPE", 3, 4);
+
+        final Throwable thrown = cleanupDataFailingWith(failure);
+
+        assertThat(thrown)
+                .as("Rows that a NONE teardown left in a table with seed rows do not get"
+                        + " DELETE_ALL as the fix.")
+                .isSameAs(failure)
+                .hasMessageContaining("The tester's teardown operation is DatabaseOperation.NONE,"
+                        + " its default, which removes no rows. Set one that removes rows with the"
+                        + " tester's setTearDownOperation(). ACCOUNT_TYPE held rows before the"
+                        + " setup, which DELETE_ALL would remove too; DatabaseOperation.DELETE"
+                        + " removes only the rows that the prep and expected datasets list.")
+                .hasMessageNotContaining("DELETE_ALL suits");
+    }
+
+    @Test
+    void testCleanupData_tearDownNoneAndRowsLeftInEmptyAndSeededTables_noteNamesTheOperationForEach()
+            throws Exception
+    {
+        final UnexpectedRowCountException failure = new UnexpectedRowCountException(Arrays.asList(
+                new RowCountDifference("ACCOUNT", 0, 1), new RowCountDifference("CUSTOMER", 0, 2),
+                new RowCountDifference("ACCOUNT_TYPE", 3, 4)));
+
+        final Throwable thrown = cleanupDataFailingWith(failure);
+
+        assertThat(thrown.getMessage())
+                .as("The note follows the advice, names DELETE_ALL for the tables that were empty"
+                        + " before the setup and DELETE for one that held rows, and the site page"
+                        + " still ends the message.")
+                .endsWith(String.join(System.lineSeparator(),
+                        "The tester's teardown operation is DatabaseOperation.NONE, its default,"
+                                + " which removes no rows. Set one that removes rows with the"
+                                + " tester's setTearDownOperation(): DatabaseOperation.DELETE_ALL"
+                                + " suits ACCOUNT, CUSTOMER, which were empty before the setup."
+                                + " ACCOUNT_TYPE held rows before the setup, which DELETE_ALL"
+                                + " would remove too; DatabaseOperation.DELETE removes only the"
+                                + " rows that the prep and expected datasets list.",
+                        "See https://dbunit.github.io/dbunit-extension/components/"
+                                + "rowcountcheck.html#failure-message"));
+    }
+
+    @Test
+    void testCleanupData_tearDownNoneAndASeededTableShrunkByCleanInsert_failureHasNoNoneNote()
+            throws Exception
+    {
+        final UnexpectedRowCountException failure = rowCountFailureOf("ACCOUNT_TYPE", 3, 1);
+
+        final Throwable thrown = cleanupDataFailingWith(failure);
+
+        assertThat(thrown)
+                .as("A table that lost rows gets no NONE note.")
+                .isSameAs(failure);
+    }
+
+    @Test
+    void testCleanupData_tearDownDeleteAllAndARowLeftBehind_failureHasNoNoneNote()
+            throws Exception
+    {
+        databaseTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        final UnexpectedRowCountException failure = rowCountFailureOf("ACCOUNT", 0, 1);
+
+        final Throwable thrown = cleanupDataFailingWith(failure);
+
+        assertThat(thrown)
+                .as("A failure with a removing teardown carries no NONE note.")
+                .isSameAs(failure);
+    }
+
+    @Test
+    void testCleanupData_afterPostTestAlreadyVerifiedTheBaseline_doesNotVerifyTheSpentBaselineAgain()
+            throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        final UnexpectedRowCountException staleBaselineFailure = new UnexpectedRowCountException(
+                Collections.singletonList(new RowCountDifference("ACCOUNT", 5, 8)));
+        Mockito.doNothing().doThrow(staleBaselineFailure).when(mockRowCountCheck)
+                .verify(Mockito.any(), Mockito.any());
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+        tc.postTest();
+        tc.setupData();
+
+        assertThatCode(() -> tc.cleanupData())
+                .as("A lifecycle that never captured a baseline of its own - the legacy setUp()"
+                        + " and tearDown() hooks, or setupData() and cleanupData() called by"
+                        + " hand - must not verify the previous test's spent baseline against"
+                        + " its own row counts.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testCleanupData_testerReplacedAfterTheBaselineWasCaptured_doesNotVerifyTheOldTestersBaseline()
+            throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        final UnexpectedRowCountException otherDatabaseFailure = new UnexpectedRowCountException(
+                Collections.singletonList(new RowCountDifference("ACCOUNT", 5, 8)));
+        Mockito.lenient().doThrow(otherDatabaseFailure).when(mockRowCountCheck)
+                .verify(Mockito.any(), Mockito.any());
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+        tc.setDatabaseTester(new DefaultDatabaseTester(makeDatabaseConnection()));
+
+        assertThatCode(() -> tc.cleanupData())
+                .as("A baseline captured from the replaced tester's database says nothing about"
+                        + " the new tester's, so cleanupData() must not verify it there.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testCleanupData_tearDownFails_doesNotVerifyTheBaselineInALaterCleanupData()
+            throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+        databaseTester.setTearDownOperation(new FailingDatabaseOperation());
+        assertThatThrownBy(() -> tc.cleanupData())
+                .as("The tear down failure must surface.")
+                .isInstanceOf(DatabaseUnitException.class);
+        databaseTester.setTearDownOperation(DatabaseOperation.NONE);
+
+        tc.cleanupData();
+
+        Mockito.verify(mockRowCountCheck, Mockito.never())
+                .verify(Mockito.any(), Mockito.any());
+    }
+
     private static DefaultTable makeAdditionalInfoTable(final String name, final String createdAt)
             throws DataSetException
     {
@@ -3520,6 +4149,200 @@ class DefaultPrepAndExpectedTestCaseTest
         private List<List<String>> getExecutedTableNames()
         {
             return executedTableNames;
+        }
+    }
+
+    /**
+     * A spy of the mock connection whose dataset lists the table LEAKY, and which counts no rows
+     * in it the first time it is asked and one row every time after, as when a test leaves a
+     * row behind.
+     */
+    /**
+     * An H2 connection that names no schema, whose current schema APP holds only the table H,
+     * while ACCOUNT is in PUBLIC, which the search path after APP reaches, as PostgreSQL's
+     * search_path reaches public when a schema with the user's name exists. The row count check
+     * is on.
+     */
+    private static IDatabaseConnection makeConnectionWhoseCurrentSchemaLacksAccount()
+            throws Exception
+    {
+        final IDatabaseConnection connection = InMemoryDatabaseConnection.create();
+        try (Statement statement = connection.getConnection().createStatement())
+        {
+            statement.execute("create table ACCOUNT (ID int)");
+            statement.execute("create schema APP");
+            statement.execute("create table APP.H (ID int)");
+            statement.execute("set schema APP");
+            statement.execute("set schema_search_path APP, PUBLIC");
+        }
+        connection.getConfig().setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+        return connection;
+    }
+
+    @Test
+    void testPreTest_getDataSetOverrideNamesATableOfAnotherSchema_failsNamingTheSchema()
+            throws Exception
+    {
+        final IDatabaseConnection connection = makeConnectionWhoseCurrentSchemaLacksAccount();
+        try
+        {
+            final IDataSet overridingDataSet =
+                    new DefaultDataSet(new DefaultTable("ACCOUNT"));
+            final DefaultPrepAndExpectedTestCase testCase =
+                    makeTestCaseRecordingGetDataSet(connection, overridingDataSet,
+                            new ArrayList<>());
+
+            assertThatThrownBy(() -> testCase.preTest())
+                    .as("The row count check reads the dataset that the setup loads, which a"
+                            + " getDataSet() override supplies.")
+                    .isExactlyInstanceOf(DatabaseUnitException.class)
+                    .hasMessageContaining("ACCOUNT, which schema PUBLIC holds");
+        } finally
+        {
+            connection.close();
+        }
+    }
+
+    @Test
+    void testPreTest_rowCountCheckOff_callsGetDataSetOnce() throws Exception
+    {
+        final IDatabaseConnection connection = InMemoryDatabaseConnection.create();
+        try
+        {
+            final List<IDataSet> suppliedDataSets = new ArrayList<>();
+            final DefaultPrepAndExpectedTestCase testCase =
+                    makeTestCaseRecordingGetDataSet(connection, new DefaultDataSet(),
+                            suppliedDataSets);
+
+            testCase.preTest();
+
+            assertThat(suppliedDataSets)
+                    .as("With the check off, only the setup calls getDataSet(), as an override"
+                            + " may be slow.")
+                    .hasSize(1);
+        } finally
+        {
+            connection.close();
+        }
+    }
+
+    @Test
+    void testPreTest_getDataSetOverrideReturnsNullAndRowCountCheckOn_checksTheExpectedDataSetOnly()
+            throws Exception
+    {
+        final IDatabaseConnection connection = InMemoryDatabaseConnection.create();
+        connection.getConfig().setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+        try (Statement statement = connection.getConnection().createStatement())
+        {
+            statement.execute("create table ACCOUNT (ID int)");
+            final DefaultPrepAndExpectedTestCase testCase =
+                    makeTestCaseRecordingGetDataSet(connection, null, new ArrayList<>());
+
+            assertThatCode(() -> testCase.preTest())
+                    .as("An override that supplies no dataset passes with the check on, as it"
+                            + " does with the check off.")
+                    .doesNotThrowAnyException();
+        } finally
+        {
+            connection.close();
+        }
+    }
+
+    private DefaultPrepAndExpectedTestCase makeTestCaseRecordingGetDataSet(
+            final IDatabaseConnection connection, final IDataSet dataSet,
+            final List<IDataSet> suppliedDataSets)
+    {
+        final IDatabaseTester ownTester = new DefaultDatabaseTester(connection);
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
+        ownTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        return new DefaultPrepAndExpectedTestCase(dataFileLoader, ownTester)
+        {
+            @Override
+            public IDataSet getDataSet()
+            {
+                suppliedDataSets.add(dataSet);
+                return dataSet;
+            }
+        };
+    }
+
+    private DefaultPrepAndExpectedTestCase makeCheckedTestCase(
+            final IDatabaseConnection connection, final DatabaseOperation setUpOperation)
+    {
+        final IDatabaseTester ownTester = new DefaultDatabaseTester(connection);
+        ownTester.setSetUpOperation(setUpOperation);
+        return new DefaultPrepAndExpectedTestCase(dataFileLoader, ownTester);
+    }
+
+    private MockDatabaseConnection makeConnectionWhoseTableGainsARow() throws Exception
+    {
+        final MockDatabaseConnection spied =
+                Mockito.spy((MockDatabaseConnection) makeDatabaseConnection());
+        spied.setupDataSet(new DefaultTable("LEAKY"));
+        Mockito.lenient().doReturn(0).doReturn(1).when(spied).getRowCount("LEAKY");
+        return spied;
+    }
+
+    private static UnexpectedRowCountException rowCountFailureOf(final String tableName,
+            final int baselineCount, final int currentCount)
+    {
+        final RowCountDifference difference =
+                new RowCountDifference(tableName, baselineCount, currentCount);
+        return new UnexpectedRowCountException(Collections.singletonList(difference));
+    }
+
+    /**
+     * Runs a test of {@code tc} whose row count check fails with {@code failure}, and returns
+     * what {@code cleanupData()} throws.
+     */
+    private Throwable cleanupDataFailingWith(final UnexpectedRowCountException failure)
+            throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = makeMockRowCountCheckWithABaseline();
+        Mockito.doThrow(failure).when(mockRowCountCheck).verify(Mockito.any(), Mockito.any());
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+        return catchThrowable(() -> tc.cleanupData());
+    }
+
+    private static RowCountCheck makeMockRowCountCheckWithABaseline() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any(), Mockito.any(IDataSet[].class))).thenReturn(baseline);
+        return mockRowCountCheck;
+    }
+
+    private DefaultPrepAndExpectedTestCase makeCheckedTestCaseWhoseTableGainsARow()
+            throws Exception
+    {
+        final MockDatabaseConnection connectionGainingARow = makeConnectionWhoseTableGainsARow();
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(connectionGainingARow));
+        connectionGainingARow.getConfig().setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+        return testCase;
+    }
+
+    /** Enables the row count check on every connection it is told about, as a user listener may. */
+    private static final class RowCountCheckEnablingListener implements IOperationListener
+    {
+        @Override
+        public void connectionRetrieved(final IDatabaseConnection connection)
+        {
+            connection.getConfig().setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+        }
+
+        @Override
+        public void operationSetUpFinished(final IDatabaseConnection connection)
+        {
+            // nothing to do
+        }
+
+        @Override
+        public void operationTearDownFinished(final IDatabaseConnection connection)
+        {
+            // nothing to do
         }
     }
 }

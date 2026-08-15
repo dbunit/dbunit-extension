@@ -5,6 +5,7 @@
 . <<smalldatasets,Use multiple small datasets>>
 . <<staledata,Perform setup of stale data once for entire test class or test suite>>
 . <<connections,Connection management strategies>>
+. <<rowcountcheck,Run with the row count check enabled>>
 
 [#onedbperdev]
 == Use one database instance per developer
@@ -115,3 +116,27 @@ public class MyJNDIDatabaseTest extends JndiBasedDBTestCase {
 ----
 
 You may also use JndiDatabaseTester if you can't subclass JndiBasedDBTestCase.
+
+[#rowcountcheck]
+== Run with the row count check enabled
+
+link:components/rowcountcheck.html[RowCountCheck] catches a table your teardown forgot
+(its leftover rows corrupt whatever unrelated test runs next) and a reference table your
+teardown wrongly cleaned (every later test depending on it fails in ways that look
+nothing like the cause). It is off by default. A `DefaultPrepAndExpectedTestCase` needs a
+teardown operation that removes rows, as the tester's default, `NONE`, leaves the prep rows,
+which the check then reports; link:components/rowcountcheck.html#failure-message[Reading a
+Failure] says which operation fits a table.
+
+Leave it on for every run, on developer machines and in CI: set
+`DatabaseConfig.FEATURE_ROW_COUNT_CHECK` in the configuration your tests share, or pass
+`-Ddbunit.rowCountCheck=true` to the build. Then a teardown mistake fails the test that makes
+it, in the change that makes it, instead of a later test that has nothing to do with it.
+
+Each test with the check on lists the tables and counts the rows of each one twice, before the
+test and after its teardown, so the cost grows with the number of tables and with the time a
+query takes to reach the database. When that cost is too high, exclude large tables that never
+change (see link:components/rowcountcheck.html#exclusions[Excluding Tables]) or count every
+table in one query with your own link:components/rowcountcheck.html#row-counter[RowCounter].
+A scheduled CI job with the check on is the last resort: it finds a teardown mistake within a
+day, but not in the change that made it.

@@ -124,6 +124,17 @@ public class RowCountCheck
     }
 
     /**
+     * Returns whether the configuration turns the check on, so that a caller can skip work that
+     * only the check needs.
+     *
+     * @return {@code true} when the check is enabled.
+     */
+    boolean isEnabled()
+    {
+        return configuration.isEnabled();
+    }
+
+    /**
      * Captures the baseline row counts to later {@link #verify(RowCountSnapshot, IDatabaseConnection)}
      * against, of every table {@code connection} exposes that survives the configured exclude
      * patterns. When the check counts a connection that names no schema in its current schema, it

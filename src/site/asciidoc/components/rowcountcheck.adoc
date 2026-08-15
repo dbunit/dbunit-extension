@@ -1,0 +1,418 @@
+= RowCountCheck
+
+[#overview]
+== Overview
+
+link:../apidocs/org/dbunit/database/rowcount/RowCountCheck.html[RowCountCheck]
+(`org.dbunit.database.rowcount`, since 3.6.0) is an opt-in diagnostic that compares every table's
+row count before and after a test, and fails the test when a count moved. It catches two
+mistakes that are otherwise silent at the point they happen and only surface later, in an
+unrelated test:
+
+[cols="1,3", options="header"]
+|===
+|Mistake |Consequence
+
+|*Under-listing* — a table the code under test writes to is missing from the
+prep/expected dataset
+|Its rows survive teardown. A *later, unrelated* test fails on the extra data, naming the
+wrong test and starting the debugging in the wrong place.
+
+|*Over-listing* — a reference table is listed that should never be cleaned
+|The teardown operation strips rows the DDL seeded. Every later test that depends on that
+reference data fails in ways that look nothing like the cause.
+|===
+
+Both are the same underlying defect: the database did not return to the state the test
+inherited, and nothing checked that — until now.
+
+[#what-it-detects]
+== What It Detects, and What It Does Not
+
+The check compares `+COUNT(*)+` per table, captured fresh before the test and compared again
+after teardown. That catches every row added or removed, regardless of *how* — application
+code, triggers, `ON DELETE CASCADE`, stored procedures, or a `DataSource` the test never
+sees. It is immune to the mechanism because it reads the end state, not the statements that
+produced it.
+
+It does *not* catch:
+
+* An `UPDATE` that changes values without changing the row count.
+* An insert-N/delete-N sequence that nets to zero.
+
+Neither leaves extra or missing rows, which is the problem this check solves.
+
+[#which-tables]
+== Which Tables It Counts
+
+It counts the tables its connection lists, less the ones the exclude patterns name (see
+<<exclusions>>). A connection that names a schema lists the tables of that schema. A connection
+that names none, such as `new DatabaseConnection(connection)`, is counted through the schema it
+works in, as its metadata handler reports it with `IMetadataHandler.getCurrentSchema()`: by
+default the current schema of its JDBC connection, as `java.sql.Connection.getSchema()` reports
+it. The check then does not meet the system schemas a database such as H2 has, or the tables of
+other schemas, even those the connection reaches by their unqualified names through a schema
+search path, such as PostgreSQL's `search_path`, whose first schema is the one named after the
+user when that schema exists. When the tables are in such another schema, name it on the
+connection. The check fails when the current schema holds no table at all, as it would then
+check nothing. `DefaultPrepAndExpectedTestCase` fails as well, before it sets up the prep data,
+when another schema holds a table of its prep or expected dataset that the current schema lacks,
+and names that schema. When the datasets also name tables of the current schema, or tables of two
+other schemas, no schema named on the connection reaches them all: exclude the tables that the
+current schema lacks instead, and the check then counts only the tables of the current schema.
+By default the check counts no view, so a dataset that names a view of the current schema fails
+the same way, but only when another schema holds a table of the view's name; so does a
+table that the test creates. The check cannot tell which of the two the test means: name the
+current schema on the connection to say that it is the view, or the table that the test creates.
+It counts each table as
+`<schema>.<table>`, writing the schema, which the database reports as it stores it, between the
+JDBC connection's identifier quote string (`DatabaseMetaData.getIdentifierQuoteString()`), so a
+schema whose stored name needs quoting, such as a mixed-case PostgreSQL schema, a MySQL database
+named `my-app`, or a lower-case H2 schema, is counted. With the `escapePattern` property set, or a
+driver that reports no quote string, the schema is written as every other name is. A connection whose handler
+reports no current schema is counted as it is, listing every table it can see: give such a
+connection a schema, or exclude the tables it cannot count. A connection with
+`DatabaseConfig.FEATURE_QUALIFIED_TABLE_NAMES` on is counted as it is too, as its table names
+already carry their schema: it lists every schema it can see, by schema-qualified names.
+On H2 that includes the tables of `INFORMATION_SCHEMA`, whose counts change as connections open
+and close, unless the connection has `H2MetadataHandler`, which `H2Connection` registers and
+which leaves that schema out (see link:../databases/h2.html[H2]); otherwise exclude
+`INFORMATION_SCHEMA.*`.
+
+MySQL Connector/J and MariaDB Connector/J report the database a connection uses as its catalog,
+and no current schema. `MySqlMetadataHandler`, which `MySqlConnection` registers and the
+link:../databases/mariadb.html[MariaDB] page requires, reports that database as the current
+schema, so the check counts a connection that names none in its database. With the default
+handler such a connection lists the tables of every database the user can see, and on MariaDB
+some `performance_schema` system tables too, so the check fails on a table name two databases
+share, with an `AmbiguousTableNameException`, or on a table it cannot count by its unqualified
+name, with the database's error. Register `MySqlMetadataHandler` (see
+link:../databases/mysql.html[MySQL]), give the connection its database as its schema, or add
+`nullDatabaseMeansCurrent=true` (`nullCatalogMeansCurrent=true` in MySQL Connector/J 8.0.16 and
+earlier) to the JDBC URL, which limits the listing to the connection's current database.
+
+Each snapshot lists the tables anew. A dbUnit connection, an `AbstractDatabaseConnection`, keeps
+the dataset its `createDataSet()` returns from its first listing for its lifetime, so the check
+lists the tables of such a connection through its metadata instead: a table the test creates or
+drops counts as empty in the snapshot it is missing from, and a table created after an earlier
+test listed the connection is counted too. A connection that narrows its dataset by overriding
+`createDataSet()`, such as `MsSqlConnection`, which leaves out `dtproperties`, is listed in full,
+so exclude such tables with the exclude patterns. Any other `IDatabaseConnection` implementation
+is listed through its own `createDataSet()`.
+
+The check counts every table it lists by its name, unquoted unless the `escapePattern` property
+is set, so a table whose stored name needs quoting cannot be counted. Flyway's
+`flyway_schema_history` on H2 is one: Flyway creates it with a quoted lower-case name, the check
+asks for `FLYWAY_SCHEMA_HISTORY`, and the database says it does not find the table, for every
+test the check covers, although no dataset names it. The failure is an `SQLException` that
+gives the counter's own message, which names the table and the database's reason, as the
+shipped counter's does, names the exclusion and `escapePattern` as the ways out, and has the
+counter's failure as its cause, which has the database's error as its own cause.
+Exclude the table; that changes nothing else. Setting
+`escapePattern` to `"?"` on H2 counts it too, but quotes every table and column name dbUnit
+writes into SQL, so every dataset must then name its tables as the database stores them.
+
+[#enabling]
+== Enabling It
+
+The check is *off by default*, writes no data of its own, and ends no transaction: on an
+autocommit-off connection its reads join the transaction the connection's owner has open (see
+<<caveats>>). Each test it runs for lists the tables and counts the rows of each one twice,
+before the test and after its teardown; link:../bestpractices.html#rowcountcheck[Best Practices]
+says when to run it.
+
+Enable it via the link:../properties.html#rowcountcheck[`FEATURE_ROW_COUNT_CHECK`] feature:
+
+[source,java]
+----
+DatabaseConfig config = connection.getConfig();
+config.setProperty(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+----
+
+or, without touching code, via a system property — which wins over the feature in *either*
+direction, so it can force-enable in CI or force-disable locally regardless of what the code
+configures:
+
+[source]
+----
+-Ddbunit.rowCountCheck=true
+----
+
+A bare `-Ddbunit.rowCountCheck` with no value enables it too; use `=false` to force it off.
+Any other value, such as `yes`, `on`, or `1`, is rejected rather than read as `false`: every
+test that dbUnit runs through a `DefaultPrepAndExpectedTestCase` fails, when dbUnit takes its
+row count baseline, with an `IllegalArgumentException` that names the property and the
+value, whether or not its configuration turns the check on, so a value meant to turn the
+check on cannot quietly turn it off and let the tests it would have failed pass. A test case
+whose owner gave it a check with `setRowCountCheck()` fails earlier, where the owner builds that
+check's `RowCountCheckConfiguration`, which reads the property. The case of `true` and `false` and
+the whitespace around them do not matter.
+
+It is wired into link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase]. A
+test that a `DefaultPrepAndExpectedTestCase` drives, through `preTest()` and `postTest()` or
+`runTest()`, or through its legacy `setUp()` and `tearDown()`, needs nothing more than the feature
+(or the system property) enabled. Any other `DatabaseTestCase` or `DBTestCase` subclass driven
+through its `setUp()` and `tearDown()`, such as `JdbcBasedDBTestCase`, a test that
+link:../testcases/DbUnitExtension.html[DbUnitExtension] runs, and a test that calls a tester's
+`onSetup()` and `onTearDown()` itself are not checked, whatever the feature or the system property
+says: they pass whether or not they leave rows behind. Run such a test through a
+`DefaultPrepAndExpectedTestCase` to have it checked.
+A baseline is good for one verify, whether it passes or fails, so a later test on the same
+instance does not compare against a baseline that was verified. A `DefaultPrepAndExpectedTestCase`
+keeps a baseline it holds when `preTest()` or `setUp()` runs again, so a run on a reused instance
+that ends without `cleanupData()` leaves its baseline to the next one.
+
+[#exclusions]
+== Excluding Tables
+
+Some tables legitimately change and can never be cleaned back to a fixed baseline:
+
+* Append-only audit and log tables that nothing cleans.
+* Sequence-emulation tables (a `NEXT_ID`/`HIBERNATE_SEQUENCES` table) that change on every
+insert by design.
+* Tables owned by a different lifecycle than the test's.
+* A very large, static reference table where `COUNT(*)` itself is what makes the run slow —
+a performance exclusion, not a correctness one.
+
+Configure patterns — supporting the same `*`/`?` wildcards as
+link:../filters.html[`ExcludeTableFilter`] — via
+link:../properties.html#rowcountcheckexcludetables[`PROPERTY_ROW_COUNT_CHECK_EXCLUDE_TABLES`]:
+
+[source,java]
+----
+config.setProperty(DatabaseConfig.PROPERTY_ROW_COUNT_CHECK_EXCLUDE_TABLES,
+        new String[] {"AUDIT_*", "HIBERNATE_SEQUENCES"});
+----
+
+or the matching system property, which *adds* its patterns to the configured ones and never
+replaces them:
+
+[source]
+----
+-Ddbunit.rowCountCheckExcludeTables=AUDIT_*,HIBERNATE_SEQUENCES
+----
+
+With qualified table names, a pattern is matched against the qualified name, as the check lists
+the tables: write `+PUBLIC.AUDIT_*+` or `+*.AUDIT_*+`, as `+AUDIT_*+` alone matches no table. The same
+holds for the system property.
+
+[#failure-message]
+== Reading a Failure
+
+[source]
+----
+Row count check failed: 2 tables have a different row count after the teardown than before the setup.
+  ACCOUNT_AUDIT  0 -> 3  (+3)  rows left behind
+  COUNTRY_CODE  12 -> 0  (-12)  rows removed
+Rows left behind: add the table to the prep or expected dataset, and set a teardown operation that removes rows, such as DatabaseOperation.DELETE_ALL. For a table that held rows before the setup, DELETE_ALL removes those rows too, and DatabaseOperation.DELETE removes only the rows that the prep and expected datasets list.
+Rows removed: a CLEAN_INSERT setup, and a DELETE_ALL or TRUNCATE_TABLE teardown, remove every row of the tables in the datasets. Remove the table from the prep and expected datasets, so setup and teardown do not touch it. If the test needs the table in the prep dataset, use an INSERT setup operation and a DELETE teardown operation, which keep the rows that the datasets do not list.
+To exclude a table from the check instead, add it to DatabaseConfig.PROPERTY_ROW_COUNT_CHECK_EXCLUDE_TABLES or the dbunit.rowCountCheckExcludeTables system property.
+See https://dbunit.github.io/dbunit-extension/components/rowcountcheck.html#failure-message
+----
+
+The failure is an `UnexpectedRowCountException`, which a build tool reports as a test error, not a
+test failure, because it points at the test's setup or teardown and not at a wrong result.
+
+Each table line names the table in the exact form `getTableNames()` returned it, so a reader can
+paste it straight into a dataset or an exclude list, and its label says which advice applies:
+
+* *Rows left behind* — the delta is positive. The teardown has to remove the rows, so add the
+table to the prep or expected dataset, and set a teardown operation that removes rows, such as
+`DELETE_ALL`. For a table that held rows before the setup, `DELETE_ALL` removes those rows too,
+and `DELETE` removes only the rows that the prep and expected datasets list; an expected dataset
+that lists the whole table lists those rows as well, so `DELETE` then removes them too. Exclude
+the table instead if nothing can clean it, or if no operation removes only the rows the test
+added.
+* *Rows removed* — the delta is negative. A `CLEAN_INSERT` setup, the default, and a
+`DELETE_ALL` or `TRUNCATE_TABLE` teardown remove every row of the tables in the datasets. Remove
+the table from the prep and expected datasets, so setup and teardown do not touch it, or exclude
+it. If the test needs the table in the prep dataset, as for a table with seed rows, use an
+`INSERT` setup operation and a `DELETE` teardown operation, which keep the rows that the datasets
+do not list: the prep rows' keys must differ from those of the seed rows, and no expected dataset
+may list the seed rows, as `DELETE` removes every row of the datasets it acts on by its key.
+
+Which datasets the teardown acts on, and so where to list the table, depends on how the test
+runs:
+
+* *A `DefaultPrepAndExpectedTestCase`.* Teardown runs the tester's teardown operation over the
+prep and expected datasets together. The tester's default is `NONE`, so set an operation that
+removes rows, such as `DatabaseOperation.DELETE_ALL`, with the tester's `setTearDownOperation()`.
+With `NONE`, a failure in which a table gained rows adds a note that names that operation,
+`DELETE_ALL` for each such table that was empty at the baseline, and `DELETE` for one that held
+rows.
+A table that starts empty goes in the prep dataset with no rows. A table the test leaves rows in
+goes in the expected dataset with those rows, because the test verifies it, and needs a matching
+`VerifyTableDefinition`.
+* *A `DatabaseTestCase` or `DBTestCase` subclass, other than a `DefaultPrepAndExpectedTestCase`,
+driven through its `setUp()` and `tearDown()`, a test that `DbUnitExtension` runs, or a test that
+calls a tester's `onSetup()` and `onTearDown()` itself.* The check does not run for it, so there is
+no table to list.
+
+The check reports only a test that is otherwise passing. When the test's own steps already
+failed, or `DefaultPrepAndExpectedTestCase` found the actual data differing from the expected
+data, a row count difference would be noise around that failure, so the check is skipped and
+the failure you see is the original one. Fix it first; a leaked or wrongly cleaned table then
+shows up on the next run.
+
+A failure handler that collects, `DiffCollectingFailureHandler`, does not throw on a value that
+differs, so `DefaultPrepAndExpectedTestCase` does not skip the check then: `postTest()` throws the
+`UnexpectedRowCountException`, and the handler keeps the collected differences, which its
+`getDiffList()` returns.
+
+[#row-counter]
+== Supplying Your Own RowCounter
+
+Counting is the expensive part of the check, so it is the one seam left open:
+link:../apidocs/org/dbunit/database/rowcount/RowCounter.html[`RowCounter`], registered like
+every other dbUnit extension point via
+link:../properties.html#rowcounter[`DatabaseConfig.PROPERTY_ROW_COUNTER`]. The shipped
+implementation, `QueryPerTableRowCounter`, issues one `SELECT COUNT(*)` per table.
+
+A `RowCounter` implementation's contract:
+
+* Return an entry for *every* requested table name, keyed exactly as supplied. The check fails,
+naming the counter and the tables, when one has no count.
+* Return entries for *no other* tables.
+* Counts must be *exact* — a vendor statistics view (e.g. PostgreSQL's
+`pg_stat_user_tables`) lags asynchronously and would produce false failures, however cheap
+it is to query.
+* A failure to count a table must be an `SQLException` whose message *names the table*, or the
+tables that one query counted, with the database's exception as its cause. `RowCountCheck` gives
+that message to the user, and a driver's own message may not name the table, as Oracle's
+`ORA-00942: table or view does not exist` for a missing table. `QueryPerTableRowCounter` does
+this, and the failure then reads "Row count check error. Could not count the rows of table
+ACCOUNT_AUDIT: ...".
+
+The `connection` it is handed is the one the check was asked to count or, when that connection
+names no schema and its metadata handler reports a current one, a view of it that names that
+schema, with the same JDBC connection and `DatabaseConfig`. Count through it, not through a
+connection of your own, so each table is found in the schema it was listed in. Its
+`getRowCount()` quotes the schema as described in <<which-tables>>; a counter that builds its
+own SQL from `getSchema()` has to quote that name, which is the stored name, itself.
+
+Table enumeration and exclusion filtering happen in `RowCountCheck` itself, outside the
+strategy, so an implementation's whole job is counting the list it is handed:
+
+[source,java]
+----
+public interface RowCounter
+{
+    Map<String, Integer> countRows(IDatabaseConnection connection, List<String> tableNames)
+            throws SQLException;
+}
+----
+
+An illustrative sketch, *not* production-ready — batching every table into one query per
+round trip instead of one round trip per table. It qualifies each table name with the
+connection's schema and escape pattern through `QualifiedTableName`, as `QueryPerTableRowCounter`
+does, so a table is counted in the schema it was listed in. `QualifiedTableName` writes the
+schema as given, quoted only by the escape pattern, so on a connection whose schema name needs
+quoting and that sets no escape pattern, quote the schema with
+`DatabaseMetaData.getIdentifierQuoteString()` first, or call `connection.getRowCount()` per table
+instead, which does. It selects the position of each table in the list, not the table's name:
+databases such as HSQLDB and Derby pad the shorter of the names that a `UNION ALL` selects, and
+the check fails when a count comes back under another name. The escape pattern only quotes an
+identifier the way the connection is configured to; a real implementation has to quote the names
+correctly for every supported vendor before this is safe to use as-is:
+
+[source,java]
+----
+public class UnionAllRowCounter implements RowCounter
+{
+    @Override
+    public Map<String, Integer> countRows(IDatabaseConnection connection,
+            List<String> tableNames) throws SQLException
+    {
+        Map<String, Integer> rowCounts = new LinkedHashMap<>();
+        if (tableNames.isEmpty())
+        {
+            return rowCounts;
+        }
+
+        String schema = connection.getSchema();
+        String escapePattern = (String) connection.getConfig()
+                .getProperty(DatabaseConfig.PROPERTY_ESCAPE_PATTERN);
+
+        List<String> selects = new ArrayList<>();
+        for (int i = 0; i < tableNames.size(); i++)
+        {
+            QualifiedTableName qualifiedName =
+                    new QualifiedTableName(tableNames.get(i), schema, escapePattern);
+            selects.add("SELECT " + i + " AS t, COUNT(*) AS c FROM "
+                    + qualifiedName.getQualifiedName());
+        }
+        String sql = String.join(" UNION ALL ", selects);
+
+        try (Statement statement = connection.getConnection().createStatement();
+                ResultSet resultSet = statement.executeQuery(sql))
+        {
+            while (resultSet.next())
+            {
+                String name = tableNames.get(resultSet.getInt("t"));
+                rowCounts.put(name, resultSet.getInt("c"));
+            }
+        }
+        catch (SQLException e)
+        {
+            // One query counts every table, so the failure can name only the tables, not one.
+            throw new SQLException("Could not count the rows of the tables " + tableNames
+                    + ": " + e.getMessage(), e.getSQLState(), e.getErrorCode(), e);
+        }
+        return rowCounts;
+    }
+}
+----
+
+Register it the same way as any other `DatabaseConfig` property:
+
+[source,java]
+----
+config.setProperty(DatabaseConfig.PROPERTY_ROW_COUNTER, new UnionAllRowCounter());
+----
+
+[#caveats]
+== Caveats
+
+* *Sequences and identity columns are not reset.* Deleting leftover rows never resets
+them, so generated IDs still drift across tests even when counts balance.
+* *A row-removing teardown operation is presumed.* With `DatabaseOperation.NONE`, every
+prep row reads as a difference.
+* *A table whose stored name needs quoting cannot be counted.* The check counts each table by
+its unquoted name, so a table such as Flyway's `flyway_schema_history` on H2 fails every
+checked test with an `SQLException`. Exclude it, or set `escapePattern`, which every dataset
+must then respect; see <<which-tables>>.
+* *Modified rows are invisible* — see <<what-it-detects>>.
+* *Parallel tests against one database break the check*, as they already break
+`DELETE_ALL` teardown. Not specific to this check.
+* *On a connection with autocommit off, the check ends no transaction.* Its counting queries
+and metadata reads join whatever transaction the connection's owner has open, a transaction
+manager, a pool, or the test, and the owner ends it. A connection kept across tests with
+autocommit off therefore sits in a transaction after the check's reads, as it does after
+dbUnit's other reads and its uncommitted prep and teardown writes, holding locks and exposed to
+the database's idle-in-transaction timeout; use a connection with autocommit on (see
+link:../connections.html[Connections]).
+* *The counts are reads in the owner's transaction, so the isolation level matters.* Under
+REPEATABLE READ, the MySQL InnoDB default, the first count fixes the snapshot the owner's later
+reads see. Under SERIALIZABLE, a count of every table adds each counted table to the
+transaction's read set. On PostgreSQL, a count that fails aborts the transaction, and its later
+statements fail until it is rolled back. Turn the check off, or exclude the tables, for a test
+where that matters.
+* *Do not enable the check on a connection that a Spring-managed test transaction owns*, the
+connection of a `TransactionAwareDataSourceProxy` in a `@Transactional` test. The check would
+count inside that transaction, so a row the test writes to a table outside the datasets would
+count as left behind, though Spring rolls the transaction back a moment later. A tester with a
+connection of its own counts outside the transaction, so its check runs as usual.
+* *Setting the feature on the wrong connection is silently ignored.* A `JdbcDatabaseTester`,
+and a `DataSourceDatabaseTester` built without a `DatabaseConfig`, open a new connection - and
+therefore a fresh, default `DatabaseConfig` - on every `getConnection()` call unless given a
+`CachingConnectionProvider`. Calling `connection.getConfig().setProperty(...)` (as in
+<<enabling,Enabling It>>) on a connection fetched some other way than through the test
+case's own lifecycle configures a `DatabaseConfig` instance the check never sees. With
+link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase], set the feature
+in a `setUpDatabaseConfig(DatabaseConfig)` override instead (calling
+`super.setUpDatabaseConfig(config)` too) - that hook runs on the exact connection the
+test case's whole lifecycle reuses, regardless of whether the underlying tester's
+`getConnection()` is idempotent. A `DataSourceDatabaseTester` built with a `DatabaseConfig`, its
+four-argument constructor, applies that config's property and feature values to every
+connection it creates, so set `FEATURE_ROW_COUNT_CHECK` on the config it is given and no
+override is needed.
