@@ -13,6 +13,8 @@
   </properties>
 
   <body>
+    <release version="3.6.0-SNAPSHOT" date="TBD" description="A row count check for incomplete teardown, multi-data-source testing, JSON and YAML data file loaders, a regular expression comparer, and DefaultPrepAndExpectedTestCase connection, verification and dataset fixes">
+    </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
       <action dev="jeffjensen" type="fix" issue="1006" system="github" due-to="jeffjensen">
