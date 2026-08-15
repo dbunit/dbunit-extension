@@ -108,6 +108,22 @@ class MySqlMetadataHandlerTest
     }
 
     @Test
+    void testGetCurrentSchema_connectionWorkingInADatabase_returnsThatDatabase() throws Exception
+    {
+        final Connection jdbcConnection = mock(Connection.class);
+        when(jdbcConnection.getCatalog()).thenReturn("mydb");
+
+        final String currentSchema = handler.getCurrentSchema(jdbcConnection);
+
+        assertThat(currentSchema)
+                .as("MySQL Connector/J and MariaDB Connector/J report the database a connection"
+                        + " works in as its catalog and no current schema, and the handler passes"
+                        + " a schema to the driver as the catalog, so it must report that"
+                        + " database.")
+                .isEqualTo("mydb");
+    }
+
+    @Test
     void testGetTables_emptySchema_passesTheCurrentDatabaseAsTheCatalog() throws Exception
     {
         final DatabaseMetaData metaData = metaDataOfAConnectionWorkingIn("mydb");

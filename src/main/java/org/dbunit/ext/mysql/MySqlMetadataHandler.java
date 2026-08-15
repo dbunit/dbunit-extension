@@ -109,6 +109,23 @@ public class MySqlMetadataHandler implements IMetadataHandler {
     }
 
     /**
+     * Returns the database the connection works in, its JDBC catalog. MySQL Connector/J and
+     * MariaDB Connector/J report that database as the catalog and no current schema by default,
+     * and this handler passes a schema to the driver as the catalog, so the database is the
+     * current schema in this handler's terms.
+     *
+     * @param connection The JDBC connection to read the current database of.
+     * @return The current database, or {@code null} if the connection works in none.
+     * @throws SQLException If reading the catalog fails.
+     * @since 3.6.0
+     */
+    @Override
+    public String getCurrentSchema(Connection connection) throws SQLException
+    {
+        return connection.getCatalog();
+    }
+
+    /**
      * Returns the catalog to pass to the driver for a schema: the schema itself, or for an empty
      * schema the database the connection works in, as MySQL Connector/J lists nothing for an
      * empty catalog.

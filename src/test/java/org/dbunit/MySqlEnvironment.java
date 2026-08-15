@@ -42,9 +42,9 @@ public class MySqlEnvironment extends DatabaseEnvironment
      * <p>
      * Also registers {@link MySqlMetadataHandler}, as
      * {@link org.dbunit.ext.mysql.MySqlConnection} does, so the ITs run with
-     * the handler the MySQL page recommends, which passes a schema to the
-     * driver as the catalog, an empty one as the database the connection
-     * works in.
+     * the handler the MySQL page recommends: it passes a schema to the
+     * driver as the catalog, and reports the database a connection works in
+     * as its current schema.
      */
     @Override
     protected void setupDatabaseConfig(DatabaseConfig config)
