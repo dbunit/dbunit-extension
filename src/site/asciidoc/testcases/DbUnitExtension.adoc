@@ -45,6 +45,11 @@ test method fails or `onSetup()` itself throws. A test class that registers
 the extension twice, such as with `@ExtendWith` and with a `@RegisterExtension`
 field, still gets one `onSetup()` and one `onTearDown()` per test.
 
+The link:../components/rowcountcheck.html[row count check] does not run for a
+test that the extension runs, whatever `dbunit.rowCountCheck` says. Use a
+link:PrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase] for a test that
+wants it.
+
 == Field Discovery
 
 The extension finds the `IDatabaseTester` by scanning the test instance's

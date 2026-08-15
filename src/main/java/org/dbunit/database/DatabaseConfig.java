@@ -131,7 +131,13 @@ public class DatabaseConfig
             "http://www.dbunit.org/features/skipCycleCheck";
     /**
      * Name of the feature controlling whether table row counts are compared before and after
-     * each test.
+     * each test that a {@link org.dbunit.DefaultPrepAndExpectedTestCase} runs through
+     * {@code preTest()} and {@code postTest()}, {@code runTest()} or its legacy {@code setUp()}
+     * and {@code tearDown()}. The check skips any other {@link org.dbunit.DatabaseTestCase} or
+     * {@link org.dbunit.DBTestCase} subclass driven through its {@code setUp()} and
+     * {@code tearDown()}, a test that the JUnit Jupiter {@code DbUnitExtension} runs, and a test
+     * that calls an {@link org.dbunit.IDatabaseTester}'s {@code onSetup()} and
+     * {@code onTearDown()} itself.
      */
     public static final String FEATURE_ROW_COUNT_CHECK =
             "http://www.dbunit.org/features/rowCountCheck";

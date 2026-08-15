@@ -42,7 +42,8 @@ same comparison without re-querying or holding a `ResultSet` open;
 `matchesColumn(...)` fully replicates the handler's `matches(...)` override.
 |Current schema |`getCurrentSchema(Connection)` (since 3.6.0) returns the schema a connection
 that names none works in, as the handler names schemas: `Connection.getSchema()` by default, and
-the connection's database, its catalog, for `MySqlMetadataHandler`.
+the connection's database, its catalog, for `MySqlMetadataHandler`. The
+link:rowcountcheck.html[row count check] counts such a connection in it.
 |===
 
 [#implementations]
