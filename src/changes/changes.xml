@@ -15,6 +15,9 @@
   <body>
     <release version="3.6.0-SNAPSHOT" date="TBD" description="A row count check for incomplete teardown, multi-data-source testing, JSON and YAML data file loaders, a regular expression comparer, and DefaultPrepAndExpectedTestCase connection, verification and dataset fixes">
       <action dev="jeffjensen" type="add" issue="753" system="github" due-to="jeffjensen">
+          Add JsonDataFileLoader and YamlDataFileLoader to org.dbunit.util.fileloader, filling the gap where the JSON and YAML dataset formats had no matching DataFileLoader, and FileExtensionDataFileLoader, which loads a flat XML, JSON, YAML or Excel file by its extension and takes a FlatXmlDataSetBuilder for its flat XML files, such as one with column sensing on. It rejects an .xml file of the full XML shape, which it would read as tables named table, column, row and value, with an IllegalArgumentException that says to use FullXmlDataFileLoader.
+      </action>
+      <action dev="jeffjensen" type="add" issue="753" system="github" due-to="jeffjensen">
           Add IDatabaseTester.getOperationListener(), so listener wiring wraps the tester's existing IOperationListener instead of discarding it. AbstractDatabaseTester always reports one, never null; a tester that does not override this default method reports none, and its listener is kept exactly as configured.
       </action>
       <action dev="jeffjensen" type="add" issue="753" system="github" due-to="jeffjensen">

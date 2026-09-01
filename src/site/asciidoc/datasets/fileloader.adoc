@@ -12,17 +12,17 @@ objects/substrings applied.
 |===
 |Loader |Wraps
 
-|link:../apidocs/org/dbunit/util/fileloader/CsvDataFileLoader.html[CsvDataFileLoader] |link:csv.html[CsvDataSet] (via `CsvURLDataSet`)
-|link:../apidocs/org/dbunit/util/fileloader/FlatXmlDataFileLoader.html[FlatXmlDataFileLoader] |link:flatxml.html[FlatXmlDataSet]
-|link:../apidocs/org/dbunit/util/fileloader/FullXmlDataFileLoader.html[FullXmlDataFileLoader] |link:xml.html[XmlDataSet]
-|link:../apidocs/org/dbunit/util/fileloader/JsonDataFileLoader.html[JsonDataFileLoader] |link:json.html[JsonDataSet]
-|link:../apidocs/org/dbunit/util/fileloader/XlsDataFileLoader.html[XlsDataFileLoader] |link:excel.html[XlsDataSet]
-|link:../apidocs/org/dbunit/util/fileloader/YamlDataFileLoader.html[YamlDataFileLoader] |link:yaml.html[YamlDataSet]
+|link:/dbunit/apidocs/org/dbunit/util/fileloader/CsvDataFileLoader.html[CsvDataFileLoader] |link:csv.html[CsvDataSet] (via `CsvURLDataSet`)
+|link:/dbunit/apidocs/org/dbunit/util/fileloader/FlatXmlDataFileLoader.html[FlatXmlDataFileLoader] |link:flatxml.html[FlatXmlDataSet]
+|link:/dbunit/apidocs/org/dbunit/util/fileloader/FullXmlDataFileLoader.html[FullXmlDataFileLoader] |link:xml.html[XmlDataSet]
+|link:/dbunit/apidocs/org/dbunit/util/fileloader/JsonDataFileLoader.html[JsonDataFileLoader] |link:json.html[JsonDataSet]
+|link:/dbunit/apidocs/org/dbunit/util/fileloader/XlsDataFileLoader.html[XlsDataFileLoader] |link:excel.html[XlsDataSet]
+|link:/dbunit/apidocs/org/dbunit/util/fileloader/YamlDataFileLoader.html[YamlDataFileLoader] |link:yaml.html[YamlDataSet]
 |===
 
 == Dispatching By File Extension
 
-link:../apidocs/org/dbunit/util/fileloader/FileExtensionDataFileLoader.html[FileExtensionDataFileLoader]
+link:/dbunit/apidocs/org/dbunit/util/fileloader/FileExtensionDataFileLoader.html[FileExtensionDataFileLoader]
 picks the loader to delegate to from the file's extension, so one loader
 instance can load a mix of formats:
 
@@ -47,6 +47,57 @@ The delegate loaders are used only for their format parsing; replacement
 objects and substrings configured on the `FileExtensionDataFileLoader` itself
 are the ones applied, exactly once, regardless of which delegate handled the
 file.
+
+The extension also decides how the dataset looks tables up. A `.json`, `.yaml` or
+`.yml` dataset is case-sensitive, so `getTable("account")` throws a
+`NoSuchTableException` for a table named `ACCOUNT`, where the datasets of the other
+formats find it, flat XML by default. `DefaultPrepAndExpectedTestCase` is not
+affected: it looks tables up the way the connection's
+`FEATURE_CASE_SENSITIVE_TABLE_NAMES` says, whatever the format.
+
+[#columnsensing]
+=== Column Sensing for Flat XML
+
+Flat XML takes a table's columns from its first row and ignores, with a
+warning, a column that only a later row has (see
+link:values.html#columnsensing[Dataset Values: column sensing]). To load such
+a column, give the loader a `FlatXmlDataSetBuilder` with column sensing on; the
+other formats load as before:
+
+[source,java]
+----
+DataFileLoader loader = new FileExtensionDataFileLoader(
+        new FlatXmlDataSetBuilder().setColumnSensing(true));
+----
+
+A place that builds a loader class with its no-argument constructor needs a subclass that
+passes the builder on:
+
+[source,java]
+----
+public class ColumnSensingDataFileLoader extends FileExtensionDataFileLoader
+{
+    public ColumnSensingDataFileLoader()
+    {
+        super(new FlatXmlDataSetBuilder().setColumnSensing(true));
+    }
+}
+----
+
+To also load each file once for the scope, wrap the same loader in a
+`CachingDataFileLoader` subclass instead (see <<caching>>):
+
+[source,java]
+----
+public class CachingColumnSensingDataFileLoader extends CachingDataFileLoader
+{
+    public CachingColumnSensingDataFileLoader()
+    {
+        super(new FileExtensionDataFileLoader(
+                new FlatXmlDataSetBuilder().setColumnSensing(true)));
+    }
+}
+----
 
 An unsupported extension throws `IllegalArgumentException` naming it. Two
 formats are deliberately not dispatched here:
