@@ -32,6 +32,18 @@ Set these at creation time, to your best judgement — ask the maintainer when u
   link:../releasing.html[Releasing] for how a milestone's name changes when a release is
   cut.
 
+[#keeping-current]
+== Keeping an Issue Current
+
+When a commit that references the issue lands on a working branch, update the issue right
+then, not at the release, so that nobody starts on work that is already done:
+
+* *Milestone* — the release the branch ships in: the next patch release for a branch from
+  a release branch such as `releases/3.5.x`, the next minor release for a branch from
+  `main`.
+* *Project Status* — In progress.
+* *Assignee* — the author of the commit.
+
 [#referencing]
 == Referencing an Issue
 
