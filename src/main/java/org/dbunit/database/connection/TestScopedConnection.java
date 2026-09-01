@@ -1,0 +1,361 @@
+/*
+ *
+ * The DbUnit Database Testing Framework
+ * Copyright (C)2002-2026, DbUnit.org
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ *
+ */
+package org.dbunit.database.connection;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
+
+import org.dbunit.database.IDatabaseConnection;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * One connection acquired to serve a single test's dbUnit lifecycle: acquired at most once
+ * from a supplier, memoized so every step of that test reuses it rather than opening its own,
+ * and released at the end only when this lifecycle - not some external owner - is the one that
+ * should close it, as its {@link ConnectionOwnership} decides.
+ *
+ * <p>Not thread-safe; a test's steps run sequentially on one thread.
+ *
+ * <p>This type is internal to dbUnit; it is public only for use across dbUnit's packages and
+ * may change in a minor release.
+ *
+ * @author Jeff Jensen
+ * @since 3.6.0
+ */
+public final class TestScopedConnection
+{
+    private static final Logger log = LoggerFactory.getLogger(TestScopedConnection.class);
+
+    private static final String INVALID_TRANSACTION_STATE_CLASS = "25";
+
+    /**
+     * The vendor error code of the IBM DB2 JDBC driver (jcc) for a close requested while a
+     * transaction is in progress, which carries no SQLState.
+     */
+    private static final int DB2_CLOSE_WITH_TRANSACTION_IN_PROGRESS = -4471;
+
+    private static final String CLOSE_REFUSED_MESSAGE = "The database driver refused to close the"
+            + " test's connection because a transaction is still open on it: its autocommit is off,"
+            + " and dbUnit does not end a transaction it did not begin. Give the tester a"
+            + " connection with autocommit on, or have whoever turned autocommit off end the"
+            + " transaction before the test finishes.";
+
+    private final Callable<IDatabaseConnection> source;
+    private final ConnectionOwnership ownership;
+    private final Consumer<IDatabaseConnection> onAcquired;
+
+    private IDatabaseConnection connection;
+    private Connection jdbcConnection;
+    private boolean resolved;
+
+    /**
+     * Creates a test-scoped connection.
+     *
+     * @param source Acquires the connection on first use; may return {@code null} (e.g. a test
+     *            double with no connection to offer).
+     * @param ownership Decides, at {@link #release()} time, whether this lifecycle may close
+     *            the connection.
+     * @param onAcquired Run once on each connection {@code source} returns, immediately after
+     *            acquisition (e.g. to warn on an autocommit-off connection); not run for a
+     *            {@code null} connection, nor for one {@link #adopt(IDatabaseConnection)} takes
+     *            over. May be {@code null}.
+     */
+    public TestScopedConnection(final Callable<IDatabaseConnection> source,
+            final ConnectionOwnership ownership,
+            final Consumer<IDatabaseConnection> onAcquired)
+    {
+        this.source = source;
+        this.ownership = ownership;
+        this.onAcquired = onAcquired;
+    }
+
+    /**
+     * Returns the connection for this test, acquiring it from the supplier on first use and
+     * returning the same one thereafter. A memoized connection that has since been closed - by
+     * its pool, or by {@link org.dbunit.database.CachingConnectionProvider#close()} between
+     * reused test methods - is dropped and re-acquired rather than handed back dead. Whether it
+     * is closed is read from the JDBC connection captured when it was acquired, never by asking
+     * the {@link IDatabaseConnection} for its JDBC connection again: a
+     * {@link org.dbunit.database.DatabaseDataSourceConnection} that was closed answers that
+     * question by checking out a new one. The read is {@link Connection#isClosed()}, which
+     * reports a {@code close()} call and may report a failure the driver has already noticed.
+     * It does not report a connection the server dropped before anything noticed: that one
+     * reads open until a use of it fails. One whose {@code isClosed()} throws cannot be used
+     * either: it is closed, as far as it can be, when {@link ConnectionOwnership#mayClose()}
+     * allows it, then replaced, so it is not left open on the database or checked out of its
+     * pool. A failure of that close is logged at debug level and does not fail the step. A
+     * connection that has no JDBC connection to capture
+     * when it is acquired - it threw, as a {@link org.dbunit.database.DatabaseDataSourceConnection}
+     * does when its pool times out, or returned {@code null} - cannot be asked whether it is
+     * closed, so it is kept for the rest of the test rather than replaced on every call, which
+     * would leave each connection before it unclosed; {@link #release()} closes it.
+     *
+     * @return The connection, or {@code null} when the supplier has none to offer.
+     * @throws Exception If the supplier fails.
+     */
+    public IDatabaseConnection getConnection() throws Exception
+    {
+        if (resolved && connection != null)
+        {
+            dropIfClosedOrBroken();
+        }
+        if (!resolved)
+        {
+            connection = source.call();
+            resolved = true;
+            jdbcConnection = captureJdbcConnection(connection);
+            if (connection != null && onAcquired != null)
+            {
+                onAcquired.accept(connection);
+            }
+        }
+        return connection;
+    }
+
+    /**
+     * Returns the connection already acquired this test, or {@code null} both before
+     * {@link #getConnection()} first runs and when the supplier had none - never triggers
+     * acquisition.
+     *
+     * @return The memoized connection, or {@code null}.
+     */
+    public IDatabaseConnection peekConnection()
+    {
+        return resolved ? connection : null;
+    }
+
+    /**
+     * Returns whether {@link #getConnection()} or {@link #adopt(IDatabaseConnection)} has run
+     * this test, regardless of whether the resulting connection is {@code null}.
+     *
+     * @return {@code true} once a connection (possibly {@code null}) has been resolved.
+     */
+    public boolean isResolved()
+    {
+        return resolved;
+    }
+
+    /**
+     * Takes over a connection acquired elsewhere, as if {@link #getConnection()} had returned
+     * it, so that {@link #release()} and {@link #releaseSuppressing(Throwable)} treat it as they
+     * treat any other. The supplier does this with a connection it acquired but could not
+     * finish setting up. This method does not run {@code onAcquired}.
+     *
+     * @param connection The connection to adopt.
+     */
+    public void adopt(final IDatabaseConnection connection)
+    {
+        this.connection = connection;
+        this.jdbcConnection = captureJdbcConnection(connection);
+        this.resolved = true;
+    }
+
+    /**
+     * Closes the connection when {@link ConnectionOwnership#mayClose()} allows it and it is not
+     * already closed; a no-op when no connection was ever acquired.
+     *
+     * <p>When it does close, it forgets the connection too, so the next {@link #getConnection()}
+     * on a reused holder acquires a fresh one. When ownership says leave it - {@code
+     * closeConnectionAfterTest=false}, a no-op listener - the memo is kept for its real owner.
+     *
+     * <p>The already-closed guard matters when another owner, such as the test itself, closed
+     * the same connection. The guard reads the JDBC connection captured at acquisition, so it
+     * never costs a {@link org.dbunit.database.DatabaseDataSourceConnection} a new checkout just
+     * to learn there is nothing left to close. A connection that has no JDBC connection to
+     * inspect is still closed, as the tester's default listener closes the connections
+     * {@code onSetup()} and {@code onTearDown()} retrieve: closing it is the connection's own
+     * business. A {@link SQLException} from the check is left to propagate rather than
+     * swallowed: a connection whose {@code isClosed()} throws has failed in a way worth
+     * surfacing (as a suppressed exception, via {@link #releaseSuppressing(Throwable)}).
+     *
+     * <p>It ends no transaction: whoever turned the connection's autocommit off, a transaction
+     * manager, a pool, or the test, ends it, because JDBC gives no way to tell whether the open
+     * transaction holds only this lifecycle's writes. What closing a connection with an open
+     * transaction does is the driver's: most databases discard it, Oracle commits it, and Derby
+     * and DB2 refuse the close. A refusal over an open transaction fails with a message that
+     * says why, with the driver's exception as its cause.
+     *
+     * @throws Exception If closing the connection, or checking whether it is already closed,
+     *             fails.
+     */
+    public void release() throws Exception
+    {
+        if (!resolved || connection == null || !ownership.mayClose())
+        {
+            return;
+        }
+        try
+        {
+            if (jdbcConnection == null || !jdbcConnection.isClosed())
+            {
+                close();
+            }
+        } finally
+        {
+            discardOnFailure();
+        }
+    }
+
+    /**
+     * Closes the connection. A driver that refuses to close a connection with an open transaction
+     * raises an exception of SQLState class 25, "invalid transaction state", as Derby does with
+     * 25001, or, for DB2, one with error code -4471 and no SQLState. That exception is rethrown
+     * with a message that says what to do, as the bare driver message does not name the cause:
+     * dbUnit did not begin that transaction, so it does not end it.
+     */
+    private void close() throws SQLException
+    {
+        try
+        {
+            connection.close();
+        } catch (final SQLException e)
+        {
+            if (!isRefusalOverOpenTransaction(e))
+            {
+                throw e;
+            }
+            throw new SQLException(CLOSE_REFUSED_MESSAGE + " Driver message: " + e.getMessage(),
+                    e.getSQLState(), e.getErrorCode(), e);
+        }
+    }
+
+    private static boolean isRefusalOverOpenTransaction(final SQLException e)
+    {
+        final String sqlState = e.getSQLState();
+        final boolean isInvalidTransactionState =
+                sqlState != null && sqlState.startsWith(INVALID_TRANSACTION_STATE_CLASS);
+        final boolean isDb2Refusal = e.getErrorCode() == DB2_CLOSE_WITH_TRANSACTION_IN_PROGRESS;
+        return isInvalidTransactionState || isDb2Refusal;
+    }
+
+    /**
+     * Releases the connection, attaching any close failure, whether an {@link Exception} or an
+     * {@link Error}, to {@code primary} via {@link Throwable#addSuppressed(Throwable)} rather
+     * than letting it replace the more useful failure already in flight, then
+     * {@linkplain #discardOnFailure() discards} the memo.
+     *
+     * @param primary The failure already being thrown, to attach a close failure to.
+     */
+    public void releaseSuppressing(final Throwable primary)
+    {
+        try
+        {
+            release();
+        } catch (final Throwable closeFailure)
+        {
+            // a connection that rethrows the failure already in flight cannot have it suppress
+            // itself
+            if (closeFailure != primary)
+            {
+                primary.addSuppressed(closeFailure);
+            }
+        }
+        discardOnFailure();
+    }
+
+    /**
+     * Forgets the memoized connection so the next {@link #getConnection()} acquires a fresh one.
+     * For use after a lifecycle step failed: the step that just threw may have left the
+     * connection broken, so the next step should not reuse it.
+     */
+    public void discardOnFailure()
+    {
+        connection = null;
+        jdbcConnection = null;
+        resolved = false;
+    }
+
+    /**
+     * Forgets the memoized connection when it is closed or can no longer report its state, the
+     * check for a connection a pool or server may have closed between reused test methods, so
+     * the next step acquires a new one. Reads the JDBC connection captured at acquisition. One
+     * whose state cannot be read is unusable, so it is closed first when ownership allows it,
+     * rather than left open. A connection that had no JDBC connection to capture was never able
+     * to report its state, so it is kept: replacing it would leave it unclosed.
+     */
+    private void dropIfClosedOrBroken()
+    {
+        if (jdbcConnection == null)
+        {
+            return;
+        }
+        boolean closed;
+        try
+        {
+            closed = jdbcConnection.isClosed();
+        } catch (final SQLException e)
+        {
+            log.debug("dropIfClosedOrBroken: could not read whether the connection is closed", e);
+            closeBrokenConnection();
+            closed = true;
+        }
+        if (closed)
+        {
+            discardOnFailure();
+        }
+    }
+
+    /**
+     * Closes a connection whose state cannot be read, when ownership allows it. A failure is
+     * logged and not thrown: the connection is unusable either way, and the step that is about
+     * to replace it should not fail over it.
+     */
+    private void closeBrokenConnection()
+    {
+        if (!ownership.mayClose())
+        {
+            return;
+        }
+        try
+        {
+            connection.close();
+        } catch (final Exception e)
+        {
+            log.debug("closeBrokenConnection: could not close a connection whose state cannot"
+                    + " be read", e);
+        }
+    }
+
+    /**
+     * Returns {@code acquired}'s JDBC connection, or {@code null} when it has none or cannot
+     * report it. Read once, here, because for a lazily reopening connection such as
+     * {@link org.dbunit.database.DatabaseDataSourceConnection} reading it again later would
+     * check a new one out after that connection was closed.
+     */
+    private static Connection captureJdbcConnection(final IDatabaseConnection acquired)
+    {
+        if (acquired == null)
+        {
+            return null;
+        }
+        try
+        {
+            return acquired.getConnection();
+        } catch (final SQLException e)
+        {
+            log.debug("captureJdbcConnection: could not read the JDBC connection", e);
+            return null;
+        }
+    }
+}
