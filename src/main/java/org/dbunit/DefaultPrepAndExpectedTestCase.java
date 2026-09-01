@@ -20,7 +20,6 @@
  */
 package org.dbunit;
 
-import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -40,6 +39,9 @@ import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.IResultSetTableFactory;
 import org.dbunit.database.QuotedColumnsTableMetaData;
+import org.dbunit.database.connection.AutoCommitOffWarning;
+import org.dbunit.database.connection.ConnectionOwnership;
+import org.dbunit.database.connection.TestScopedConnection;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.ColumnFilterTable;
 import org.dbunit.dataset.CompositeDataSet;
@@ -84,11 +86,13 @@ import org.slf4j.LoggerFactory;
  * operations run here (CLEAN_INSERT, DELETE_ALL, ...) do not manage a
  * transaction of their own, and {@link org.dbunit.operation.TransactionOperation}
  * refuses a connection whose autocommit is already off, so on a
- * non-autocommit connection the prep and teardown writes are never
- * committed: invisible to any other connection, and - with
- * {@link #setCloseConnectionAfterTest(boolean)} false - held as locks on a
- * connection the database's idle-in-transaction timeout may terminate
- * mid-run. This class logs a warning when it detects such a connection.
+ * non-autocommit connection dbUnit does not commit the prep and teardown
+ * writes, and it ends no transaction it did not begin: they are invisible to
+ * any other connection until the connection's owner ends the transaction,
+ * and - with {@link #setCloseConnectionAfterTest(boolean)} false - held as
+ * locks on a connection the database's idle-in-transaction timeout may
+ * terminate mid-run. This class logs a warning, once for a databaseTester,
+ * when it detects such a connection.
  * <p>
  * The {@code verifyData()} method hands assertion failures to
  * {@link org.dbunit.assertion.DefaultFailureHandler} by default, which throws
@@ -132,7 +136,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * CachingConnectionProvider across test methods and this instance must
      * not close a connection other tests still expect to reuse. The no-op
      * operation listener leaves the connection open even when this is true,
-     * see {@link #isConnectionLeftOpen()}.
+     * see {@link #getOwnershipListener()}.
      *
      * @since 3.4.0
      */
@@ -152,23 +156,31 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     private Throwable configureTestFailure;
 
     /**
-     * Connection shared by setupData()/verifyData()/cleanupData() for one
-     * test's lifecycle instead of each acquiring (and often closing) its own;
-     * acquired lazily on first use, closed once by cleanupData() unless it is
-     * left open for another owner (see {@link #isConnectionLeftOpen()}).
+     * Decides whether this instance may close the connection it shares across a
+     * test's lifecycle. It reads {@link #closeConnectionAfterTest} and
+     * {@link #getOwnershipListener()} each time it is asked, as both can still
+     * change after construction.
      *
-     * @since 3.4.0
+     * @since 3.6.0
      */
-    private IDatabaseConnection connection;
+    private final ConnectionOwnership connectionOwnership =
+            new ConnectionOwnership(() -> closeConnectionAfterTest,
+                    this::getOwnershipListener);
 
     /**
-     * Whether the warning about a non-autocommit {@link #connection} has
-     * already been logged, so it is logged at most once per instance rather
-     * than every time the connection is (re)acquired.
+     * Connection shared by setupData()/verifyData()/cleanupData() for one
+     * test's lifecycle instead of each acquiring (and often closing) its own:
+     * acquired lazily on first use through {@link #getReusableConnection()},
+     * closed once by cleanupData() unless {@link #connectionOwnership} leaves
+     * it open for another owner, and acquired again when it was closed in
+     * between. {@link AutoCommitOffWarning} checks each connection it acquires.
      *
-     * @since 3.5.2
+     * @since 3.6.0
      */
-    private boolean connectionAutoCommitWarned;
+    private final TestScopedConnection reusableConnectionHolder =
+            new TestScopedConnection(this::acquireConnection,
+                    connectionOwnership,
+                    new AutoCommitOffWarning(this::getDatabaseTester));
 
     /**
      * isCaseSensitiveTableNames as resolved by configureTest(), cached so
@@ -298,7 +310,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     {
         log.debug("configureTest: saving instance variables");
 
-        final boolean acquiredConnectionHere = connection == null;
+        final boolean acquiredConnectionHere = !isSharingConnection();
         try
         {
             final boolean isCaseSensitiveTableNames = lookupFeatureValue(
@@ -322,7 +334,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         {
             clearPerTestData();
             configureTestFailure = t;
-            if (acquiredConnectionHere && !isConnectionLeftOpen())
+            if (acquiredConnectionHere && connectionOwnership.mayClose())
             {
                 closeReusableConnectionSuppressing(t);
             }
@@ -338,7 +350,16 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private boolean hasNothingConfigured()
     {
-        return configureTestFailure != null && connection == null;
+        return configureTestFailure != null && !isSharingConnection();
+    }
+
+    /**
+     * Returns whether a step of this test's lifecycle has acquired the shared
+     * connection, without acquiring one.
+     */
+    private boolean isSharingConnection()
+    {
+        return reusableConnectionHolder.peekConnection() != null;
     }
 
     /**
@@ -356,7 +377,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     private boolean lookupFeatureValue(final String featureName)
             throws Exception
     {
-        final boolean acquiredConnectionHere = connection == null;
+        final boolean acquiredConnectionHere = !isSharingConnection();
         try
         {
             final IDatabaseConnection reusableConnection =
@@ -378,18 +399,20 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * verifyData() and cleanupData() for the current test's lifecycle,
      * acquiring it on first use instead of a fresh connection at each step.
      * <p>
-     * When {@link #isConnectionLeftOpen()} is true this connection is kept
-     * across test methods (see {@link #closeReusableConnection()}), where the
-     * connection pool or the database server can close it between tests - a
-     * pool max-lifetime or reap, a bounced application context, a
+     * The connection can be closed behind this instance's back: by the test, or,
+     * when it is kept across test methods for another owner, by a pool
+     * max-lifetime or reap, a bounced application context, or a
      * {@link org.dbunit.database.CachingConnectionProvider#close()}. A closed
-     * one is discarded here before it is handed back, so the next call
-     * re-acquires from databaseTester - letting a
+     * one is discarded here before it is handed back, so the call acquires
+     * another from databaseTester - letting a
      * {@link org.dbunit.database.CachingConnectionProvider} behind it supply a
      * live replacement - rather than this instance reusing a connection every
-     * later lifecycle step would only fail on. Otherwise the connection is
-     * closed and forgotten after each test anyway, so it is not re-checked
-     * here.
+     * later lifecycle step would only fail on. Whether it is closed is what
+     * {@link java.sql.Connection#isClosed()} reports, which is cheap and free of
+     * side effects. A connection the server dropped before the driver noticed
+     * reads open, so this method hands it back and the next statement on it
+     * fails; {@link #closeReusableConnectionSuppressing(Throwable)} then forgets
+     * it, so the following test acquires another.
      *
      * @return The shared connection.
      * @throws Exception On dbUnit errors.
@@ -397,17 +420,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private IDatabaseConnection getReusableConnection() throws Exception
     {
-        if (connection != null && isConnectionLeftOpen()
-                && isReusableConnectionClosed())
-        {
-            connection = null;
-        }
-        if (connection == null)
-        {
-            connection = acquireConnection();
-            warnIfConnectionAutoCommitDisabled();
-        }
-        return connection;
+        return reusableConnectionHolder.getConnection();
     }
 
     /**
@@ -422,8 +435,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *
      * @return The connection, configured.
      * @throws Exception
-     *             If there is no databaseTester, it cannot supply a connection,
-     *             or applying the configuration fails.
+     *             If there is no databaseTester, it supplies no connection, or
+     *             applying the configuration fails.
      */
     private IDatabaseConnection acquireConnection() throws Exception
     {
@@ -434,12 +447,19 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         }
 
         final IDatabaseConnection acquired = tester.getConnection();
+        if (acquired == null)
+        {
+            throw new IllegalStateException("The database tester, a "
+                    + tester.getClass().getName() + ", returned null from"
+                    + " getConnection(); the test's setup, verification, and"
+                    + " teardown need a connection.");
+        }
         try
         {
             setUpDatabaseConfig(acquired.getConfig());
         } catch (final Throwable t)
         {
-            connection = acquired;
+            reusableConnectionHolder.adopt(acquired);
             closeReusableConnectionSuppressing(t);
             throw t;
         }
@@ -447,98 +467,28 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
-     * Logs a warning, at most once per instance, when {@link #connection} is not
-     * in autocommit mode: the setup and teardown operations run here do not
-     * manage a transaction, and {@link org.dbunit.operation.TransactionOperation}
-     * refuses an already-non-autocommit connection, so their writes are never
-     * committed - see the class Javadoc.
-     */
-    private void warnIfConnectionAutoCommitDisabled()
-    {
-        if (connectionAutoCommitWarned)
-        {
-            return;
-        }
-        try
-        {
-            final Connection jdbcConnection = connection.getConnection();
-            if (jdbcConnection == null || jdbcConnection.getAutoCommit())
-            {
-                return;
-            }
-        } catch (final SQLException e)
-        {
-            log.debug("warnIfConnectionAutoCommitDisabled: could not read the"
-                    + " connection's autocommit state", e);
-            return;
-        }
-
-        connectionAutoCommitWarned = true;
-        log.warn("The connection DefaultPrepAndExpectedTestCase is using has autocommit"
-                + " disabled. Its setup/teardown operations (CLEAN_INSERT, DELETE_ALL, ...)"
-                + " do not manage a transaction, and TransactionOperation refuses a"
-                + " non-autocommit connection, so the prep and teardown writes are never"
-                + " committed - invisible to other connections, and (with"
-                + " closeConnectionAfterTest=false) held as locks on a connection the"
-                + " database's idle-in-transaction timeout may terminate mid-run. Give this"
-                + " class a connection with autocommit enabled.");
-    }
-
-    /**
-     * Returns whether the connection currently cached in {@link #connection} has
-     * been closed - by the connection pool, the database server, or a
-     * {@link org.dbunit.database.CachingConnectionProvider} behind
-     * {@code databaseTester} - since this instance last used it. A connection
-     * that throws while being asked is treated as closed. Uses only the local
-     * {@link Connection#isClosed()} flag, not a round-tripping
-     * {@link Connection#isValid(int)}: cheap, side-effect free, and enough to
-     * catch a connection closed between test methods before the next one's
-     * first statement. A server-side disconnect the driver has not noticed yet
-     * instead surfaces once, when a lifecycle step runs a statement against it;
-     * {@link #closeReusableConnectionSuppressing(Throwable)} then forgets the
-     * connection so the following test re-acquires regardless.
+     * Returns the listener that {@link #connectionOwnership} consults to decide
+     * whether this instance may close the shared connection. The no-op listener
+     * is the established signal that a connection is managed elsewhere, as for a
+     * tester over a {@link org.dbunit.database.CachingConnectionProvider} or a
+     * fixed connection, and a caller sets it on whichever it controls: the
+     * tester it hands this instance, or - for a subclass - this instance's own
+     * {@link #getOperationListener()}. Either one being the no-op listener
+     * therefore wins.
      *
-     * @return True when the cached connection is known to be closed or unusable.
-     * @since 3.5.2
-     */
-    private boolean isReusableConnectionClosed()
-    {
-        try
-        {
-            final Connection jdbcConnection = connection.getConnection();
-            return jdbcConnection == null || jdbcConnection.isClosed();
-        } catch (final SQLException e)
-        {
-            log.debug("isReusableConnectionClosed: treating the cached connection"
-                    + " as closed after it failed to report its state", e);
-            return true;
-        }
-    }
-
-    /**
-     * Returns whether this instance leaves the connection its lifecycle shares
-     * open for another owner to close: {@link #closeConnectionAfterTest} is
-     * false, or databaseTester's or this instance's own operation listener is
-     * {@link IOperationListener#NO_OP_OPERATION_LISTENER}, the established
-     * signal that the connection is managed elsewhere, as for a tester over a
-     * {@link org.dbunit.database.CachingConnectionProvider} or a fixed
-     * connection. Read each time, since the flag and both listeners can change
-     * between tests.
-     *
-     * @return True when the connection is left open for another owner.
+     * @return The no-op listener if either listener is it, otherwise this
+     *         instance's own listener.
      * @since 3.6.0
      */
-    private boolean isConnectionLeftOpen()
+    private IOperationListener getOwnershipListener()
     {
-        if (!closeConnectionAfterTest)
+        final IOperationListener testersListener =
+                getDatabaseTesterOperationListener();
+        if (testersListener == IOperationListener.NO_OP_OPERATION_LISTENER)
         {
-            return true;
+            return testersListener;
         }
-        if (getOperationListener() == IOperationListener.NO_OP_OPERATION_LISTENER)
-        {
-            return true;
-        }
-        return getDatabaseTesterOperationListener() == IOperationListener.NO_OP_OPERATION_LISTENER;
+        return getOperationListener();
     }
 
     /**
@@ -551,10 +501,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private IOperationListener getDatabaseTesterOperationListener()
     {
-        if (databaseTester instanceof AbstractDatabaseTester)
+        final IDatabaseTester tester = getDatabaseTester();
+        if (tester instanceof AbstractDatabaseTester)
         {
             final AbstractDatabaseTester abstractDatabaseTester =
-                    (AbstractDatabaseTester) databaseTester;
+                    (AbstractDatabaseTester) tester;
             return abstractDatabaseTester.getOperationListener();
         }
         return null;
@@ -563,54 +514,34 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Release the connection shared by lookupFeatureValue(), setupData(),
      * verifyData() and cleanupData(), if one was acquired: closes it and
-     * forgets it by default; when {@link #isConnectionLeftOpen()} is true,
-     * leaves it open and keeps the field set, so a later
-     * lifecycle step's getReusableConnection() call keeps reusing it rather
-     * than acquiring - and silently orphaning - another one. That later call
-     * still drops the kept connection if it has since died (see
-     * {@link #getReusableConnection()}), so a connection the pool or server
-     * closed between test methods does not linger to fail every following one.
+     * forgets it by default; when {@link #connectionOwnership} leaves it open
+     * for another owner, keeps it, so a later lifecycle step's
+     * getReusableConnection() call keeps reusing it rather than acquiring - and
+     * silently orphaning - another one, even without a
+     * {@link org.dbunit.database.CachingConnectionProvider} backing
+     * databaseTester.
      *
-     * @throws SQLException On close errors.
+     * @throws Exception On close errors.
      * @since 3.4.0
      */
-    private void closeReusableConnection() throws SQLException
+    private void closeReusableConnection() throws Exception
     {
-        if (connection == null)
-        {
-            return;
-        }
-
-        if (isConnectionLeftOpen())
-        {
-            // Keep the field set so this instance's own lifecycle keeps
-            // reusing the same connection even without a
-            // CachingConnectionProvider backing databaseTester.
-            return;
-        }
-
-        try
-        {
-            connection.close();
-        } finally
-        {
-            connection = null;
-        }
+        reusableConnectionHolder.release();
     }
 
     /**
-     * Close the reusable connection, attaching any close failure to the
-     * given primary throwable via
+     * Close the reusable connection, attaching any close failure, an
+     * {@link Error} included, to the given primary throwable via
      * {@link Throwable#addSuppressed(Throwable)} rather than letting it
      * replace and hide the primary, unless the close failure is the primary
      * itself, which a throwable cannot suppress. Mirrors the exception safety
      * of {@link #runTest} and {@code DatabaseTestCase.tearDown(Throwable)}.
      * <p>
      * Only ever called from a lifecycle step that has already failed, so it
-     * also forgets the shared connection even when {@link #isConnectionLeftOpen()}
-     * is true and {@link #closeReusableConnection()} therefore left it open: a
-     * step that just threw may have broken it, so the next
-     * {@link #getReusableConnection()} re-acquires rather than reusing it. Any
+     * also forgets the shared connection when {@link #closeReusableConnection()}
+     * left it open for another owner: a step that just threw may have broken
+     * it, so the next {@link #getReusableConnection()} acquires another rather
+     * than reusing it. Any
      * {@link org.dbunit.database.CachingConnectionProvider} behind
      * {@code databaseTester} still owns closing it.
      *
@@ -621,17 +552,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private void closeReusableConnectionSuppressing(final Throwable primary)
     {
-        try
-        {
-            closeReusableConnection();
-        } catch (final SQLException closeFailure)
-        {
-            if (closeFailure != primary)
-            {
-                primary.addSuppressed(closeFailure);
-            }
-        }
-        connection = null;
+        reusableConnectionHolder.releaseSuppressing(primary);
     }
 
     /**
@@ -915,7 +836,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     @Override
     protected void setUp() throws Exception
     {
-        final boolean acquiredConnectionHere = connection == null;
+        final boolean acquiredConnectionHere = !isSharingConnection();
         try
         {
             setupData();
@@ -2150,7 +2071,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * Release the shared connection acquired from the databaseTester about to
      * be replaced, closing it only when this instance owns it, and forget it
      * so the next step acquires one from the new databaseTester. Called before
-     * the field is reassigned because {@link #isConnectionLeftOpen()} reads the
+     * the field is reassigned because {@link #connectionOwnership} reads the
      * outgoing databaseTester's listener to decide whether to close. An
      * exception from the close is logged, not thrown, as the connection is
      * being discarded either way; an {@link Error} is thrown, after the
@@ -2158,7 +2079,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private void releaseReplacedTestersConnection()
     {
-        if (connection == null)
+        if (!isSharingConnection())
         {
             return;
         }
@@ -2172,7 +2093,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                     + " tester it replaced", e);
         } finally
         {
-            connection = null;
+            reusableConnectionHolder.discardOnFailure();
         }
     }
 

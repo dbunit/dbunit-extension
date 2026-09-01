@@ -21,6 +21,7 @@ import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.MockDatabaseConnection;
+import org.dbunit.database.connection.AutoCommitOffWarning;
 import org.dbunit.database.statement.IBatchStatement;
 import org.dbunit.database.statement.MockBatchStatement;
 import org.dbunit.database.statement.MockStatementFactory;
@@ -1563,11 +1564,11 @@ class DefaultPrepAndExpectedTestCaseTest
     {
         Mockito.when(mockConnection.getAutoCommit()).thenReturn(false);
 
-        final Logger testCaseLogger =
-                (Logger) LoggerFactory.getLogger(DefaultPrepAndExpectedTestCase.class);
+        final Logger warningLogger =
+                (Logger) LoggerFactory.getLogger(AutoCommitOffWarning.class);
         final ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
-        testCaseLogger.addAppender(appender);
+        warningLogger.addAppender(appender);
         try
         {
             tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
@@ -1583,7 +1584,7 @@ class DefaultPrepAndExpectedTestCaseTest
                     .hasSize(1);
         } finally
         {
-            testCaseLogger.detachAppender(appender);
+            warningLogger.detachAppender(appender);
             appender.stop();
         }
     }
@@ -1591,11 +1592,11 @@ class DefaultPrepAndExpectedTestCaseTest
     @Test
     void testGetReusableConnection_connectionInAutoCommitMode_logsNoWarning() throws Exception
     {
-        final Logger testCaseLogger =
-                (Logger) LoggerFactory.getLogger(DefaultPrepAndExpectedTestCase.class);
+        final Logger warningLogger =
+                (Logger) LoggerFactory.getLogger(AutoCommitOffWarning.class);
         final ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
-        testCaseLogger.addAppender(appender);
+        warningLogger.addAppender(appender);
         try
         {
             tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
@@ -1609,7 +1610,7 @@ class DefaultPrepAndExpectedTestCaseTest
                     .isEmpty();
         } finally
         {
-            testCaseLogger.detachAppender(appender);
+            warningLogger.detachAppender(appender);
             appender.stop();
         }
     }
@@ -1630,6 +1631,65 @@ class DefaultPrepAndExpectedTestCaseTest
                 .as("A test double whose IDatabaseConnection.getConnection() returns null"
                         + " must not NullPointerException the autocommit / liveness checks.")
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testConfigureTest_testerReturnsNoConnection_throwsIllegalStateException()
+    {
+        final IDatabaseTester testerWithoutConnection = Mockito.mock(IDatabaseTester.class);
+        final DefaultPrepAndExpectedTestCase tcWithoutConnection =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, testerWithoutConnection);
+
+        assertThatThrownBy(() -> tcWithoutConnection.configureTest(
+                new VerifyTableDefinition[] {}, new String[] {}, new String[] {}))
+                        .as("A tester that supplies no connection must be named as the cause.")
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessage("The database tester, a "
+                                + testerWithoutConnection.getClass().getName() + ", returned null"
+                                + " from getConnection(); the test's setup, verification, and"
+                                + " teardown need a connection.");
+    }
+
+    @Test
+    void testSetupData_sharedConnectionClosedSinceConfigureTest_acquiresAnotherConnection()
+            throws Exception
+    {
+        final IDatabaseTester spyDatabaseTester = Mockito.spy(databaseTester);
+        tc.setDatabaseTester(spyDatabaseTester);
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        // whoever else holds the connection closed it
+        Mockito.when(mockConnection.isClosed()).thenReturn(true);
+
+        tc.setupData();
+
+        Mockito.verify(spyDatabaseTester, Mockito.times(2)).getConnection();
+    }
+
+    @Test
+    void testCleanupData_subclassOverridesGetDatabaseTester_usesThatTestersConnectionAndListener()
+            throws Exception
+    {
+        final MockDatabaseConnection overridingConnection =
+                (MockDatabaseConnection) makeDatabaseConnection();
+        final IDatabaseTester overridingTester = new DefaultDatabaseTester(overridingConnection);
+        overridingTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        final IDatabaseTester spyOverridingTester = Mockito.spy(overridingTester);
+        final DefaultPrepAndExpectedTestCase overriding =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    public IDatabaseTester getDatabaseTester()
+                    {
+                        return spyOverridingTester;
+                    }
+                };
+
+        overriding.cleanupData();
+
+        Mockito.verify(spyOverridingTester).getConnection();
+        // the no-op listener of the tester the connection came from leaves it open
+        overridingConnection.setExpectedCloseCalls(0);
+        overridingConnection.verify();
     }
 
     @Test
@@ -2073,6 +2133,28 @@ class DefaultPrepAndExpectedTestCaseTest
         assertThat(thrown.getSuppressed())
                 .as("A failure is not suppressed by itself.")
                 .isEmpty();
+    }
+
+    @Test
+    void testCleanupData_tearDownFailsAndCloseThrowsAnError_keepsTheTearDownFailure()
+            throws Exception
+    {
+        final AssertionError closeError = new AssertionError("close asserted");
+        final DatabaseUnitException tearDownFailure = new DatabaseUnitException("tear down");
+        final IDatabaseTester failingTester = new DefaultDatabaseTester(
+                configured(new CloseFailingDatabaseConnection(closeError)));
+        failingTester.setTearDownOperation(new FailingDatabaseOperation(tearDownFailure));
+        final DefaultPrepAndExpectedTestCase failing =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, failingTester);
+
+        final Throwable thrown = catchThrowable(() -> failing.cleanupData());
+
+        assertThat(thrown)
+                .as("An Error from closing the connection must not replace the tear down failure.")
+                .isSameAs(tearDownFailure);
+        assertThat(thrown.getSuppressed())
+                .as("The Error from closing the connection must ride along.")
+                .containsExactly(closeError);
     }
 
     @Test
