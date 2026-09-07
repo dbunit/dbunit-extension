@@ -151,6 +151,10 @@
       <action dev="jeffjensen" type="fix" issue="1073" system="github" due-to="jeffjensen">
           Fix TransactionOperation and RefreshOperation throwing an IllegalArgumentException, "Self-suppression not permitted", in place of the real failure when the clean up throws that same failure, such as a connection that throws its stored failure again on every call: TransactionOperation when the rollback throws the operation's failure, and RefreshOperation when both of its statements throw the same failure on close. The failure is now thrown as it is.
       </action>
+      <!-- dependabot:dep=advanced-security/maven-dependency-submission-action:new=6:pr=970 -->
+      <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency advanced-security/maven-dependency-submission-action from 5 to 6 (#970).</action>
+      <!-- dependabot:dep=actions/setup-java:new=6.0.0:pr=970 -->
+      <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency actions/setup-java from 5.7.0 to 6.0.0 (#970).</action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
