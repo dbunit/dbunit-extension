@@ -84,6 +84,11 @@ Compared to link:flatxml.html[Flat XML], this format is self-describing (the
 columns are explicit per table, rather than deduced from attributes) at the
 cost of considerably more verbose files.
 
+A null value is written as an explicit `<null/>` or `<none/>` element in the
+row. For how field text becomes a typed value once parsed — empty strings,
+binary/BLOB syntax, literal and relative dates, UUID literals, and
+booleans/numbers from strings — see link:values.html[Dataset Values].
+
 `XmlDataSet.write()` writes a character that XML 1.0 cannot hold, such as a form feed, an
 escape character or an unpaired surrogate, as the replacement character U+FFFD, and logs a
 warning that lists the code points it replaced (since 3.4.0, issue 811, and since 3.5.4 for a

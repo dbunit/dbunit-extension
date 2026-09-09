@@ -65,6 +65,9 @@ reading it back produces a table with no columns instead. Formats that
 declare columns independently of row content, such as CSV's per-table header
 row, do not have this limitation.
 
+For what happens to a field value after parsing — empty strings, binary/BLOB
+syntax, literal and relative dates, UUID literals, and booleans/numbers from
+strings — see link:values.html[Dataset Values], which applies to every format.
 Since 3.5.4 a number with a fraction or an exponent, such as `12.50` or `1.5e3`,
 reaches the column type as the text of the document, as a YAML one does: a text
 column gets it as written, and a numeric column gets every digit, also of a value

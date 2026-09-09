@@ -44,6 +44,10 @@ column names are matched ignoring case: a later row that spells a column in anot
 spelling of its first appearance, and does not add a second column. A column named twice in
 one row, in the same case or in two, such as `ID` and `id`, throws a `DataSetException`.
 
+For what happens to a field value after parsing — empty strings, binary/BLOB
+syntax, literal and relative dates, UUID literals, and booleans/numbers from
+strings — see link:values.html[Dataset Values], which applies to every format.
+
 YAML reads an unquoted value that starts with `[` as a list and one that starts
 with `{` as a mapping, so quote such a value to give it as text, as `'[NULL]'`,
 `'[now-1d]'` or `'[TEXT]hello'`. A cell that is a list or a mapping is rejected
