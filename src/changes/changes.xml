@@ -17,6 +17,9 @@
       <action dev="jeffjensen" type="fix" issue="1061" system="github" due-to="jeffjensen">
           Fix the vendor data types of the PostgreSQL extension (ArrayType, CitextType, GenericEnumType, GeometryType, InetType, IntervalType, JsonType, UuidType) and of the MSSQL extension (DateTimeOffsetType, UniqueIdentifierType) comparing a full XML cell with no value (the none element) as a value instead of as null, so it never matched a database null, or failing to parse it; GeometryType, IntervalType and UniqueIdentifierType also no longer throw a NullPointerException for null.
       </action>
+      <action dev="jeffjensen" type="fix" issue="976" system="github" due-to="jeffjensen">
+          Fix BytesDataType silently accepting an unrecognized [command] prefix on a binary column (BINARY, VARBINARY, LONGVARBINARY, BLOB): the [command] was dropped and the remainder stored as whatever it decoded to (URL, file, Base64, or raw UTF-8 bytes), so a value such as [NULL] left unreplaced by a ReplacementDataSet silently became empty bytes instead of failing. An unrecognized command now throws TypeCastException naming it and the four valid commands (TEXT, BASE64, FILE, URL). A value that starts with [ but has no closing ] does not match the command pattern and is unchanged, still treated as literal content.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
