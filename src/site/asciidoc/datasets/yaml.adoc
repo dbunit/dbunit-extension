@@ -44,6 +44,10 @@ column names are matched ignoring case: a later row that spells a column in anot
 spelling of its first appearance, and does not add a second column. A column named twice in
 one row, in the same case or in two, such as `ID` and `id`, throws a `DataSetException`.
 
+For what happens to a field value after parsing — empty strings, binary/BLOB
+syntax, literal and relative dates, UUID literals, and booleans/numbers from
+strings — see link:values.html[Dataset Values], which applies to every format.
+
 YAML reads an unquoted value that starts with `[` as a list and one that starts
 with `{` as a mapping, so quote such a value to give it as text, as `'[NULL]'`,
 `'[now-1d]'` or `'[TEXT]hello'`. A cell that is a list or a mapping is rejected
@@ -83,7 +87,8 @@ as `+1`, `-05` or `+05:30`, so a timestamp with another spelling, such as
 `2024-03-01T10:15:30+0100` or `2024-03-01T10:15:30z`, is plain text to it and reaches the
 column type as text: the `TIMESTAMP` type reads the offset, but a column without a time zone
 gets the time as written, so the value does not verify in a JVM whose time zone has another
-offset. Write the offset as `+01:00`, or leave it out. A number that
+offset, as link:values.html#datetime[Dataset Values] says. Write the offset as `+01:00`, or
+leave it out. A number that
 the column type does not parse as text still reaches it as the integer or the `double`
 that SnakeYAML reads: an integer in hexadecimal, binary or with digit groups, such as `0x1F`,
 `0b101` or `1_000`, and a number with digit groups, such as `1_000.5`, or `.inf`

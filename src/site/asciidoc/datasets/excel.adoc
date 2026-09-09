@@ -10,6 +10,14 @@ contain the data.
 IDataSet dataSet = new XlsDataSet(new File("dataset.xls"));
 ----
 
+A blank or absent cell is read as a null value; a text cell that holds an empty
+string is read as the empty string. Because every column is
+declared in the header row, a later row with a blank cell keeps the column —
+Excel has no "extra columns" problem. For how a cell value becomes a typed
+column value — binary/BLOB syntax, literal and relative dates, UUID literals,
+and booleans/numbers from strings (in text cells) — see
+link:values.html[Dataset Values].
+
 == Dependency
 
 dbUnit depends on https://poi.apache.org/[Apache POI] to read/write Excel
