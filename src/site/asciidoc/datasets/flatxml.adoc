@@ -1,6 +1,6 @@
 = Flat XML
 
-link:/dbunit/apidocs/org/dbunit/dataset/xml/FlatXmlDataSet.html[FlatXmlDataSet]
+link:../apidocs/org/dbunit/dataset/xml/FlatXmlDataSet.html[FlatXmlDataSet]
 reads and writes flat XML dataset documents.
 Each XML element corresponds to a table row.
 Each XML element name corresponds to a table name.
@@ -31,7 +31,7 @@ The URI can be absolute or relative.
 
 Another way to cope with this problem is to use the link:decorators.html#replacementdataset[ReplacementDataSet].
 
-Build one with link:/dbunit/apidocs/org/dbunit/dataset/xml/FlatXmlDataSetBuilder.html[FlatXmlDataSetBuilder]:
+Build one with link:../apidocs/org/dbunit/dataset/xml/FlatXmlDataSetBuilder.html[FlatXmlDataSetBuilder]:
 
 [source,java]
 ----
