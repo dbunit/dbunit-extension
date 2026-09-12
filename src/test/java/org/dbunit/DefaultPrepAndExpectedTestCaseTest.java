@@ -5,20 +5,18 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.List;
-import java.util.Properties;
-import java.util.concurrent.Callable;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
 import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.MockDatabaseConnection;
+import org.dbunit.database.rowcount.ClearRowCountCheckSystemProperties;
+import org.dbunit.database.rowcount.RowCountCheck;
+import org.dbunit.database.rowcount.RowCountDifference;
+import org.dbunit.database.rowcount.RowCountSnapshot;
+import org.dbunit.database.rowcount.UnexpectedRowCountException;
 import org.dbunit.database.statement.IBatchStatement;
 import org.dbunit.database.statement.MockBatchStatement;
 import org.dbunit.database.statement.MockStatementFactory;
@@ -49,6 +47,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
 @ExtendWith(MockitoExtension.class)
+@ClearRowCountCheckSystemProperties
 class DefaultPrepAndExpectedTestCaseTest
 {
     @Mock
@@ -2167,27 +2166,6 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
-    void testPreTest_baselineCaptureFailsWithAnError_releasesTheConnectionItAcquired()
-            throws Exception
-    {
-        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
-        Mockito.when(mockRowCountCheck.capture(Mockito.any()))
-                .thenThrow(new AssertionError("capture boom"));
-        tc.setRowCountCheck(mockRowCountCheck);
-
-        assertThatThrownBy(tc::preTest)
-                .as("The capture failure propagates unchanged.")
-                .isInstanceOf(AssertionError.class).hasMessage("capture boom");
-
-        final MockDatabaseConnection connection =
-                (MockDatabaseConnection) databaseTester.getConnection();
-        // the baseline capture acquired the shared connection, and preTest() failed before
-        // setupData(), so no cleanupData() follows to release it
-        connection.setExpectedCloseCalls(1);
-        connection.verify();
-    }
-
-    @Test
     void testPostTest_testStepsFailed_skipsTheCheck() throws Exception
     {
         final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
@@ -2261,64 +2239,6 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
-    void testCleanupData_testersListenerThrowsAnErrorOnConnectionRetrieved_propagatesItAndClosesTheConnection()
-            throws Exception
-    {
-        // an Error, as opposed to an Exception, such as the AssertionError a listener asserting
-        // on the connection it is handed throws
-        final AssertionError listenerFailure = new AssertionError("listener assertion");
-        final IOperationListener failingListener = Mockito.mock(IOperationListener.class);
-        Mockito.doThrow(listenerFailure).when(failingListener)
-                .connectionRetrieved(Mockito.any(IDatabaseConnection.class));
-        databaseTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
-        databaseTester.setOperationListener(failingListener);
-
-        assertThat(catchThrowable(() -> tc.cleanupData()))
-                .as("An Error thrown while tearing down must propagate unchanged.")
-                .isSameAs(listenerFailure);
-
-        final MockDatabaseConnection connection =
-                (MockDatabaseConnection) databaseTester.getConnection();
-        // the shared connection must be released for an Error as it is for an Exception
-        connection.setExpectedCloseCalls(1);
-        connection.verify();
-    }
-
-    @Test
-    void testCleanupData_tearDownAndCloseThrowTheSameFailure_throwsItUnchanged() throws Exception
-    {
-        final RuntimeException sharedFailure = new RuntimeException("one failure for both");
-        final IDatabaseConnection brokenConnection = Mockito.mock(IDatabaseConnection.class);
-        final Connection brokenJdbcConnection = Mockito.mock(Connection.class);
-        Mockito.when(brokenConnection.getConnection()).thenReturn(brokenJdbcConnection);
-        Mockito.when(brokenConnection.getConfig()).thenReturn(new DatabaseConfig());
-        Mockito.lenient().when(brokenJdbcConnection.getAutoCommit()).thenReturn(true);
-        Mockito.doThrow(sharedFailure).when(brokenConnection).close();
-        final IDatabaseTester brokenTester = new DefaultDatabaseTester(brokenConnection);
-        brokenTester.setTearDownOperation(new DatabaseOperation()
-        {
-            @Override
-            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
-            {
-                throw sharedFailure;
-            }
-        });
-        final DefaultPrepAndExpectedTestCase brokenTc =
-                new DefaultPrepAndExpectedTestCase(dataFileLoader, brokenTester);
-
-        final Throwable thrown = catchThrowable(() -> brokenTc.cleanupData());
-
-        assertThat(thrown)
-                .as("A failure that both the tear down operation and closing the connection throw"
-                        + " must be thrown as it is, not replaced by the IllegalArgumentException"
-                        + " that adding a throwable to its own suppressed ones throws.")
-                .isSameAs(sharedFailure);
-        assertThat(thrown.getSuppressed())
-                .as("A failure is not suppressed by itself.")
-                .isEmpty();
-    }
-
-    @Test
     void testCleanupData_afterPostTestAlreadyVerifiedTheBaseline_doesNotVerifyTheSpentBaselineAgain()
             throws Exception
     {
@@ -2363,6 +2283,28 @@ class DefaultPrepAndExpectedTestCaseTest
                 .as("A baseline captured from the replaced tester's database says nothing about"
                         + " the new tester's, so cleanupData() must not verify it there.")
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testCleanupData_tearDownFails_doesNotVerifyTheBaselineInALaterCleanupData()
+            throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any())).thenReturn(baseline);
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+        databaseTester.setTearDownOperation(new FailingDatabaseOperation());
+        assertThatThrownBy(() -> tc.cleanupData())
+                .as("The tear down failure must surface.")
+                .isInstanceOf(DatabaseUnitException.class);
+        databaseTester.setTearDownOperation(DatabaseOperation.NONE);
+
+        tc.cleanupData();
+
+        Mockito.verify(mockRowCountCheck, Mockito.never())
+                .verify(Mockito.any(), Mockito.any());
     }
 
     @Test

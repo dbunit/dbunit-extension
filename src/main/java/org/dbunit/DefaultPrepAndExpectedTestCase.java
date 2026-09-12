@@ -34,6 +34,8 @@ import org.dbunit.assertion.FailureHandler;
 import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.rowcount.RowCountCheck;
+import org.dbunit.database.rowcount.RowCountChecker;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.ColumnFilterTable;
 import org.dbunit.dataset.CompositeDataSet;
@@ -250,6 +252,15 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @since 3.4.0
      */
     private Boolean cachedIsCaseSensitiveTableNames;
+
+    /**
+     * Manages the row count check baseline used by preTest() and cleanupData() to detect a
+     * table the test left dirty - either one it should have cleaned up and did not, or a
+     * reference table it wrongly cleaned.
+     *
+     * @since 3.6.0
+     */
+    private final RowCountChecker rowCountChecker = new RowCountChecker();
 
     private ExpectedDataSetAndVerifyTableDefinitionVerifier expectedDataSetAndVerifyTableDefinitionVerifier =
             new DefaultExpectedDataSetAndVerifyTableDefinitionVerifier();
@@ -801,10 +812,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * {@inheritDoc}
+     * <p>
+     * Captures the row count check baseline, if enabled, before setting up the prep data - see
+     * {@link RowCountCheck#capture(IDatabaseConnection)}.
      */
     @Override
     public void preTest() throws Exception
     {
+        captureRowCountBaseline();
         setupData();
     }
 
@@ -817,7 +832,18 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private void captureRowCountBaseline() throws Exception
     {
-        releasingIfAcquiredOnFailure(() -> rowCountChecker.capture(getReusableConnection()));
+        final boolean acquiredConnectionHere = connection == null;
+        try
+        {
+            rowCountChecker.capture(getReusableConnection());
+        } catch (final Exception e)
+        {
+            if (acquiredConnectionHere)
+            {
+                closeReusableConnectionSuppressing(e);
+            }
+            throw e;
+        }
     }
 
     /**
@@ -899,6 +925,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * {@inheritDoc}
+     * <p>
+     * When {@code verifyData} is false - the test steps already failed - discards any
+     * captured row count check baseline, so cleanupData() skips that check too: the database
+     * is in an unknown state, so a count difference would be noise around the real failure,
+     * not a finding worth its own report. A verification failure discards it the same way,
+     * so cleanupData() does not throw a row count difference in its place: the comparison
+     * failure names what differs and is the one to fix first, while a cleanup failure still
+     * shadows it as before.
      */
     @Override
     public void postTest(final boolean verifyData) throws Exception
@@ -909,10 +943,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             if (verifyData)
             {
                 verifyData();
+            } else
+            {
+                rowCountChecker.discardBaseline();
             }
         } catch (final Throwable t)
         {
             verifyFailure = t;
+            rowCountChecker.discardBaseline();
             throw t;
         } finally
         {
@@ -945,7 +983,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * See #800. A failure of the tear down operation or of the row count
      * check, an {@link Error} such as an {@link AssertionError} from the
      * tester's listener included, releases the connection the same way and
-     * propagates unchanged.
+     * propagates unchanged. Such a failure discards the row count check
+     * baseline too, so a later cleanupData() on this instance, such as the
+     * legacy tearDown(), does not verify it. Either way this test's lifecycle
+     * ends here.
      */
     @Override
     public void cleanupData() throws Exception
@@ -977,9 +1018,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                     makeReusableConnectionDatabaseTester(dataset);
             reusableTester.onTearDown();
             log.debug("cleanupData: Clean up done");
+            verifyRowCountUnchanged();
             closeReusableConnection();
         } catch (final Throwable t)
         {
+            rowCountBaselineTracker.discardBaseline();
             log.error("cleanupData: Exception:", t);
             closeReusableConnectionSuppressing(t);
             throw t;
@@ -989,8 +1032,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Verify the row count check baseline, if one was captured, using the connection shared
      * with the rest of this test's lifecycle. A no-op when no baseline was captured - the
-     * check is disabled, capture never ran, or {@link #postTest(boolean)} discarded it
-     * because the test steps already failed.
+     * check is disabled, capture never ran, {@link #postTest(boolean)} discarded it because
+     * the test steps already failed, or an earlier {@link #cleanupData()} discarded it because
+     * its tear down failed - which does not acquire a connection just to find that out.
      *
      * @throws Exception On dbUnit errors, including {@link org.dbunit.database.rowcount.UnexpectedRowCountException}
      *             when a table's row count no longer matches the baseline.
@@ -998,20 +1042,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private void verifyRowCountUnchanged() throws Exception
     {
-        rowCountChecker.verify(getReusableConnection());
-    }
-
-    /**
-     * Legacy JUnit-3-era set-up hook. Not invoked automatically under JUnit 5;
-     * kept for subclasses that drive the lifecycle manually. Runs
-     * {@link #setupData()} on the connection shared with the rest of this
-     * test's lifecycle, leaving the databaseTester's dataset and operation
-     * listener as the caller set them.
-     */
-    @Override
-    protected void setUp() throws Exception
-    {
-        setupData();
+        if (rowCountChecker.hasBaseline())
+        {
+            rowCountChecker.verify(getReusableConnection());
+        }
     }
 
     /**
@@ -1020,7 +1054,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@link #cleanupData()}, which tears down the prep and expected tables once
      * and releases the shared connection. Calling it after a full
      * {@link #runTest} or {@link #postTest} cycle cleans up a second time, as
-     * both already ran cleanupData().
+     * both already ran cleanupData(), without verifying the row count check
+     * baseline again, which that cleanupData() already used.
      */
     @Override
     protected void tearDown() throws Exception
@@ -1333,10 +1368,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Loads the given table's actual data from the database.
      *
-     * @param tableName the name of the table to load.
-     * @param connection the database connection to load the data from.
-     * @return the table's actual data.
-     * @throws Exception if loading the table fails.
+     * @param tableName The name of the table to load.
+     * @param connection The database connection to load the data from.
+     * @return The table's actual data.
+     * @throws Exception If loading the table fails.
      */
     public ITable loadTableDataFromDatabase(final String tableName,
             final IDatabaseConnection connection) throws Exception
@@ -2064,7 +2099,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Release the shared connection acquired from the databaseTester about to
      * be replaced, closing it only when this instance owns it, and forget it
-     * so the next step acquires one from the new databaseTester. Called before
+     * so the next step acquires one from the new databaseTester. Also discards
+     * the row count check baseline captured from that connection, which says
+     * nothing about the new databaseTester's database. Called before
      * the field is reassigned because {@link ConnectionOwnership} reads the
      * outgoing databaseTester's listener to decide whether to close. A close
      * failure is logged, not thrown, as the connection is being discarded
@@ -2072,6 +2109,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private void releaseReplacedTestersConnection()
     {
+        rowCountChecker.discardBaseline();
         if (!reusableConnectionHolder.isResolved())
         {
             return;
@@ -2245,6 +2283,34 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     public void setFailureHandler(final FailureHandler failureHandler)
     {
         this.failureHandler = failureHandler;
+    }
+
+    /**
+     * Get the RowCountCheck in use.
+     *
+     * @see #rowCountChecker
+     *
+     * @return The RowCountCheck, or null if none has been resolved or set yet.
+     * @since 3.6.0
+     */
+    public RowCountCheck getRowCountCheck()
+    {
+        return rowCountChecker.getRowCountCheck();
+    }
+
+    /**
+     * Set the RowCountCheck, overriding the one otherwise lazily built from the shared
+     * connection's DatabaseConfig.
+     *
+     * @see #rowCountChecker
+     *
+     * @param rowCountCheck
+     *            The RowCountCheck to use.
+     * @since 3.6.0
+     */
+    public void setRowCountCheck(final RowCountCheck rowCountCheck)
+    {
+        rowCountChecker.setRowCountCheck(rowCountCheck);
     }
 
     /**

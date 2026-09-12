@@ -19,8 +19,8 @@ guide] for how the 3 hooks fit into the setup/teardown lifecycle in practice.
 |Method |Called
 
 |`connectionRetrieved(IDatabaseConnection connection)` |Immediately after a connection is newly created or an existing one is retrieved, before the operation runs. Apply `DatabaseConfig` customizations here.
-|`operationSetUpFinished(IDatabaseConnection connection)` |After `IDatabaseTester.onSetup()`'s operation completes, or fails - including when `connectionRetrieved()` itself threw.
-|`operationTearDownFinished(IDatabaseConnection connection)` |After `IDatabaseTester.onTearDown()`'s operation completes, or fails - including when `connectionRetrieved()` itself threw.
+|`operationSetUpFinished(IDatabaseConnection connection)` |After the operation of `IDatabaseTester.onSetup()` completes, or fails - including when `connectionRetrieved()` itself threw.
+|`operationTearDownFinished(IDatabaseConnection connection)` |After the operation of `IDatabaseTester.onTearDown()` completes, or fails - including when `connectionRetrieved()` itself threw.
 |===
 
 The tester calls none of the three for an operation that is `DatabaseOperation.NONE`: it
@@ -113,12 +113,15 @@ For such a tester the row count check baseline is captured from a connection of 
 `onSetup()` or `onTearDown()`, is first offered to your listener's
 `connectionRetrieved()`, so a `DatabaseConfig` customization made there, such as
 enabling the link:rowcountcheck.html[row count check], applies to it too. That includes
-the connection a plain `@ExtendWith(DbUnitExtension.class)` test resolves for the row
-count baseline and, on the setup/teardown path, a `Connection` or `IDatabaseConnection`
-test method parameter. The prep/expected path offers it to your listener's
-`connectionRetrieved()` too, each time `DefaultPrepAndExpectedTestCase` runs a set up or
-tear down operation, but never to the `*Finished` callbacks: that class decides when its
-shared connection closes. The same connection can be offered more than once, by the extension
-and again when `onSetup()` retrieves it, and your listener sees one more retrieval than the
-3.5.0 lifecycle gave it, so keep `connectionRetrieved()` idempotent, as configuring a
+the connection a `DbUnitExtension` test resolves for the row
+count baseline when `onSetup()` cannot be relied on to retrieve one, a `NONE` setup
+operation, say, and the one it resolves to verify the baseline after `onTearDown()` when
+your listener closed the connection `onSetup()` retrieved. A test case such as
+`DefaultPrepAndExpectedTestCase` never
+calls `onSetup()` or `onTearDown()`: it offers your listener's `connectionRetrieved()` the shared
+connection when it acquires it, before the row count baseline or anything else reads the
+connection's configuration, and again each time it runs a set up or tear down operation, but
+never the `*Finished` callbacks, as that class decides when its shared connection closes. The
+same connection can be offered more than once, and on a plain test by the extension and again
+when `onSetup()` retrieves it, so keep `connectionRetrieved()` idempotent, as configuring a
 `DatabaseConfig` is.

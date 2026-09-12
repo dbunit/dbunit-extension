@@ -73,7 +73,9 @@ void setUp() throws Exception
 
 See link:components/ioperationlistener.html[IOperationListener] for the full hook
 reference, including why the default listener would otherwise close this cached
-connection.
+connection. `DbUnitExtension` and `DefaultPrepAndExpectedTestCase` read the same signal: they
+close a connection they resolve after a test unless the tester's listener is the no-op one - see
+link:testcases/DbUnitExtension.html#connections[DbUnitExtension].
 
 *Thread safety.* Access to the cached connection is synchronized, so
 concurrent callers cannot create or replace it at the same time. The
