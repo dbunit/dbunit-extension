@@ -103,8 +103,27 @@ class ClosedConnectionHandedOutWarningTest
                 .hasSize(1);
         assertThat(warnings().get(0).getFormattedMessage())
                 .as("The warning names the tester's class, what it handed out, and the remedy.")
-                .contains("org.dbunit.DefaultDatabaseTester", "already closed",
-                        "NO_OP_OPERATION_LISTENER", "getOperationListener()");
+                .contains("org.dbunit.DefaultDatabaseTester",
+                        "handed this test a closed connection", "NO_OP_OPERATION_LISTENER",
+                        "getOperationListener()", "connections.html#cachingconnectionprovider");
+    }
+
+    @Test
+    void testAccept_closedConnection_namesTheRemedyOfAMultiDataSourceBuilder() throws Exception
+    {
+        when(connection.getConnection()).thenReturn(jdbcConnection);
+        when(jdbcConnection.isClosed()).thenReturn(true);
+        final ClosedConnectionHandedOutWarning warning =
+                new ClosedConnectionHandedOutWarning(() -> tester);
+
+        warning.accept(connection);
+
+        assertThat(warnings().get(0).getFormattedMessage())
+                .as("The warning names the remedy of a custom test case and that of a multi"
+                        + " data source builder, whose user built no test case.")
+                .contains("setCloseConnectionAfterTest(false) on a custom test case",
+                        "closeConnectionAfterTest(false) on a MultiDataSourcePrepAndExpectedTestCase"
+                                + " builder");
     }
 
     @Test

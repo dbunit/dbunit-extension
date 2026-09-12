@@ -214,6 +214,12 @@ See https://dbunit.github.io/dbunit-extension/components/rowcountcheck.html#fail
 
 The failure is an `UnexpectedRowCountException`, which a build tool reports as a test error, not a
 test failure, because it points at the test's setup or teardown and not at a wrong result.
+Under link:../testcases/MultiDataSourcePrepAndExpectedTestCase.html[MultiDataSourcePrepAndExpectedTestCase]
+it is reported inside the `MultiDataSourceAssertionError` that names its data source, which a build
+tool reports as a test failure: as its cause when its data source is the first failing one in
+declared order, and otherwise as the cause of a suppressed entry labelled with the data source.
+Data source names that reach the same tables can fail the check of a correct test; see
+link:../testcases/MultiDataSourcePrepAndExpectedTestCase.html#shared-tables[Data Sources That Share Tables].
 
 Each table line names the table in the exact form `getTableNames()` returned it, so a reader can
 paste it straight into a dataset or an exclude list, and its label says which advice applies:

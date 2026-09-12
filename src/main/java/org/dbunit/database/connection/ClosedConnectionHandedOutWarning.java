@@ -107,16 +107,19 @@ public class ClosedConnectionHandedOutWarning implements Consumer<IDatabaseConne
         }
 
         isAlreadyWarned = true;
-        log.warn("The database tester {} handed this test a connection that is already closed,"
-                + " so each step of the test that uses it fails. A tester that hands out one"
-                + " fixed connection from every call hands it out closed once something has"
-                + " closed it: its operation listener, as the DefaultOperationListener closes it"
-                + " after each setup and teardown operation, or dbUnit when an earlier test"
-                + " ended, which closes the connection unless the tester's listener is the no-op"
-                + " one. Keep the connection open: give the tester"
-                + " IOperationListener.NO_OP_OPERATION_LISTENER, or return it from"
-                + " getOperationListener() when the tester is not an AbstractDatabaseTester, or"
-                + " call setCloseConnectionAfterTest(false) on the test case.",
+        log.warn("The database tester {} handed this test a closed connection, so every step"
+                + " that uses it fails. The tester hands out the same connection on every call,"
+                + " and something closed it: its operation listener, as the"
+                + " DefaultOperationListener does after each setup and teardown operation, or"
+                + " dbUnit at the end of an earlier test, unless the tester's listener is the"
+                + " no-op one. Keep the connection open: give the tester"
+                + " IOperationListener.NO_OP_OPERATION_LISTENER (or return it from"
+                + " getOperationListener() of a tester that is not an AbstractDatabaseTester),"
+                + " call setCloseConnectionAfterTest(false) on a custom test case, or call"
+                + " closeConnectionAfterTest(false) on a MultiDataSourcePrepAndExpectedTestCase"
+                + " builder. See"
+                + " https://dbunit.github.io/dbunit-extension/connections.html"
+                + "#cachingconnectionprovider",
                 databaseTester.getClass().getName());
     }
 

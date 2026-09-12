@@ -185,14 +185,19 @@ public class ClosedFixedConnectionWarning implements Consumer<IDatabaseConnectio
 
     private static void warnAboutADefaultDatabaseTester(final IDatabaseTester databaseTester)
     {
-        log.warn("The connection this test's dbUnit steps share is going to be closed after the"
-                + " test, and its database tester, {}, which has served an earlier test,"
-                + " hands out the connection it holds again on its next call. One the tester was"
-                + " built over is not replaced once it is closed, so every later test that uses the"
-                + " tester finds it closed, and one a CachingConnectionProvider holds is"
-                + " replaced at the cost of a new connection for each test. Keep the connection"
-                + " open: give the tester IOperationListener.NO_OP_OPERATION_LISTENER, or call"
-                + " setCloseConnectionAfterTest(false) on the test case.",
+        log.warn("dbUnit will close the connection that this test's dbUnit steps share after"
+                + " the test, but its database tester, {}, which served an earlier test or"
+                + " another data source of this test, hands out the same connection on its next"
+                + " call. If the tester wraps that connection itself, every later test that uses"
+                + " the tester gets a closed connection; if a CachingConnectionProvider holds it,"
+                + " the provider replaces it, at the cost of a new connection for each test. Keep"
+                + " the connection open: give the tester"
+                + " IOperationListener.NO_OP_OPERATION_LISTENER, call"
+                + " setCloseConnectionAfterTest(false) on a custom test case, or call"
+                + " closeConnectionAfterTest(false) on a MultiDataSourcePrepAndExpectedTestCase"
+                + " builder. See"
+                + " https://dbunit.github.io/dbunit-extension/connections.html"
+                + "#cachingconnectionprovider",
                 databaseTester.getClass().getName());
     }
 }

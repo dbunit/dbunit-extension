@@ -137,8 +137,11 @@ class ClosedFixedConnectionWarningTest
         assertThat(warnings().get(0).getFormattedMessage())
                 .as("The warning names the tester's class, what the closing does to the next"
                         + " test, and every remedy.")
-                .contains("DefaultDatabaseTester", "finds it closed", "NO_OP_OPERATION_LISTENER",
-                        "setCloseConnectionAfterTest(false)");
+                .contains("DefaultDatabaseTester", "gets a closed connection",
+                        "dbUnit will close the connection", "NO_OP_OPERATION_LISTENER",
+                        "setCloseConnectionAfterTest(false) on a custom test case",
+                        "closeConnectionAfterTest(false) on a MultiDataSourcePrepAndExpectedTestCase"
+                                + " builder");
     }
 
     @Test

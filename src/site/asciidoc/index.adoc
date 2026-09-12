@@ -48,7 +48,9 @@ We will gladly help you as needed with your ideas and contributions and look to 
 
 |TBD
 |Please try the 3.6.0-SNAPSHOT snapshot build and let us know how it works!
-It adds an opt-in link:components/rowcountcheck.html[*row count check*] that catches teardown table cleanup mistakes in `PrepAndExpectedTestCase` tests.
+It adds an opt-in link:components/rowcountcheck.html[*row count check*] that catches teardown table cleanup mistakes in `PrepAndExpectedTestCase` tests,
+and
+link:testcases/MultiDataSourcePrepAndExpectedTestCase.html[`MultiDataSourcePrepAndExpectedTestCase`] for prepping and verifying *multiple databases* around one test.
 See link:https://dbunit.github.io/dbunit-extension/repos.html#snapshots[SNAPSHOTS] for how to use them.
 `PrepAndExpectedTestCase` now sorts by the expected file's column order.
 If a test fails after the upgrade, move the row identifier column, usually the ID, first in the expected file; see
