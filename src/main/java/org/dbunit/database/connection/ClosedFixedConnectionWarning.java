@@ -186,13 +186,16 @@ public class ClosedFixedConnectionWarning implements Consumer<IDatabaseConnectio
     private static void warnAboutADefaultDatabaseTester(final IDatabaseTester databaseTester)
     {
         log.warn("The connection this test's dbUnit steps share is going to be closed after the"
-                + " test, and its database tester, {}, which has served an earlier test,"
-                + " hands out the connection it holds again on its next call. One the tester was"
-                + " built over is not replaced once it is closed, so every later test that uses the"
+                + " test, and its database tester, {}, which has served an earlier test or"
+                + " another data source of this test, hands out the connection it holds again on"
+                + " its next call. One the tester was built"
+                + " over is not replaced once it is closed, so every later test that uses the"
                 + " tester finds it closed, and one a CachingConnectionProvider holds is"
                 + " replaced at the cost of a new connection for each test. Keep the connection"
                 + " open: give the tester IOperationListener.NO_OP_OPERATION_LISTENER, or call"
-                + " setCloseConnectionAfterTest(false) on the test case.",
+                + " setCloseConnectionAfterTest(false) on a test case you build yourself, or"
+                + " closeConnectionAfterTest(false) on a MultiDataSourcePrepAndExpectedTestCase"
+                + " builder.",
                 databaseTester.getClass().getName());
     }
 }

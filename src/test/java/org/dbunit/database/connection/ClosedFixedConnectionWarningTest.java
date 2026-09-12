@@ -138,7 +138,9 @@ class ClosedFixedConnectionWarningTest
                 .as("The warning names the tester's class, what the closing does to the next"
                         + " test, and every remedy.")
                 .contains("DefaultDatabaseTester", "finds it closed", "NO_OP_OPERATION_LISTENER",
-                        "setCloseConnectionAfterTest(false)");
+                        "setCloseConnectionAfterTest(false)",
+                        "closeConnectionAfterTest(false) on a MultiDataSourcePrepAndExpectedTestCase"
+                                + " builder");
     }
 
     @Test
