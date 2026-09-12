@@ -10,7 +10,8 @@ automatically, so a test class doesn't need its own `@BeforeEach`/`@AfterEach`
 pair calling `onSetup()`/`onTearDown()`.
 
 NOTE: The extension needs JUnit Jupiter 5.7 or later, the release that added the
-newest Jupiter API it calls. dbUnit itself is built and tested against JUnit 6.
+newest Jupiter API it calls. dbUnit itself is built and tested against JUnit 6, and the
+unit tests of the extension also run against JUnit Jupiter 5.7 on every build.
 
 Register it with `@ExtendWith(DbUnitExtension.class)`. The test class still
 holds its own `IDatabaseTester` field — this is the same composition style as
@@ -22,8 +23,13 @@ calls automated instead of written by hand:
 @ExtendWith(DbUnitExtension.class)
 class AccountRepositoryTest
 {
-    IDatabaseTester databaseTester =
-            new JdbcDatabaseTester("org.h2.Driver", "jdbc:h2:mem:example;DB_CLOSE_DELAY=-1");
+    IDatabaseTester databaseTester;
+
+    AccountRepositoryTest() throws ClassNotFoundException
+    {
+        databaseTester =
+                new JdbcDatabaseTester("org.h2.Driver", "jdbc:h2:mem:example;DB_CLOSE_DELAY=-1");
+    }
 
     @BeforeEach
     void loadDataset() throws Exception
@@ -59,6 +65,144 @@ fields, including inherited ones:
 NOTE: `@Nested` test classes are not supported — field discovery only walks
 the innermost test instance and its superclasses, not enclosing class
 instances, since a Java nested class does not extend its enclosing class.
+
+The extension reads the field when the test method is about to run, after the `@BeforeEach`
+methods, so a tester that a `@BeforeEach` method builds or replaces is the one it drives.
+
+== Row Count Check
+
+The same link:../components/rowcountcheck.html[RowCountCheck] diagnostic available to
+link:PrepAndExpectedTestCase.html[PrepAndExpectedTestCase] applies here too. A baseline of
+every table's row count is taken before the setup operation changes any data, and verified
+after `onTearDown()`, failing the test by name when a table's count moved. It is off by
+default. Enable it with `DatabaseConfig.FEATURE_ROW_COUNT_CHECK` on the connection's config, for
+example in the tester's listener, or with `-Ddbunit.rowCountCheck=true`, which wins over
+every configuration.
+
+Verification is skipped when the test method threw before reaching it, and when `onTearDown()`
+itself throws, since either way the database is left in an unknown state and a count
+difference would only be noise around the real failure.
+
+=== Where the baseline comes from
+
+The setting lives on a connection's `DatabaseConfig`, so the extension reads it from a
+connection. It wraps the tester's `IOperationListener` for the test, forwarding every callback
+to it unchanged, and puts it back afterward. The baseline is taken from the connection
+`onSetup()` retrieves, after the listener's `connectionRetrieved()` has run, so enabling the
+check there works and taking the baseline opens no connection of its own.
+
+When `onSetup()` retrieves no connection the extension can use, the baseline needs one of the
+extension's own: a `NONE` setup operation, a custom tester that does not extend
+`AbstractDatabaseTester`, or one that overrides `onSetup()`. The extension opens a connection
+for it only when that costs the test nothing it would not pay without the feature:
+
+* A tester that reuses one connection, as `IDatabaseTester.isReusingConnection()` reports (a
+  `DefaultDatabaseTester`, or a `JdbcDatabaseTester`, `DataSourceDatabaseTester` or
+  `JndiDatabaseTester` built with a `CachingConnectionProvider`), hands out the connection it
+  has, so its configuration is read and decides.
+* A tester that opens a new connection on every call has no connection to read yet, and the
+  extension opens none just to learn that the check is off. For it, the check runs only when
+  `-Ddbunit.rowCountCheck=true` turns it on. A check enabled only in the connection's
+  configuration, or by the tester's listener, does not run for such a tester with a `NONE`
+  setup operation. Use a setup operation other than `NONE`, a tester that reuses its
+  connection, or the system property.
+
+A connection the extension opens for the baseline is closed after the test unless the tester is
+known to hand out one fixed connection, or its listener is `NO_OP_OPERATION_LISTENER`; see
+<<connections,Connections>>.
+
+=== The baseline and the `@BeforeEach` methods
+
+JUnit calls an extension's before-each step before the test class's `@BeforeEach` methods, and
+its after-each step after the `@AfterEach` methods. The extension takes the baseline later, just
+before the test method, so that a tester built or configured in a `@BeforeEach` method is the
+one it uses. Two cases follow from that:
+
+* A row that a `@BeforeEach` method leaves behind is part of the baseline, so the check does
+  not report it.
+* A row that the test method inserts and an `@AfterEach` method deletes is counted when the
+  extension verifies, before the `@AfterEach` methods run, so the check reports it as left
+  behind. Delete it in the test method, or in the tester's teardown operation.
+
+[#connections]
+== Connections
+
+The connection `onSetup()` retrieves stays the listener's to close or to keep open, as in 3.5.0.
+A connection the extension resolves itself is closed after the test unless the tester reports
+through `isReusingConnection()` that it hands out one fixed connection, or its listener is
+`NO_OP_OPERATION_LISTENER`. That connection stays open for its owner and the next test.
+Any other tester may open a new connection on every call, and nothing else would close the one
+the extension resolved from it. A tester whose `getConnection()` keeps one connection, a custom
+one or a subclass of those testers, therefore overrides `isReusingConnection()`, a default
+method of `IDatabaseTester`, to return `true`, or uses `NO_OP_OPERATION_LISTENER`: set it on the
+tester, or return it from `getOperationListener()` when the tester is not an
+`AbstractDatabaseTester`.
+
+The tester's listener is replaced on the tester object for the test. Tests that run at the same
+time therefore cannot share one tester, as they do with a `PER_CLASS` test instance or a shared
+object assigned to each instance's field: each would see the others' wrapper and connections.
+
+=== Warnings
+
+The extension logs a warning, once for a tester, and only from the first test of a class, for
+a connection that `onSetup()` or `onTearDown()` retrieves, so a tester built afresh for every
+test does not repeat it in every test of the class:
+
+[cols="2,4",options="header"]
+|===
+|Logger |Warns when
+
+|`org.dbunit.database.connection.AutoCommitOffWarning`
+|The connection has autocommit off, so the writes of the setup and teardown operations are not
+committed, which dbUnit leaves to whoever turned autocommit off.
+
+|`org.dbunit.database.connection.LeftOpenConnectionWarning`
+|A `JdbcDatabaseTester` built without a `CachingConnectionProvider` has its connection left open
+by a listener that closes none, such as the no-op listener, so nothing closes it and each test
+leaves one open.
+|===
+
+A test that the tester hands an already closed connection, as a tester over one fixed connection
+does once its listener or the extension closed it, logs a warning from
+`org.dbunit.database.connection.ClosedConnectionHandedOutWarning` that names the
+`NO_OP_OPERATION_LISTENER` remedy.
+
+NOTE: In 3.5.x the autocommit warning is logged by `org.dbunit.DefaultPrepAndExpectedTestCase`.
+A log configuration that names that logger for it must name
+`org.dbunit.database.connection.AutoCommitOffWarning` instead.
+
+    @Test
+    void testWithdraw_sufficientBalance_decrementsBalance(final IDatabaseConnection connection)
+            throws Exception
+    {
+        // connection.getConnection() is the JDBC connection
+    }
+}
+----
+
+Under `SpringExtension`, a `@Transactional` test starts its transaction before `DbUnitExtension`
+sets up and ends it after the teardown, so the extension runs its setup, verification and
+teardown inside that transaction's window:
+
+* A tester whose `DataSource` is a `TransactionAwareDataSourceProxy` gets the transaction's
+  connection, so everything it does runs in the transaction and rolls back with it.
+* A tester with a connection of its own does not. In the teardown of rows that the test method
+  changed, it waits for the locks of the transaction, which ends only after the teardown. It
+  fails after the database's lock timeout, and on PostgreSQL it waits without end. Its
+  verification does not see what the transaction has not committed.
+
+The extension cannot tell the two testers apart, so it logs a warning, from the logger
+`org.dbunit.junit.jupiter.DbUnitExtension`, once for a test class, when a test-managed transaction
+is active before the setup, and again after the test method for a transaction that the test
+method started itself. For a tester with a connection of its own, wrap its `DataSource` in a
+`TransactionAwareDataSourceProxy`, or remove `@Transactional`.
+
+The row count check cannot run in such a transaction: it counts the writes that the transaction
+rolls back as rows left behind. A test that runs in one with the check enabled fails before the
+baseline, with a message that says so. Turn the check off for it, with
+`DatabaseConfig.FEATURE_ROW_COUNT_CHECK` on the connection or `-Ddbunit.rowCountCheck=false`.
+
+The extension asks Spring by reflection, so using it needs no Spring on the class path.
 
 == When to Use This Instead of Manual Lifecycle Calls
 
