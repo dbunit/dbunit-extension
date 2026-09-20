@@ -3,9 +3,9 @@ Jeff Jensen
 
 == Overview
 
-link:/dbunit/apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase],
+link:../apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase],
 and its default implementation
-link:/dbunit/apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase],
+link:../apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase],
 is a test case formally supporting prep data and expected data concepts and
 definitions.
 
@@ -13,7 +13,7 @@ Prep data:: is the setup data needed in the database for the test to run.
 
 Expected data:: is the data to compare with one or more database tables verifying the test ran successfully.
 
-link:/dbunit/apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase]
+link:../apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase]
 easily allows defining which are the setup datasets (prep) and
 the verify datasets (expected).
 
@@ -22,7 +22,7 @@ It conveniently packages a turn-key test setup and verification process in one:
 . Loads the prep dataset files and inserts their data into the database tables
 . Runs the test steps (if specified as a runTest() PrepAndExpectedTestCaseSteps parameter)
 . Verifies table state matches the expected datasets for the specified
-  link:/dbunit/apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]s
+  link:../apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]s
 . Cleans up the tables listed in the prep and expected datasets
   (per the configured teardown operation)
 
@@ -35,7 +35,7 @@ otherwise need to be written by hand for every test:
 
 Multi-file dataset composition:: Each of the prep and expected data file arrays is
 loaded and merged into a single dataset for you
-(link:/dbunit/apidocs/org/dbunit/dataset/CompositeDataSet.html[CompositeDataSet] under
+(link:../apidocs/org/dbunit/dataset/CompositeDataSet.html[CompositeDataSet] under
 the hood, combining same-named tables found across multiple files) — no manual
 `CompositeDataSet` construction needed just to split prep data across several files by
 table.
@@ -60,17 +60,17 @@ matching), so your expected data file's column name casing doesn't need to exact
 match the database's, and you don't need to hand-declare column types.
 
 Column include/exclude filtering:: A
-link:/dbunit/apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]'s
+link:../apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]'s
 column inclusion/exclusion filters are applied to both the actual and expected tables
 for you via
-link:/dbunit/apidocs/org/dbunit/dataset/filter/DefaultColumnFilter.html[DefaultColumnFilter]
+link:../apidocs/org/dbunit/dataset/filter/DefaultColumnFilter.html[DefaultColumnFilter]
 — see link:../filters.html[Filters] for the underlying mechanism you'd otherwise wire up
 by hand.
 
 ValueComparer dispatch:: A
-link:/dbunit/apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]'s
+link:../apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]'s
 default and per-column
-link:/dbunit/apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]s
+link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]s
 are dispatched automatically per column during comparison (see
 link:../datacomparisons/valuecomparer.html[ValueComparer Comparison]) — you configure the
 map once on the `VerifyTableDefinition` instead of calling
@@ -103,20 +103,20 @@ private PrepAndExpectedTestCase testCase;
 +
 Create it by configuring an instance of its interface
 (start with
-link:/dbunit/apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase]
+link:../apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase]
 and extend & override if necessary),
 injecting a
-link:/dbunit/apidocs/org/dbunit/IDatabaseTester.html[IDatabaseTester]
+link:../apidocs/org/dbunit/IDatabaseTester.html[IDatabaseTester]
 and a
-link:/dbunit/apidocs/org/dbunit/util/fileloader/DataFileLoader.html[DataFileLoader]
+link:../apidocs/org/dbunit/util/fileloader/DataFileLoader.html[DataFileLoader]
 using the databaseTester and a dataFileLoader properties
 (see <<Configuration_Example_Using_Spring,Configuration Example Using Spring>> below).
 
 . Extend it in a test class.
   Obtain
-  link:/dbunit/apidocs/org/dbunit/IDatabaseTester.html[IDatabaseTester]
+  link:../apidocs/org/dbunit/IDatabaseTester.html[IDatabaseTester]
   and
-  link:/dbunit/apidocs/org/dbunit/util/fileloader/DataFileLoader.html[DataFileLoader]
+  link:../apidocs/org/dbunit/util/fileloader/DataFileLoader.html[DataFileLoader]
   instances (possibly dependency
   injecting them into the test class) and set them accordingly, probably in a
   setup type of method, such as:
@@ -133,13 +133,13 @@ public void setDbunitTestDependencies()
 
 === Run Tests
 
-link:/dbunit/apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase]
+link:../apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase]
 has two ways to setup, execute, and clean up tests:
 
 . Encapsulate the test steps in
-  link:/dbunit/apidocs/org/dbunit/PrepAndExpectedTestCaseSteps.html[PrepAndExpectedTestCaseSteps]
+  link:../apidocs/org/dbunit/PrepAndExpectedTestCaseSteps.html[PrepAndExpectedTestCaseSteps]
   and call the runTest() method.
-  Note, this requires link:/dbunit/changes-report.html#a2.5.2[Release 2.5.2] and newer.
+  Note, this requires link:../changes.html#a2.5.2[Release 2.5.2] and newer.
 
 . Call the configureTest(), preTest(),
   and postTest() methods. Note there is a preTest() convenience method that
@@ -155,13 +155,136 @@ has two ways to setup, execute, and clean up tests:
 
 (see <<Test_Examples,Test Examples>> below)
 
+<<Bundling_Test_Data,Bundling Prep, Expected, and Verify Into One Argument>>
+below shows how to keep that API compact in a `@ParameterizedTest`.
+
+[#Bundling_Test_Data]
+== Bundling Prep, Expected, and Verify Into One Argument
+
+`configureTest()`, `preTest()`, and `runTest()` each take the same three
+arguments in the same order — a
+link:../apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]
+array, a prep data file `String` array, and an expected data file `String`
+array. The three describe one test scenario and are meaningless apart.
+
+link:../apidocs/org/dbunit/PrepAndExpectedTestData.html[PrepAndExpectedTestData]
+bundles them into one immutable value, and each of those three methods has an
+overload accepting it. In a single-scenario test this saves little. In a
+data-driven test it stops the triple from propagating through the
+`@ParameterizedTest` method signature, every row of the `@MethodSource`, and any
+row-factory method written to keep those rows readable.
+
+Two shortcuts cover the common partial cases:
+`PrepAndExpectedTestData.NONE` is a shared constant that verifies nothing and
+loads nothing — replacing a separate empty constant per array type — and
+`PrepAndExpectedTestData.prepOnly(String...)` builds one that loads prep data
+with no verification.
+
+=== Before
+
+[source,java]
+----
+private static final VerifyTableDefinition[] VERIFY_TABLES_SUCCESS =
+        {AppVerifyTables.ACCOUNT, AppVerifyTables.TRANSACTION};
+private static final VerifyTableDefinition[] VERIFY_TABLES_NONE = {};
+private static final String[] PREP_FILES_SUCCESS = {PREP_DIR + "accounts.xml"};
+private static final String[] PREP_FILES_NONE = {};
+private static final String[] EXPECTED_FILES_SUCCESS = {EXPECTED_DIR + "accounts-after.xml"};
+private static final String[] EXPECTED_FILES_NONE = {};
+
+@ParameterizedTest(name = "[{index}] {0}")
+@MethodSource("testData")
+void test(String testName, VerifyTableDefinition[] verifyTables, String[] prepDataFiles,
+        String[] expectedDataFiles, BigDecimal amount, HttpStatus expectedStatus)
+        throws Exception
+{
+    testCase.runTest(verifyTables, prepDataFiles, expectedDataFiles, () -> {
+        restTester.post(WITHDRAW_URL, amount, expectedStatus);
+        return null;
+    });
+}
+
+private static Object[][] testData()
+{
+    return new Object[][] {
+            {"sufficient balance", VERIFY_TABLES_SUCCESS, PREP_FILES_SUCCESS,
+                    EXPECTED_FILES_SUCCESS, AMOUNT_VALID, HttpStatus.OK},
+            {"insufficient balance", VERIFY_TABLES_NONE, PREP_FILES_NONE,
+                    EXPECTED_FILES_NONE, AMOUNT_TOO_LARGE, HttpStatus.BAD_REQUEST},
+    };
+}
+----
+
+=== After
+
+[source,java]
+----
+private static final PrepAndExpectedTestData DATA_SUCCESS = new PrepAndExpectedTestData(
+        new VerifyTableDefinition[] {AppVerifyTables.ACCOUNT, AppVerifyTables.TRANSACTION},
+        new String[] {PREP_DIR + "accounts.xml"},
+        new String[] {EXPECTED_DIR + "accounts-after.xml"});
+
+@ParameterizedTest(name = "[{index}] {0}")
+@MethodSource("testData")
+void test(String testName, PrepAndExpectedTestData testData, BigDecimal amount,
+        HttpStatus expectedStatus) throws Exception
+{
+    testCase.runTest(testData, () -> {
+        restTester.post(WITHDRAW_URL, amount, expectedStatus);
+        return null;
+    });
+}
+
+private static Object[][] testData()
+{
+    return new Object[][] {
+            {"sufficient balance", DATA_SUCCESS, AMOUNT_VALID, HttpStatus.OK},
+            {"insufficient balance", PrepAndExpectedTestData.NONE, AMOUNT_TOO_LARGE,
+                    HttpStatus.BAD_REQUEST},
+    };
+}
+----
+
+Six constants collapse to one, three method parameters to one, and three columns
+per `@MethodSource` row to one. Each scenario's three facts now sit together
+instead of being matched by position across three arrays.
+
+[#Configuring_Without_Subclassing]
+== Configuring DatabaseConfig Without Subclassing
+
+Some tests need to tune the shared connection's
+link:../apidocs/org/dbunit/database/DatabaseConfig.html[DatabaseConfig] - its batch
+size, `IDataTypeFactory`, or the
+link:../components/rowcountcheck.html[RowCountCheck] enabled flag and excluded tables,
+for example. Two places configure it:
+
+* The `IOperationListener` of the `IDatabaseTester`: its `connectionRetrieved()` is the
+  place to set values on each connection the tester hands out, and this class tells it about the
+  connection it shares, as the tester does for the connections of `onSetup()` and
+  `onTearDown()`. See link:../components/ioperationlistener.html[IOperationListener].
+* A subclass of
+  link:../apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase]
+  that overrides `setUpDatabaseConfig(DatabaseConfig)`, as shown in
+  <<Configuration_Example_Using_Spring,Configuration Example Using Spring>> below. It is needed
+  whenever a value requires constructor arguments or setup beyond a no-arg constructor. It
+  changes the `DatabaseConfig` for good, as a test case that keeps its connection past the test
+  leaves it.
+
+`setRowCountCheck(RowCountCheck)` below sets the check itself.
+
+`setRowCountCheck(RowCountCheck)`:: Uses the given check as-is for every later test, in place
+of one resolved from the `DatabaseConfig`. Pass `null` to resolve the check from the
+connection's `DatabaseConfig` again.
+
 [#Configuration_Example_Using_Spring]
 == Configuration Example Using Spring
 
 The following configuration shows customizing
-link:/dbunit/apidocs/org/dbunit/database/DatabaseConfig.html[DatabaseConfig] and
+link:../apidocs/org/dbunit/database/DatabaseConfig.html[DatabaseConfig] and
 enables dependency injecting the created
-link:/dbunit/apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase].
+link:../apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase].
+See <<Configuring_DatabaseConfig,Configuring DatabaseConfig>> above for the other places to
+configure it.
 
 [source,java]
 ----
@@ -445,31 +568,31 @@ public abstract class VerifyTableDefinitions
 ===== Test-Specific VerifyTableDefinitions
 
 The above VerifyTableDefinitions example class used static
-link:/dbunit/apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]
+link:../apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]
 instances.
 Some
-link:/dbunit/apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]s
+link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]s
 require test-specific values
 so static instances won't work when reused across tests.
 In these cases, make a parameterized
-link:/dbunit/apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]
+link:../apidocs/org/dbunit/VerifyTableDefinition.html[VerifyTableDefinition]
 factory method to take the needed values.
 
 For example,
 a test may need to specify a different set of "in values"
 than other tests,
 such as with the
-link:/dbunit/apidocs/org/dbunit/assertion/comparer/value/ConditionalSetBiValueComparer.html[ConditionalSetBiValueComparer].
+link:../apidocs/org/dbunit/assertion/comparer/value/ConditionalSetBiValueComparer.html[ConditionalSetBiValueComparer].
 It uses a
-link:/dbunit/apidocs/org/dbunit/assertion/comparer/value/ValueFactory.html[ValueFactory]
+link:../apidocs/org/dbunit/assertion/comparer/value/ValueFactory.html[ValueFactory]
 to determine which of two
-link:/dbunit/apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]s
+link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]s
 to use for each table row,
 so make a factory method with the needed values parameters.
 
 The following example's factory method takes a list of IDs (called "in values")
 for a column's values requiring a different
-link:/dbunit/apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]
+link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]
 than the rest of the rows (called "not in values").
 Comparing columns happens as configured:
 
@@ -640,10 +763,10 @@ Then, pass the needed ones in the correct data file array
 
 == Java 8+ and Anonymous Interfaces
 
-link:/dbunit/changes-report.html#a2.5.2[Release 2.5.2] introduced interface
-link:/dbunit/apidocs/org/dbunit/PrepAndExpectedTestCaseSteps.html[PrepAndExpectedTestCaseSteps]
+link:../changes.html#a2.5.2[Release 2.5.2] introduced interface
+link:../apidocs/org/dbunit/PrepAndExpectedTestCaseSteps.html[PrepAndExpectedTestCaseSteps]
 and the
-link:/dbunit/apidocs/org/dbunit/PrepAndExpectedTestCase.html#runTest-org.dbunit.VerifyTableDefinition:A-java.lang.String:A-java.lang.String:A-org.dbunit.PrepAndExpectedTestCaseSteps-[PrepAndExpectedTestCase#runTest(VerifyTableDefinition[], String[], String[], PrepAndExpectedTestCaseSteps)]
+link:../apidocs/org/dbunit/PrepAndExpectedTestCase.html#runTest-org.dbunit.VerifyTableDefinition:A-java.lang.String:A-java.lang.String:A-org.dbunit.PrepAndExpectedTestCaseSteps-[PrepAndExpectedTestCase#runTest(VerifyTableDefinition[], String[], String[], PrepAndExpectedTestCaseSteps)]
 method. This allows for encapsulating test steps into an anonymous inner
 class or a Java 8+ lambda.
 
