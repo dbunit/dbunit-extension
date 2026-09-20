@@ -134,6 +134,8 @@
       <action dev="jacobjdev" type="fix" issue="1052" system="github" due-to="jacobjdev">
           Fix DefaultPrepAndExpectedTestCase.cleanupData() throwing an IllegalArgumentException, "Self-suppression not permitted", in place of the real failure when closing the connection throws the very instance that failed, as a connection that rethrows a stored exception does. That failure is now thrown as it is.
       </action>
+      <!-- dependabot:dep=org.apache.maven.wrapper:maven-wrapper:new=3.3.4:pr=942 -->
+      <action dev="dependabot" type="update" due-to="Dependabot">Update maven dependency org.apache.maven.wrapper:maven-wrapper from 3.3.2 to 3.3.4 (#942).</action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
