@@ -15,6 +15,9 @@ dbunit.properties
 
 # AI related dirs
 .jackknife
+.aider*
+!.aider.conf.yml
+!.aiderignore
 
 # maven-release-plugin working files (see src/site/asciidoc/releasing.adoc)
 release.properties
