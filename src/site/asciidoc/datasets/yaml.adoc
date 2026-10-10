@@ -26,3 +26,23 @@ In the above example, missing COL0 and COL2 keys of TEST_TABLE second row repres
 In contrast to link:flatxml.html[Flat XML], table metadata is deduced from
 the sum of all rows for each table, not just the first — so a column that
 first appears on a later row is still picked up.
+
+== Dependency
+
+dbUnit depends on https://bitbucket.org/snakeyaml/snakeyaml[SnakeYAML] to read/write YAML
+files, but marks it `optional` so projects that don't use `YamlDataSet` don't pull
+it in. Add it yourself to use this format:
+
+[source,xml]
+----
+<dependency>
+  <groupId>org.yaml</groupId>
+  <artifactId>snakeyaml</artifactId>
+  <version>VERSION</version>
+</dependency>
+----
+
+Without it on the classpath, reading or writing a YAML dataset fails with a
+`DataSetException` that names the dependency to add; using `YamlProducer` directly, as
+the Ant `<operation format="yml">` step does, fails the same way with a
+`DatabaseUnitRuntimeException`. Datasets in other formats are unaffected.
