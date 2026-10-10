@@ -203,26 +203,64 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
             }
 
             IDatabaseConnection connection = getConnection();
-            operationListener.connectionRetrieved(connection);
+            notifyConnectionRetrieved(connection, type);
 
             try
             {
                 operation.execute(connection, getDataSet());
             } finally
             {
-                // Since 2.4.4 the OperationListener is responsible for closing
-                // the connection at the right time
-                if (type == OperationType.SET_UP)
+                notifyOperationFinished(connection, type);
+            }
+        }
+    }
+
+    /**
+     * Tells the listener that the connection was retrieved. When the listener throws, which one
+     * that configures or inspects the connection there can do, this also tells it that the
+     * operation finished (since 3.5.4), as closing the connection is up to the listener. It throws
+     * the listener's first failure, with a failure of the finished notification attached as
+     * suppressed, unless the two are the same instance, which a throwable cannot suppress.
+     */
+    private void notifyConnectionRetrieved(final IDatabaseConnection connection,
+            final OperationType type)
+    {
+        try
+        {
+            operationListener.connectionRetrieved(connection);
+        } catch (final Throwable retrievedFailure)
+        {
+            try
+            {
+                notifyOperationFinished(connection, type);
+            } catch (final Throwable finishedFailure)
+            {
+                if (finishedFailure != retrievedFailure)
                 {
-                    operationListener.operationSetUpFinished(connection);
-                } else if (type == OperationType.TEAR_DOWN)
-                {
-                    operationListener.operationTearDownFinished(connection);
-                } else
-                {
-                    throw new DatabaseUnitRuntimeException("Cannot happen - unknown OperationType specified: " + type);
+                    retrievedFailure.addSuppressed(finishedFailure);
                 }
             }
+            throw retrievedFailure;
+        }
+    }
+
+    /**
+     * Tells the listener that the operation finished. Since 2.4.4 the listener is responsible for
+     * closing the connection at the right time.
+     */
+    private void notifyOperationFinished(final IDatabaseConnection connection,
+            final OperationType type)
+    {
+        if (type == OperationType.SET_UP)
+        {
+            operationListener.operationSetUpFinished(connection);
+        } else if (type == OperationType.TEAR_DOWN)
+        {
+            operationListener.operationTearDownFinished(connection);
+        } else
+        {
+            throw new DatabaseUnitRuntimeException(
+                    "Cannot happen - unknown OperationType specified: " + type);
         }
     }
 
