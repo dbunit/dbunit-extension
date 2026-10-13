@@ -14,8 +14,19 @@
 
   <body>
     <release version="3.6.0-SNAPSHOT" date="TBD" description="A row count check for incomplete teardown, multi-data-source testing, JSON and YAML data file loaders, a regular expression comparer, and DefaultPrepAndExpectedTestCase connection, verification and dataset fixes">
+      <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency advanced-security/maven-dependency-submission-action from 5 to 6 (#970).</action>
+      <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency actions/setup-java from 5.7.0 to 6.0.0 (#970).</action>
+      <action dev="jeffjensen" type="fix" issue="976" system="github" due-to="jeffjensen">
+          Fix BytesDataType silently accepting an unrecognized [command] prefix on a binary column (BINARY, VARBINARY, LONGVARBINARY, BLOB): the [command] was dropped and the remainder stored as whatever it decoded to (URL, file, Base64, or raw UTF-8 bytes), so a value such as [NULL] left unreplaced by a ReplacementDataSet silently became empty bytes instead of failing. An unrecognized command now throws TypeCastException naming it and the four valid commands (TEXT, BASE64, FILE, URL). A value that starts with [ but has no closing ] does not match the command pattern and is unchanged, still treated as literal content.
+      </action>
       <action dev="jeffjensen" type="fix" issue="950" system="github" due-to="jeffjensen">
           Fix AbstractDatabaseTester not telling the IOperationListener when connectionRetrieved() throws: operationSetUpFinished() or operationTearDownFinished() was skipped, so a listener that owns closing the connection never got to, leaving the connection the tester had just retrieved unclosed. The notification now always follows a retrieval and the listener's own failure still propagates.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="998" system="github" due-to="jeffjensen">
+          Fix XlsDataFileLoader leaving the file's stream open when the workbook cannot be read: Apache POI closes the stream only once it has built the workbook, so content it rejects leaked a file handle per failed load. The stream is now closed on every path.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="999" system="github" due-to="jeffjensen">
+          Fix the JSON, YAML and Excel datasets, their producers and writers, and the Excel data file loader failing with a bare NoClassDefFoundError when Jackson, SnakeYAML or Apache POI, all optional dependencies, is not on the classpath. They now check for the library first and throw a DataSetException, or a DatabaseUnitRuntimeException where the signature allows no checked exception, that names the dependency to add, poi-ooxml as well as poi for an Excel file.
       </action>
       <action dev="jeffjensen" type="fix" issue="1002" system="github" due-to="jeffjensen">
           Fix DefaultPrepAndExpectedTestCase.configureTest() leaking the shared connection it acquired, and leaving the new prep data paired with the previous test's expected data and verify definitions, when a prep or expected data file fails to load. A failed configureTest() now releases the connection it acquired, leaving open one the caller had already resolved, and clears the per-test data so a following cleanupData() cleans nothing left over. A null data file array or null verify table definitions now means none, instead of a NullPointerException now or later in verifyData().
