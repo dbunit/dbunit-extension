@@ -30,7 +30,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 
 import org.dbunit.assertion.FailureHandler;
@@ -81,6 +80,15 @@ import org.slf4j.LoggerFactory;
  * reuse; the provider's owner is then responsible for closing it once,
  * itself, when the whole run finishes. The no-op listener as this instance's
  * own {@link #getOperationListener()} leaves the connection open too.
+ * <p>
+ * This class tells the databaseTester's own {@link IOperationListener} about
+ * the shared connection through {@link IOperationListener#connectionRetrieved}
+ * when it acquires the connection, before any step reads the connection's
+ * configuration, and again before each of setupData()'s and cleanupData()'s
+ * operations. A listener that configures every connection therefore runs here
+ * as it does when the tester drives onSetup() and onTearDown() itself. The
+ * listener never hears that an operation finished, as this class decides when
+ * the shared connection closes.
  * <p>
  * The connection must be in autocommit mode. The setup and teardown
  * operations run here (CLEAN_INSERT, DELETE_ALL, ...) do not manage a
@@ -425,18 +433,24 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * Acquire the connection {@link #getReusableConnection()} shares: the
-     * databaseTester's connection with {@link #setUpDatabaseConfig(DatabaseConfig)}
-     * applied to it, as {@link #getConnection()} does. That method cannot
-     * release a connection whose configuration fails to apply, for example
-     * because a subclass's setUpDatabaseConfig() sets a property to a value of
-     * the wrong type, so one the databaseTester hands out afresh on each call
-     * would be referenced by nothing and leak. This releases it, closing it
-     * only when {@link #cleanupData()} would, before the failure propagates.
+     * databaseTester's connection, which this tells the databaseTester's own
+     * listener about first, as the tester does when it drives onSetup() itself,
+     * and then applies {@link #setUpDatabaseConfig(DatabaseConfig)} to, as
+     * {@link #getConnection()} does, so this instance's values win over what the
+     * listener sets. Every step gets the connection through here, so the
+     * listener has run before any of them reads the connection's configuration.
+     * <p>
+     * {@link #getConnection()} cannot release a connection whose configuration
+     * fails to apply, for example because a subclass's setUpDatabaseConfig()
+     * sets a property to a value of the wrong type, so one the databaseTester
+     * hands out afresh on each call would be referenced by nothing and leak.
+     * This releases it, closing it only when {@link #cleanupData()} would,
+     * before the failure propagates.
      *
      * @return The connection, configured.
      * @throws Exception
-     *             If there is no databaseTester, it supplies no connection, or
-     *             applying the configuration fails.
+     *             If there is no databaseTester, it supplies no connection, its
+     *             listener fails, or applying the configuration fails.
      */
     private IDatabaseConnection acquireConnection() throws Exception
     {
@@ -455,6 +469,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         }
         try
         {
+            tellTestersListenerAboutConnection(acquired);
             setUpDatabaseConfig(acquired.getConfig());
         } catch (final Throwable t)
         {
@@ -481,8 +496,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private IOperationListener getOwnershipListener()
     {
-        final IOperationListener testersListener =
-                getDatabaseTesterOperationListener();
+        final IOperationListener testersListener = getTestersListener();
         if (testersListener == IOperationListener.NO_OP_OPERATION_LISTENER)
         {
             return testersListener;
@@ -491,23 +505,16 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
-     * Returns databaseTester's operation listener, which
-     * {@link AbstractDatabaseTester}, the base of every dbUnit tester, holds.
+     * Returns the databaseTester's own listener.
      *
-     * @return The listener, or null when databaseTester is not set, is not an
-     *         {@link AbstractDatabaseTester}, or has no listener set.
+     * @return The listener, or null when databaseTester is not set or cannot
+     *         report its listener.
      * @since 3.6.0
      */
-    private IOperationListener getDatabaseTesterOperationListener()
+    private IOperationListener getTestersListener()
     {
         final IDatabaseTester tester = getDatabaseTester();
-        if (tester instanceof AbstractDatabaseTester)
-        {
-            final AbstractDatabaseTester abstractDatabaseTester =
-                    (AbstractDatabaseTester) tester;
-            return abstractDatabaseTester.getOperationListener();
-        }
-        return null;
+        return tester == null ? null : tester.getOperationListener();
     }
 
     /**
@@ -555,76 +562,54 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
-     * Make a {@link ReusableConnectionDatabaseTester} configured with the
-     * given dataset and databaseTester's setUpOperation and
-     * tearDownOperation, for setupData() or cleanupData() to run
-     * {@link IDatabaseTester#onSetup()} or {@link IDatabaseTester#onTearDown()}
-     * on, respectively. Setting both operations regardless of which one the
-     * caller uses is safe: {@link AbstractDatabaseTester#onSetup()} only
-     * reads setUpOperation and {@link AbstractDatabaseTester#onTearDown()}
-     * only reads tearDownOperation, so the other is simply never consulted.
+     * Runs a set up or tear down operation on the shared connection, after
+     * telling the listeners about it: the databaseTester's own first, then this
+     * instance's, which by default applies
+     * {@link #setUpDatabaseConfig(DatabaseConfig)}, so the values this instance
+     * applies win. A NONE operation retrieves no
+     * connection and tells no listener, as when a databaseTester runs it. No
+     * listener is ever told the operation finished, as this instance, not a
+     * listener, decides when the shared connection closes.
      *
+     * @param operation
+     *            The operation to run.
      * @param dataSet
-     *            The dataset to run the operation against.
-     * @return The configured tester.
-     * @throws Exception On dbUnit errors.
-     * @since 3.4.0
+     *            The dataset to run it against.
+     * @throws Exception
+     *             On dbUnit errors.
+     * @since 3.6.0
      */
-    private IDatabaseTester makeReusableConnectionDatabaseTester(
+    private void runOperation(final DatabaseOperation operation,
             final IDataSet dataSet) throws Exception
     {
-        final IDatabaseTester reusableTester =
-                new ReusableConnectionDatabaseTester(
-                        this::getReusableConnection);
-        reusableTester.setSetUpOperation(getSetUpOperation());
-        reusableTester.setTearDownOperation(getTearDownOperation());
-        reusableTester.setDataSet(dataSet);
-        reusableTester.setOperationListener(
-                makeConnectionPreservingOperationListener());
-        return reusableTester;
+        if (operation == DatabaseOperation.NONE)
+        {
+            return;
+        }
+
+        final IDatabaseConnection sharedConnection = getReusableConnection();
+        tellTestersListenerAboutConnection(sharedConnection);
+        getOperationListener().connectionRetrieved(sharedConnection);
+        operation.execute(sharedConnection, dataSet);
     }
 
     /**
-     * Make an {@link IOperationListener} that forwards
-     * {@link IOperationListener#connectionRetrieved(IDatabaseConnection)} to
-     * {@link #getOperationListener()} - so a user-defined listener still runs
-     * its connection-configuration logic - but never forwards
-     * operationSetUpFinished/operationTearDownFinished, whose only documented
-     * purpose is closing the connection. This instance, not the listener,
-     * owns the shared connection's lifecycle (see
-     * {@link #getReusableConnection()}/{@link #closeReusableConnection()}),
-     * so those two notifications must stay no-ops here regardless of which
-     * listener is configured.
+     * Tells the databaseTester's own listener about the shared connection,
+     * unless the databaseTester reports none or shares this instance's listener,
+     * which {@link #runOperation} tells on its own.
      *
-     * @return The listener to use for the reusable-connection tester.
-     * @since 3.4.0
+     * @param sharedConnection
+     *            The connection to tell the listener about.
      */
-    private IOperationListener makeConnectionPreservingOperationListener()
+    private void tellTestersListenerAboutConnection(
+            final IDatabaseConnection sharedConnection)
     {
-        final IOperationListener configuredListener = getOperationListener();
-        return new IOperationListener()
+        final IOperationListener testersListener = getTestersListener();
+        if (testersListener == null || testersListener == getOperationListener())
         {
-            @Override
-            public void connectionRetrieved(
-                    final IDatabaseConnection connection)
-            {
-                configuredListener.connectionRetrieved(connection);
-            }
-
-            @Override
-            public void operationSetUpFinished(
-                    final IDatabaseConnection connection)
-            {
-                // no-op: see makeConnectionPreservingOperationListener()
-            }
-
-            @Override
-            public void operationTearDownFinished(
-                    final IDatabaseConnection connection)
-            {
-                // no-op: see makeConnectionPreservingOperationListener()
-            }
-        };
+            return;
+        }
+        testersListener.connectionRetrieved(sharedConnection);
     }
 
     /**
@@ -801,9 +786,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             log.info("cleanupData: about to clean up {} tables={}", count,
                     tableNames);
 
-            final IDatabaseTester reusableTester =
-                    makeReusableConnectionDatabaseTester(dataset);
-            reusableTester.onTearDown();
+            runOperation(getTearDownOperation(), dataset);
             log.debug("cleanupData: Clean up done");
             closeReusableConnection();
         } catch (final Throwable t)
@@ -922,9 +905,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
         try
         {
-            final IDatabaseTester reusableTester =
-                    makeReusableConnectionDatabaseTester(getDataSet());
-            reusableTester.onSetup();
+            runOperation(getSetUpOperation(), getDataSet());
         } catch (final Exception e)
         {
             log.error("setupData: Exception with setting up data:", e);
@@ -2260,42 +2241,5 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     public void setFailureHandler(final FailureHandler failureHandler)
     {
         this.failureHandler = failureHandler;
-    }
-
-    /**
-     * {@link IDatabaseTester} that runs setUp/tearDown operations against a
-     * connection supplied by the given {@link Callable} instead of calling
-     * {@code getConnection()} on a wrapped {@link IDatabaseTester}, so
-     * repeated {@link #onSetup()}/{@link #onTearDown()} calls driven through
-     * this instance share whatever connection the supplier itself caches
-     * (here, {@link DefaultPrepAndExpectedTestCase#getReusableConnection()})
-     * rather than each opening a new one.
-     *
-     * @since 3.4.0
-     */
-    private static final class ReusableConnectionDatabaseTester
-            extends AbstractDatabaseTester
-    {
-        private final Callable<IDatabaseConnection> connectionSupplier;
-
-        /**
-         * Create new instance with the specified connection supplier.
-         *
-         * @param connectionSupplier
-         *            Supplies the connection to use; invoked once per
-         *            {@link #getConnection()} call, so it is responsible for
-         *            any caching of its own.
-         */
-        private ReusableConnectionDatabaseTester(
-                final Callable<IDatabaseConnection> connectionSupplier)
-        {
-            this.connectionSupplier = connectionSupplier;
-        }
-
-        @Override
-        public IDatabaseConnection getConnection() throws Exception
-        {
-            return connectionSupplier.call();
-        }
     }
 }

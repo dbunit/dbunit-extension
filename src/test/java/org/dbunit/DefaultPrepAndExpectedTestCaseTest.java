@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -893,6 +894,412 @@ class DefaultPrepAndExpectedTestCaseTest
         // this instance owns the shared connection's lifecycle (#801)
         connection.setExpectedCloseCalls(0);
         connection.verify();
+    }
+
+    @Test
+    void testSetupData_databaseTesterHasItsOwnListener_tellsItAboutTheConnectionButNeverFinishes()
+            throws Exception
+    {
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+
+        tc.setupData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // once when the shared connection was acquired and once before the operation
+        Mockito.verify(testersListener, Mockito.times(2)).connectionRetrieved(connection);
+        Mockito.verify(testersListener, Mockito.never())
+                .operationSetUpFinished(Mockito.any(IDatabaseConnection.class));
+        // the listener may configure the connection, but this instance owns closing it
+        connection.setExpectedCloseCalls(0);
+        connection.verify();
+    }
+
+    @Test
+    void testCleanupData_databaseTesterHasItsOwnListener_tellsItAboutTheConnectionButNeverFinishes()
+            throws Exception
+    {
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+        // executeOperation() only calls the listener when the tear down operation is not NONE
+        databaseTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+
+        tc.cleanupData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // once when the shared connection was acquired and once before the operation
+        Mockito.verify(testersListener, Mockito.times(2)).connectionRetrieved(connection);
+        Mockito.verify(testersListener, Mockito.never())
+                .operationTearDownFinished(Mockito.any(IDatabaseConnection.class));
+    }
+
+    @Test
+    void testSetupData_setUpOperationIsNone_tellsNeitherListenerAboutAConnection()
+            throws Exception
+    {
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        final IOperationListener ownListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+        databaseTester.setSetUpOperation(DatabaseOperation.NONE);
+        final DefaultPrepAndExpectedTestCase noneTestCase = makeTestCaseWithListener(ownListener);
+
+        noneTestCase.setupData();
+
+        Mockito.verifyNoInteractions(testersListener, ownListener);
+    }
+
+    @Test
+    void testCleanupData_tearDownOperationIsNone_tellsTheTestersListenerOnlyWhenAcquiringTheConnection()
+            throws Exception
+    {
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        final IOperationListener ownListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+        databaseTester.setTearDownOperation(DatabaseOperation.NONE);
+        final DefaultPrepAndExpectedTestCase noneTestCase = makeTestCaseWithListener(ownListener);
+
+        noneTestCase.cleanupData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // cleanupData() acquires the shared connection to read the case sensitivity, which tells
+        // the tester's listener once; the NONE operation retrieves nothing, so it tells no one
+        Mockito.verify(testersListener).connectionRetrieved(connection);
+        Mockito.verifyNoMoreInteractions(testersListener);
+        Mockito.verifyNoInteractions(ownListener);
+    }
+
+    @Test
+    void testSetupData_subclassOverridesGetDataSet_runsTheOperationOnThatDataSet()
+            throws Exception
+    {
+        final ConnectionRecordingOperation setUpOperation = new ConnectionRecordingOperation();
+        databaseTester.setSetUpOperation(setUpOperation);
+        final DefaultPrepAndExpectedTestCase overriding =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    public IDataSet getDataSet() throws Exception
+                    {
+                        return new DefaultDataSet(new DefaultTable("OVERRIDDEN_TABLE"));
+                    }
+                };
+
+        overriding.setupData();
+
+        assertThat(setUpOperation.getTableNames())
+                .as("setupData() has always run the set up operation on getDataSet(), which a"
+                        + " subclass may override.")
+                .containsExactly(Arrays.asList("OVERRIDDEN_TABLE"));
+    }
+
+    @Test
+    void testSetupData_subclassOverridesGetSetUpOperation_runsThatOperationNotTheTesters()
+            throws Exception
+    {
+        final RecordingDatabaseOperation testersOperation = new RecordingDatabaseOperation();
+        final RecordingDatabaseOperation overridingOperation = new RecordingDatabaseOperation();
+        databaseTester.setSetUpOperation(testersOperation);
+        final DefaultPrepAndExpectedTestCase overriding =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    protected DatabaseOperation getSetUpOperation() throws Exception
+                    {
+                        return overridingOperation;
+                    }
+                };
+        overriding.setPrepDs(new DefaultDataSet(new DefaultTable("PREP_ONLY_TABLE")));
+
+        overriding.setupData();
+
+        assertThat(overridingOperation.getExecutedTableNames())
+                .as("The protected getSetUpOperation() has always been the subclass's way to"
+                        + " choose the operation.")
+                .containsExactly(Arrays.asList("PREP_ONLY_TABLE"));
+        assertThat(testersOperation.getExecutedTableNames())
+                .as("The tester's own operation must not run beside the overriding one.")
+                .isEmpty();
+    }
+
+    @Test
+    void testCleanupData_subclassOverridesGetTearDownOperation_runsThatOperationNotTheTesters()
+            throws Exception
+    {
+        final RecordingDatabaseOperation testersOperation = new RecordingDatabaseOperation();
+        final RecordingDatabaseOperation overridingOperation = new RecordingDatabaseOperation();
+        databaseTester.setTearDownOperation(testersOperation);
+        final DefaultPrepAndExpectedTestCase overriding =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    protected DatabaseOperation getTearDownOperation() throws Exception
+                    {
+                        return overridingOperation;
+                    }
+                };
+        overriding.setPrepDs(new DefaultDataSet(new DefaultTable("PREP_ONLY_TABLE")));
+        overriding.setExpectedDs(new DefaultDataSet(new DefaultTable("EXPECTED_ONLY_TABLE")));
+
+        overriding.cleanupData();
+
+        assertThat(overridingOperation.getExecutedTableNames())
+                .as("The protected getTearDownOperation() has always been the subclass's way to"
+                        + " choose the operation, and it runs over the prep and expected tables.")
+                .containsExactly(Arrays.asList("PREP_ONLY_TABLE", "EXPECTED_ONLY_TABLE"));
+        assertThat(testersOperation.getExecutedTableNames())
+                .as("The tester's own operation must not run beside the overriding one.")
+                .isEmpty();
+    }
+
+    @Test
+    void testSetupData_operationRuns_receivesTheSharedConnectionTheTestersListenerWasTold()
+            throws Exception
+    {
+        final ConnectionRecordingOperation setUpOperation = new ConnectionRecordingOperation();
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+        databaseTester.setSetUpOperation(setUpOperation);
+
+        tc.setupData();
+
+        final IDatabaseConnection shared = databaseTester.getConnection();
+        assertThat(setUpOperation.getConnections())
+                .as("The set up operation must run on the connection shared with the rest of"
+                        + " the test's lifecycle, not on one of its own.")
+                .containsExactly(shared);
+        Mockito.verify(testersListener, Mockito.atLeastOnce()).connectionRetrieved(shared);
+    }
+
+    @Test
+    void testSetupData_testersListenerThrowsOnConnectionRetrieved_propagatesItAndRunsNoOperation()
+            throws Exception
+    {
+        final IllegalStateException listenerFailure = new IllegalStateException("listener failed");
+        final IOperationListener failingListener = Mockito.mock(IOperationListener.class);
+        Mockito.doThrow(listenerFailure).when(failingListener)
+                .connectionRetrieved(Mockito.any(IDatabaseConnection.class));
+        final ConnectionRecordingOperation setUpOperation = new ConnectionRecordingOperation();
+        databaseTester.setOperationListener(failingListener);
+        databaseTester.setSetUpOperation(setUpOperation);
+
+        assertThat(catchThrowable(() -> tc.setupData()))
+                .as("A failure of the listener the caller's tester carries must propagate"
+                        + " unchanged.")
+                .isSameAs(listenerFailure);
+
+        assertThat(setUpOperation.getTableNames())
+                .as("The operation must not run on a connection the listener failed on.")
+                .isEmpty();
+        Mockito.verify(failingListener, Mockito.never())
+                .operationSetUpFinished(Mockito.any(IDatabaseConnection.class));
+    }
+
+    @Test
+    void testSetupData_operationThrows_propagatesItAndNeverFinishesTheOperation()
+            throws Exception
+    {
+        final DatabaseUnitException operationFailure =
+                new DatabaseUnitException("operation failed");
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+        databaseTester.setSetUpOperation(new DatabaseOperation()
+        {
+            @Override
+            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+                    throws DatabaseUnitException
+            {
+                throw operationFailure;
+            }
+        });
+
+        assertThat(catchThrowable(() -> tc.setupData()))
+                .as("A failure of the operation must propagate unchanged.")
+                .isSameAs(operationFailure);
+
+        Mockito.verify(testersListener, Mockito.never())
+                .operationSetUpFinished(Mockito.any(IDatabaseConnection.class));
+    }
+
+    @Test
+    void testSetupData_databaseTesterListenerIsTheTestCasesOwnListener_tellsItOnce()
+            throws Exception
+    {
+        final IOperationListener sharedListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(sharedListener);
+        final DefaultPrepAndExpectedTestCase sharingTestCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    protected IOperationListener getOperationListener()
+                    {
+                        return sharedListener;
+                    }
+                };
+
+        sharingTestCase.setupData();
+
+        Mockito.verify(sharedListener, Mockito.times(1))
+                .connectionRetrieved(Mockito.any(IDatabaseConnection.class));
+    }
+
+    @Test
+    void testSetupData_bothListenersSet_tellsTheTestersBeforeTheTestCasesOwn() throws Exception
+    {
+        // the values this instance applies must win over those the caller's listener sets, so
+        // its own listener runs second
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        final IOperationListener ownListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+        final DefaultPrepAndExpectedTestCase ownListenerTestCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    protected IOperationListener getOperationListener()
+                    {
+                        return ownListener;
+                    }
+                };
+
+        ownListenerTestCase.setupData();
+
+        final InOrder inOrder = Mockito.inOrder(testersListener, ownListener);
+        inOrder.verify(testersListener, Mockito.atLeastOnce())
+                .connectionRetrieved(Mockito.any(IDatabaseConnection.class));
+        inOrder.verify(ownListener).connectionRetrieved(Mockito.any(IDatabaseConnection.class));
+    }
+
+    @Test
+    void testVerifyData_setUpAndTearDownOperationsAreNone_tellsTheTestersListenerAboutTheConnection()
+            throws Exception
+    {
+        final IOperationListener testersListener = Mockito.mock(IOperationListener.class);
+        databaseTester.setOperationListener(testersListener);
+        databaseTester.setSetUpOperation(DatabaseOperation.NONE);
+        databaseTester.setTearDownOperation(DatabaseOperation.NONE);
+
+        tc.verifyData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        Mockito.verify(testersListener).connectionRetrieved(connection);
+        // verifyData() leaves the connection open for cleanupData(), which never runs here
+        connection.setExpectedCloseCalls(0);
+        connection.verify();
+    }
+
+    @Test
+    void testConfigureTest_testersListenerConfiguresTheConnection_readsWhatItSet() throws Exception
+    {
+        databaseTester.setOperationListener(new DefaultOperationListener()
+        {
+            @Override
+            public void connectionRetrieved(final IDatabaseConnection connection)
+            {
+                connection.getConfig()
+                        .setFeature(DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES, false);
+            }
+        });
+
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+
+        assertThat(tc.getPrepDataset().isCaseSensitiveTableNames())
+                .as("The listener must have configured the connection before configureTest()"
+                        + " reads its case sensitivity.")
+                .isFalse();
+    }
+
+    @Test
+    void testPreTest_databaseTesterReportsNoListener_runsTheSetUpOperation() throws Exception
+    {
+        final IDatabaseConnection connection = databaseTester.getConnection();
+        final DatabaseOperation setUpOperation = Mockito.mock(DatabaseOperation.class);
+        final IDatabaseTester testerWithoutListener = Mockito.mock(IDatabaseTester.class);
+        Mockito.when(testerWithoutListener.getConnection()).thenReturn(connection);
+        Mockito.when(testerWithoutListener.getSetUpOperation()).thenReturn(setUpOperation);
+        final DefaultPrepAndExpectedTestCase testCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, testerWithoutListener);
+
+        testCase.preTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+
+        // a tester that implements IDatabaseTester directly reports a null listener until it
+        // overrides getOperationListener(), and must work as it did before the method existed
+        Mockito.verify(setUpOperation).execute(Mockito.same(connection),
+                Mockito.any(IDataSet.class));
+    }
+
+    @Test
+    void testConfigureTest_testersListenerAndSetUpDatabaseConfigSetTheSameFeature_readsTheTestCasesValue()
+            throws Exception
+    {
+        databaseTester.setOperationListener(new DefaultOperationListener()
+        {
+            @Override
+            public void connectionRetrieved(final IDatabaseConnection connection)
+            {
+                connection.getConfig()
+                        .setFeature(DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES, false);
+            }
+        });
+        final DefaultPrepAndExpectedTestCase configuring =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    protected void setUpDatabaseConfig(final DatabaseConfig config)
+                    {
+                        config.setFeature(DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES,
+                                true);
+                    }
+                };
+
+        configuring.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                new String[] {});
+
+        assertThat(configuring.getPrepDataset().isCaseSensitiveTableNames())
+                .as("The test case must apply its values after the tester's listener also when"
+                        + " it acquires the connection, before any operation runs.")
+                .isTrue();
+    }
+
+    @Test
+    void testSetupData_testersListenerAndSetUpDatabaseConfigSetTheSameProperty_testCaseWins()
+            throws Exception
+    {
+        databaseTester.setOperationListener(new DefaultOperationListener()
+        {
+            @Override
+            public void connectionRetrieved(final IDatabaseConnection connection)
+            {
+                connection.getConfig().setProperty(DatabaseConfig.PROPERTY_BATCH_SIZE, 10);
+            }
+        });
+        final List<Object> batchSizes = new ArrayList<>();
+        databaseTester.setSetUpOperation(new DatabaseOperation()
+        {
+            @Override
+            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+            {
+                batchSizes.add(
+                        connection.getConfig().getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE));
+            }
+        });
+        final DefaultPrepAndExpectedTestCase configuring =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    protected void setUpDatabaseConfig(final DatabaseConfig config)
+                    {
+                        config.setProperty(DatabaseConfig.PROPERTY_BATCH_SIZE, 20);
+                    }
+                };
+
+        configuring.setupData();
+
+        assertThat(batchSizes)
+                .as("The test case applies its values after the tester's listener.")
+                .containsExactly(20);
     }
 
     @Test
@@ -1873,7 +2280,7 @@ class DefaultPrepAndExpectedTestCaseTest
 
         tc.tearDown();
 
-        assertThat(((AbstractDatabaseTester) databaseTester).getOperationListener())
+        assertThat(databaseTester.getOperationListener())
                 .as("The caller's no-op listener says the connection is managed elsewhere, so"
                         + " tearDown() must not replace it with the default closing listener.")
                 .isSameAs(IOperationListener.NO_OP_OPERATION_LISTENER);
@@ -1971,7 +2378,7 @@ class DefaultPrepAndExpectedTestCaseTest
 
         tc.setUp();
 
-        assertThat(((AbstractDatabaseTester) databaseTester).getOperationListener())
+        assertThat(databaseTester.getOperationListener())
                 .as("setUp() must not replace the caller's no-op listener with the default"
                         + " closing listener.")
                 .isSameAs(IOperationListener.NO_OP_OPERATION_LISTENER);
@@ -2123,6 +2530,30 @@ class DefaultPrepAndExpectedTestCaseTest
         assertThat(thrown.getSuppressed())
                 .as("A failure is not suppressed by itself.")
                 .isEmpty();
+    }
+
+    @Test
+    void testCleanupData_testersListenerThrowsAnErrorOnConnectionRetrieved_propagatesItAndClosesTheConnection()
+            throws Exception
+    {
+        // an Error, as opposed to an Exception, such as the AssertionError a listener asserting
+        // on the connection it is handed throws
+        final AssertionError listenerFailure = new AssertionError("listener assertion");
+        final IOperationListener failingListener = Mockito.mock(IOperationListener.class);
+        Mockito.doThrow(listenerFailure).when(failingListener)
+                .connectionRetrieved(Mockito.any(IDatabaseConnection.class));
+        databaseTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        databaseTester.setOperationListener(failingListener);
+
+        assertThat(catchThrowable(() -> tc.cleanupData()))
+                .as("An Error thrown while tearing down must propagate unchanged.")
+                .isSameAs(listenerFailure);
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // the shared connection must be released for an Error as it is for an Exception
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
     }
 
     @Test
@@ -2428,6 +2859,47 @@ class DefaultPrepAndExpectedTestCaseTest
                 throws DatabaseUnitException
         {
             throw failure;
+        }
+    }
+
+    /** Makes a test case with the given listener of its own over the tester of this test. */
+    private DefaultPrepAndExpectedTestCase makeTestCaseWithListener(
+            final IOperationListener ownListener)
+    {
+        return new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+        {
+            @Override
+            protected IOperationListener getOperationListener()
+            {
+                return ownListener;
+            }
+        };
+    }
+
+    /**
+     * Records the connections and the tables of the datasets an operation runs on.
+     */
+    private static final class ConnectionRecordingOperation extends DatabaseOperation
+    {
+        private final List<IDatabaseConnection> connections = new ArrayList<>();
+        private final List<List<String>> tableNames = new ArrayList<>();
+
+        @Override
+        public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+                throws DatabaseUnitException
+        {
+            connections.add(connection);
+            tableNames.add(Arrays.asList(dataSet.getTableNames()));
+        }
+
+        private List<IDatabaseConnection> getConnections()
+        {
+            return connections;
+        }
+
+        private List<List<String>> getTableNames()
+        {
+            return tableNames;
         }
     }
 
