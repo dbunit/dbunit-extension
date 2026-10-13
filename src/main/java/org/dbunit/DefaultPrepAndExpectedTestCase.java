@@ -20,8 +20,6 @@
  */
 package org.dbunit;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
@@ -424,13 +422,16 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *
      * @return The connection, configured.
      * @throws Exception
-     *             If the databaseTester cannot supply a connection, or applying
-     *             the configuration fails.
+     *             If there is no databaseTester, it cannot supply a connection,
+     *             or applying the configuration fails.
      */
     private IDatabaseConnection acquireConnection() throws Exception
     {
         final IDatabaseTester tester = getDatabaseTester();
-        assertNotNull(tester, "DatabaseTester is not set");
+        if (tester == null)
+        {
+            throw new IllegalStateException(DATABASE_TESTER_IS_NULL_MSG);
+        }
 
         final IDatabaseConnection acquired = tester.getConnection();
         try
@@ -880,11 +881,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             log.info("cleanupData: about to clean up {} tables={}", count,
                     tableNames);
 
-            if (databaseTester == null)
-            {
-                throw new IllegalStateException(DATABASE_TESTER_IS_NULL_MSG);
-            }
-
             final IDatabaseTester reusableTester =
                     makeReusableConnectionDatabaseTester(dataset);
             reusableTester.onTearDown();
@@ -1001,11 +997,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     public void setupData() throws Exception
     {
+        requireDatabaseTester();
         log.info("setupData: setting prep dataset and inserting rows");
-        if (databaseTester == null)
-        {
-            throw new IllegalStateException(DATABASE_TESTER_IS_NULL_MSG);
-        }
 
         try
         {
@@ -1019,23 +1012,32 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         }
     }
 
-    @Override
-    protected DatabaseOperation getSetUpOperation() throws Exception
+    /**
+     * Fails fast, the same way for every lifecycle step, when no databaseTester
+     * was set.
+     *
+     * @throws IllegalStateException
+     *             If databaseTester is null.
+     */
+    private void requireDatabaseTester()
     {
         if (databaseTester == null)
         {
             throw new IllegalStateException(DATABASE_TESTER_IS_NULL_MSG);
         }
+    }
+
+    @Override
+    protected DatabaseOperation getSetUpOperation() throws Exception
+    {
+        requireDatabaseTester();
         return databaseTester.getSetUpOperation();
     }
 
     @Override
     protected DatabaseOperation getTearDownOperation() throws Exception
     {
-        if (databaseTester == null)
-        {
-            throw new IllegalStateException(DATABASE_TESTER_IS_NULL_MSG);
-        }
+        requireDatabaseTester();
         return databaseTester.getTearDownOperation();
     }
 
@@ -1051,10 +1053,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     @Override
     public void verifyData() throws Exception
     {
-        if (databaseTester == null)
-        {
-            throw new IllegalStateException(DATABASE_TESTER_IS_NULL_MSG);
-        }
+        requireDatabaseTester();
 
         if (configureTestFailure != null)
         {
