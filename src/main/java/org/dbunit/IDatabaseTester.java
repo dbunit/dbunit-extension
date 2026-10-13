@@ -131,4 +131,25 @@ public interface IDatabaseTester
      * @since 2.4.4
      */
     void setOperationListener(IOperationListener operationListener);
+
+    /**
+     * Returns the listener currently notified of connection-retrieval and setup/tear-down
+     * events, so that a caller that drives this tester's connection itself, as
+     * {@link DefaultPrepAndExpectedTestCase} does, can tell the listener about the connection
+     * and read whether the listener leaves it open.
+     *
+     * <p>Default method for binary compatibility with implementations predating this method;
+     * they report no listener, {@code null}, and a caller then tells their listener nothing.
+     * Implementations backed by {@link #setOperationListener(IOperationListener)} should
+     * override this to return the listener they use, as {@link AbstractDatabaseTester} does; it
+     * never returns {@code null}.
+     *
+     * @return The current {@link IOperationListener}, or {@code null} if this implementation
+     *         cannot report its listener.
+     * @since 3.6.0
+     */
+    default IOperationListener getOperationListener()
+    {
+        return null;
+    }
 }

@@ -71,7 +71,7 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
     private String schema;
     private DatabaseOperation setUpOperation = DatabaseOperation.CLEAN_INSERT;
     private DatabaseOperation tearDownOperation = DatabaseOperation.NONE;
-    private IOperationListener operationListener;
+    private IOperationListener operationListener = new DefaultOperationListener();
 
     /**
      * Creates a tester with no schema.
@@ -195,13 +195,6 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
 
         if (operation != DatabaseOperation.NONE)
         {
-            // Ensure that the operationListener is set
-            if (operationListener == null)
-            {
-                logger.debug("OperationListener is null and will be defaulted.");
-                operationListener = new DefaultOperationListener();
-            }
-
             IDatabaseConnection connection = getConnection();
 
             try
@@ -258,22 +251,34 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
         }
     }
 
+    /**
+     * Sets the listener notified of connection-retrieval and setup/tear-down events.
+     *
+     * @param operationListener
+     *            The listener to use; {@code null} sets a new {@link DefaultOperationListener},
+     *            the listener a tester uses when none is set.
+     */
     public void setOperationListener(IOperationListener operationListener)
     {
         logger.debug("setOperationListener(operationListener={}) - start", operationListener);
-        this.operationListener = operationListener;
+        if (operationListener == null)
+        {
+            this.operationListener = new DefaultOperationListener();
+        } else
+        {
+            this.operationListener = operationListener;
+        }
     }
 
     /**
-     * Returns the listener that {@link #setOperationListener(IOperationListener)} last set, for
-     * {@link DefaultPrepAndExpectedTestCase} to read whether this tester's connection is managed
-     * elsewhere.
+     * Returns the listener notified of connection-retrieval and setup/tear-down events.
      *
-     * @return The listener, or {@code null} when none was set before the first setup or tear
-     *         down.
+     * @return The current {@link IOperationListener}; a {@link DefaultOperationListener} when
+     *         none was set. Never {@code null}.
      * @since 3.6.0
      */
-    IOperationListener getOperationListener()
+    @Override
+    public IOperationListener getOperationListener()
     {
         return operationListener;
     }
