@@ -46,6 +46,10 @@ profiles set internally).
 |Enforcer |`validate` phase (the `enforce` goal's default binding — the execution in
 `pom.xml` doesn't override it) |*Yes* — checks the Maven and Java versions in use,
 required plugin versions, and that referenced profile IDs actually exist.
+|Surefire (`SiteAsciiDocTest`) |`test` phase |*Yes* — fails when a page of `README.adoc` or
+`src/site/asciidoc` puts an apostrophe or a letter directly after inline code (a possessive or
+plural of a class name) or leaves a backtick without its partner, since Asciidoctor then shows a
+stray backtick. The failure names the file and line and says how to reword the sentence.
 |Checkstyle |`compile` phase (the `check` goal) |*Yes* — fails on a violation of
 `checkstyle.xml` in the main sources. Skip locally with `-Dcheckstyle.skip=true`. See
 link:codingstandards/javastyle.html#checkstyle[Java Style & Tooling].
