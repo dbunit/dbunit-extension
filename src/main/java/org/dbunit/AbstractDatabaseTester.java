@@ -188,6 +188,19 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
     /**
      * Executes a DatabaseOperation with a IDatabaseConnection supplied by
      * {@link #getConnection()} and the test dataset.
+     *
+     * <p>The lifecycle of {@code org.dbunit.junit.jupiter.DbUnitExtension}, which wraps the
+     * operation listener of a tester to take the row count baseline, depends on this method's exact behavior
+     * when {@code operation != DatabaseOperation.NONE}: it always calls {@link #getConnection()}
+     * and notifies {@code operationListener.connectionRetrieved()} before it reads the dataset
+     * with {@link #getDataSet()} and runs the operation. That lets the executor capture its row
+     * count check baseline from the same connection instead of eagerly resolving a second one of
+     * its own just to find out whether the check is even enabled. A change here that breaks this
+     * - skipping the listener notification, resolving a connection some other way, or reading
+     * the dataset first - only degrades the baseline back to its always-safe eager fallback (a
+     * tested safety net there catches a wrong prediction), not a correctness break, but is
+     * still worth knowing about before making it. {@code AbstractDatabaseTesterTest} pins the
+     * order.
      */
     private void executeOperation(DatabaseOperation operation, OperationType type) throws Exception
     {
@@ -203,15 +216,17 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
             }
 
             IDatabaseConnection connection = getConnection();
-            operationListener.connectionRetrieved(connection);
 
             try
             {
+                operationListener.connectionRetrieved(connection);
                 operation.execute(connection, getDataSet());
             } finally
             {
                 // Since 2.4.4 the OperationListener is responsible for closing
-                // the connection at the right time
+                // the connection at the right time, including when its own
+                // connectionRetrieved() failed (since 3.6.0), which a listener
+                // that configures or inspects the connection there can do
                 if (type == OperationType.SET_UP)
                 {
                     operationListener.operationSetUpFinished(connection);

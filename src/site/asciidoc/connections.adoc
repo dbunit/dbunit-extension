@@ -97,7 +97,12 @@ invisible to any other connection, and — when a provider holds the
 connection open across tests — held as locks on a connection the database's
 idle-in-transaction timeout can terminate mid-run.
 link:apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase]
-logs a warning when it detects one.
+logs a warning when it detects one. dbUnit ends no transaction it did not
+begin, so whoever turned autocommit off, a transaction manager, a pool or the test, ends it.
+When dbUnit closes such a connection after the test, what happens to
+the open transaction is the database's: most discard it, Oracle commits it on close, and Derby
+and DB2 refuse to close a connection with an open transaction. The refusal fails the test with
+a message that names the open transaction and has the driver's exception as its cause.
 
 See link:testcases/IDatabaseTester.html[the IDatabaseTester guide] for the
 full setup/teardown lifecycle this fits into, and
