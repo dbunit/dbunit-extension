@@ -124,6 +124,30 @@ public class DataSourceDatabaseTester extends AbstractDatabaseTester
         this.databaseConfig = databaseConfig;
     }
 
+    /**
+     * Returns whether {@link #getConnection()} hands out one connection again, which the
+     * {@link CachingConnectionProvider} this tester was built with keeps, instead of taking a new
+     * connection from the data source on every call that is the caller's to close.
+     *
+     * @return {@code true} when this tester was built with a {@link CachingConnectionProvider}.
+     * @since 3.6.0
+     */
+    public boolean isReusingConnection()
+    {
+        return connectionProvider != null;
+    }
+
+    /**
+     * Returns the data source this tester takes its connections from.
+     *
+     * @return The data source this tester was built with.
+     * @since 3.6.0
+     */
+    public DataSource getDataSource()
+    {
+        return dataSource;
+    }
+
     public IDatabaseConnection getConnection() throws Exception
 	{
 		logger.debug("getConnection() - start");
