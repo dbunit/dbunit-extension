@@ -724,6 +724,11 @@ public class MyXmlWriter extends org.dbunit.dataset.xml.XmlDataSetWriter {
               dbTester.onSetup();
               ...
           </source>
+          A tester built without a <code>CachingConnectionProvider</code> takes a new connection on
+          every call, so with a <code>DataSourceDatabaseTester</code> over a connection pool each
+          <code>onSetup()</code> leaves one more of the pool's connections open, until the pool runs
+          dry. Pair NO_OP_OPERATION_LISTENER with a <code>CachingConnectionProvider</code>, as
+          below, which hands out one connection that its owner closes when the run ends.
           Leaving the connection open like this is only half the story: nothing checks whether it is
           still alive, so a single dropped connection can fail every remaining test in the run. Since
           DbUnit 3.4.0, pairing NO_OP_OPERATION_LISTENER with

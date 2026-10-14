@@ -40,6 +40,7 @@ import org.dbunit.database.IResultSetTableFactory;
 import org.dbunit.database.QuotedColumnsTableMetaData;
 import org.dbunit.database.connection.AutoCommitOffWarning;
 import org.dbunit.database.connection.ConnectionOwnership;
+import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.connection.TestScopedConnection;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.ColumnFilterTable;
@@ -80,6 +81,28 @@ import org.slf4j.LoggerFactory;
  * reuse; the provider's owner is then responsible for closing it once,
  * itself, when the whole run finishes. The no-op listener as this instance's
  * own {@link #getOperationListener()} leaves the connection open too.
+ * <p>
+ * Leaving the connection open requires a databaseTester that hands out the
+ * same connection on repeated calls, as one over a CachingConnectionProvider or
+ * over one fixed connection does. With one that hands out a new connection each
+ * time, such as a {@link JdbcDatabaseTester} without a CachingConnectionProvider
+ * or a {@link DataSourceDatabaseTester} or {@link JndiDatabaseTester} over a
+ * connection pool, nothing closes the connection left open. An instance used
+ * for one test leaves one open after it. An instance reused across tests keeps
+ * one for its next test, and leaves
+ * another open each time a failure makes this class forget the connection so
+ * that the next step acquires another, as a failed clean up or a failure to set
+ * up a new connection does. A failure of the test steps, of the verification, or
+ * of setupData() alone keeps the connection. This class logs a warning when it
+ * detects a {@link JdbcDatabaseTester} without a CachingConnectionProvider in
+ * that situation, and when a {@link DataSourceDatabaseTester} or
+ * {@link JndiDatabaseTester} without one hands a test that leaves its connection
+ * open a new connection of a database while a connection of the database that an
+ * earlier test left open is still open, whichever data source handed it out. A
+ * connection of Spring's TransactionAwareDataSourceProxy, not of another proxy
+ * such as LazyConnectionDataSourceProxy, that a
+ * test acquired inside a Spring transaction gets no warning, as the transaction
+ * manager closes it when the transaction ends.
  * <p>
  * This class tells the databaseTester's own {@link IOperationListener} about
  * the shared connection through {@link IOperationListener#connectionRetrieved}
@@ -181,14 +204,18 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * acquired lazily on first use through {@link #getReusableConnection()},
      * closed once by cleanupData() unless {@link #connectionOwnership} leaves
      * it open for another owner, and acquired again when it was closed in
-     * between. {@link AutoCommitOffWarning} checks each connection it acquires.
+     * between. {@link AutoCommitOffWarning} and
+     * {@link LeftOpenConnectionWarning} check each connection it acquires.
      *
      * @since 3.6.0
      */
     private final TestScopedConnection reusableConnectionHolder =
             new TestScopedConnection(this::acquireConnection,
                     connectionOwnership,
-                    new AutoCommitOffWarning(this::getDatabaseTester));
+                    new AutoCommitOffWarning(this::getDatabaseTester)
+                            .andThen(new LeftOpenConnectionWarning(
+                                    connectionOwnership,
+                                    this::getDatabaseTester)));
 
     /**
      * isCaseSensitiveTableNames as resolved by configureTest(), cached so
@@ -2101,7 +2128,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * does not close a connection other tests still expect to reuse. With the
      * no-op listener on databaseTester, or as this instance's own
      * {@link #getOperationListener()}, the connection is left open even when
-     * this is true.
+     * this is true. Either way, the databaseTester must hand out the same
+     * connection on repeated calls, or nothing closes the one left open; see the
+     * class description.
      *
      * @see #closeConnectionAfterTest
      *

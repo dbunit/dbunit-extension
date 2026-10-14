@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -14,14 +15,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 
+import javax.sql.DataSource;
+
 import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
 import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.assertion.comparer.value.ValueComparers;
+import org.dbunit.database.CachingConnectionProvider;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.MockDatabaseConnection;
 import org.dbunit.database.connection.AutoCommitOffWarning;
+import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.statement.IBatchStatement;
 import org.dbunit.database.statement.MockBatchStatement;
 import org.dbunit.database.statement.MockStatementFactory;
@@ -2023,6 +2028,190 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testGetReusableConnection_closeAfterTestFalseAndTesterOpensNewConnectionOnEachCall_logsExactlyOneWarning()
+            throws Exception
+    {
+        tc.setDatabaseTester(makeJdbcDatabaseTesterReturning(databaseTester.getConnection(), null));
+        tc.setCloseConnectionAfterTest(false);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(LeftOpenConnectionWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+            tc.preTest();
+            tc.postTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A connection left open with nothing to close it must be warned about"
+                            + " exactly once for the whole configureTest/preTest/postTest"
+                            + " lifecycle, not once per getReusableConnection() call.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_noOpListenerOnTesterThatOpensNewConnectionOnEachCall_logsWarning()
+            throws Exception
+    {
+        final JdbcDatabaseTester jdbcTester =
+                makeJdbcDatabaseTesterReturning(databaseTester.getConnection(), null);
+        jdbcTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        tc.setDatabaseTester(jdbcTester);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(LeftOpenConnectionWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+            tc.preTest();
+            tc.postTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The no-op listener leaves the connection open even with"
+                            + " closeConnectionAfterTest at its default, so it must be warned"
+                            + " about too.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_closeAfterTestFalseAndTesterReusesItsConnection_logsNoWarning()
+            throws Exception
+    {
+        tc.setDatabaseTester(makeJdbcDatabaseTesterReturning(databaseTester.getConnection(),
+                new CachingConnectionProvider()));
+        tc.setCloseConnectionAfterTest(false);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(LeftOpenConnectionWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+            tc.preTest();
+            tc.postTest();
+
+            assertThat(appender.list)
+                    .as("A tester over a CachingConnectionProvider is the supported way to leave"
+                            + " the connection open, so it must not warn.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testRunTest_newDataSourceTesterPerTestOverPoolWithNoOpListener_logsLeftOpenConnectionWarningOnSecondTest()
+            throws Exception
+    {
+        final String url = "jdbc:h2:mem:left_open_data_source_pool;DB_CLOSE_DELAY=-1";
+        final org.h2.jdbcx.JdbcConnectionPool pool =
+                org.h2.jdbcx.JdbcConnectionPool.create(url, "SA", "");
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(LeftOpenConnectionWarning.class);
+        try
+        {
+            runOneTestWithNewTesterAndTestCaseWithNoOpListener(pool);
+            final List<ILoggingEvent> afterFirstTest = new ArrayList<>(appender.list);
+            runOneTestWithNewTesterAndTestCaseWithNoOpListener(pool);
+
+            assertThat(afterFirstTest)
+                    .as("The first test cannot know yet that nothing closes its connection.")
+                    .isEmpty();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A new tester and test case per test over a pool without a provider"
+                            + " leave a connection open each test.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
+            try (Connection connection = pool.getConnection();
+                    Statement statement = connection.createStatement())
+            {
+                statement.execute("SHUTDOWN");
+            }
+            pool.dispose();
+        }
+    }
+
+    @Test
+    void testRunTest_newH2DataSourcePerTestWithNoOpListener_logsLeftOpenConnectionWarningOnSecondTest()
+            throws Exception
+    {
+        final String url = "jdbc:h2:mem:left_open_data_source_per_test;DB_CLOSE_DELAY=-1";
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(LeftOpenConnectionWarning.class);
+        try
+        {
+            runOneTestWithNewTesterAndTestCaseWithNoOpListener(newH2DataSource(url));
+            final List<ILoggingEvent> afterFirstTest = new ArrayList<>(appender.list);
+            runOneTestWithNewTesterAndTestCaseWithNoOpListener(newH2DataSource(url));
+
+            assertThat(afterFirstTest)
+                    .as("The first test cannot know yet that nothing closes its connection.")
+                    .isEmpty();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A new data source per test over one database, without a provider, leaves"
+                            + " a connection open each test.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
+            try (Connection connection = newH2DataSource(url).getConnection();
+                    Statement statement = connection.createStatement())
+            {
+                statement.execute("SHUTDOWN");
+            }
+        }
+    }
+
+    private static DataSource newH2DataSource(final String url)
+    {
+        final org.h2.jdbcx.JdbcDataSource dataSource = new org.h2.jdbcx.JdbcDataSource();
+        dataSource.setURL(url);
+        dataSource.setUser("SA");
+        return dataSource;
+    }
+
+    private static void runOneTestWithNewTesterAndTestCaseWithNoOpListener(
+            final DataSource dataSource) throws Exception
+    {
+        final IDatabaseTester tester = new DataSourceDatabaseTester(dataSource);
+        tester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        final DefaultPrepAndExpectedTestCase testCase =
+                new DefaultPrepAndExpectedTestCase(new FlatXmlDataFileLoader(), tester);
+        testCase.runTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {},
+                () -> null);
+    }
+
+    @Test
+    void testGetReusableConnection_connectionClosedAfterTestAndTesterOpensNewConnectionOnEachCall_logsNoWarning()
+            throws Exception
+    {
+        tc.setDatabaseTester(makeJdbcDatabaseTesterReturning(databaseTester.getConnection(), null));
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(LeftOpenConnectionWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+            tc.preTest();
+            tc.postTest();
+
+            assertThat(appender.list)
+                    .as("With the default closeConnectionAfterTest the connection is closed by"
+                            + " cleanupData(), so nothing is left open to warn about.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
     void testGetReusableConnection_testDoubleWithNullJdbcConnection_doesNotThrow()
             throws Exception
     {
@@ -2696,6 +2885,38 @@ class DefaultPrepAndExpectedTestCaseTest
         final DefaultTable table = new DefaultTable("TEST_TABLE", columns);
         table.addRow(new Object[] {"1", name, createdAt, "c"});
         return table;
+    }
+
+    private static ListAppender<ILoggingEvent> startCapturingLogOf(final Class<?> loggedClass)
+    {
+        final Logger logger = (Logger) LoggerFactory.getLogger(loggedClass);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        return appender;
+    }
+
+    private static void stopCapturingLogOf(final Class<?> loggedClass,
+            final ListAppender<ILoggingEvent> appender)
+    {
+        final Logger logger = (Logger) LoggerFactory.getLogger(loggedClass);
+        logger.detachAppender(appender);
+        appender.stop();
+    }
+
+    /**
+     * A real {@link JdbcDatabaseTester}, so the code under test sees the real class and its
+     * real answer to isReusingConnection(), whose getConnection() hands out {@code returned}
+     * instead of opening a database connection.
+     */
+    private static JdbcDatabaseTester makeJdbcDatabaseTesterReturning(
+            final IDatabaseConnection returned, final CachingConnectionProvider provider)
+            throws Exception
+    {
+        final JdbcDatabaseTester jdbcTester = Mockito.spy(new JdbcDatabaseTester("org.h2.Driver",
+                "jdbc:h2:mem:left_open_connection_wiring", null, null, null, provider));
+        Mockito.doReturn(returned).when(jdbcTester).getConnection();
+        return jdbcTester;
     }
 
     private IDatabaseTester makeDatabaseTester() throws Exception

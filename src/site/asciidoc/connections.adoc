@@ -75,6 +75,23 @@ See link:components/ioperationlistener.html[IOperationListener] for the full hoo
 reference, including why the default listener would otherwise close this cached
 connection.
 
+*Keep the provider and the non-closing listener together.* Without a provider, a
+`JdbcDatabaseTester` creates a new connection on every call, and a `DataSourceDatabaseTester` or
+`JndiDatabaseTester` takes a new connection from its data source on every call, which a
+connection pool hands out from the connections it holds. So a listener that leaves connections
+open leaves each of them open, and a long run can exhaust the connections of the database or of
+the pool. `DefaultPrepAndExpectedTestCase` logs a warning, once for a `JdbcDatabaseTester`, when
+it detects that pairing. For a `DataSourceDatabaseTester` or `JndiDatabaseTester` it logs one,
+once for a database, when a test that leaves its connection open gets another connection of the
+database while one that an earlier test left open is still open, whichever tester and data
+source handed them out; the URL of the connection's metadata names the database. The check
+skips a test whose connection dbUnit closes, and one that acquires a connection of Spring's
+`TransactionAwareDataSourceProxy`, not of another proxy such as
+`LazyConnectionDataSourceProxy`, inside a Spring transaction, which the transaction manager
+closes when the transaction ends. A pool of one connection runs dry without a warning, and two
+data sources that each keep their own connection of one database open on purpose get one,
+although nothing leaks.
+
 *Thread safety.* Access to the cached connection is synchronized, so
 concurrent callers cannot create or replace it at the same time. The
 returned `IDatabaseConnection` — and the underlying JDBC `Connection` it

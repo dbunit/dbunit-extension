@@ -120,6 +120,32 @@ public class JndiDatabaseTester extends AbstractDatabaseTester
         this.connectionProvider = connectionProvider;
     }
 
+    /**
+     * Returns whether {@link #getConnection()} hands out one connection again, which the
+     * {@link CachingConnectionProvider} this tester was built with keeps, instead of taking a new
+     * connection from the data source on every call that is the caller's to close.
+     *
+     * @return {@code true} when this tester was built with a {@link CachingConnectionProvider}.
+     * @since 3.6.0
+     */
+    public boolean isReusingConnection()
+    {
+        return connectionProvider != null;
+    }
+
+    /**
+     * Returns the data source this tester takes its connections from, which it looks up in JNDI
+     * at its first call of {@link #getConnection()}.
+     *
+     * @return The data source found in JNDI, or {@code null} before the first call of
+     *         {@link #getConnection()} looked it up.
+     * @since 3.6.0
+     */
+    public DataSource getDataSource()
+    {
+        return dataSource;
+    }
+
     public IDatabaseConnection getConnection() throws Exception
     {
         logger.trace("getConnection() - start");

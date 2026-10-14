@@ -133,6 +133,20 @@ public class JdbcDatabaseTester extends AbstractDatabaseTester
         Class.forName( driverClass );
     }
 
+    /**
+     * Returns whether {@link #getConnection()} hands out one connection again, which the
+     * {@link CachingConnectionProvider} this tester was built with keeps, instead of creating a
+     * new connection on every call that is the caller's to close. A subclass that overrides
+     * {@link #getConnection()} to reuse a connection overrides this method to say so.
+     *
+     * @return {@code true} when this tester was built with a {@link CachingConnectionProvider}.
+     * @since 3.6.0
+     */
+    public boolean isReusingConnection()
+    {
+        return connectionProvider != null;
+    }
+
     public IDatabaseConnection getConnection() throws Exception
     {
         logger.debug("getConnection() - start");

@@ -33,6 +33,16 @@ import org.dbunit.database.IDatabaseConnection;
 /**
  * DatabaseTester that uses a {@link DataSource} to create connections.
  *
+ * <p>dbUnit closes the connection it takes from this tester by default. The default
+ * {@link IOperationListener} closes it after {@link #onSetup()} and {@link #onTearDown()}, and a
+ * test case closes the connection it shares across a test when the test ends.
+ * {@link IOperationListener#NO_OP_OPERATION_LISTENER} keeps both open. Another listener that does
+ * not close keeps only the connections of {@link #onSetup()} and {@link #onTearDown()} open: with
+ * one, also call {@link DefaultPrepAndExpectedTestCase#setCloseConnectionAfterTest(boolean)} with
+ * {@code false}. A {@link CachingConnectionProvider} does not change that: it only replaces the
+ * cached connection after something closes it. A data source that hands out one shared connection
+ * must therefore suppress {@code close()}, or the configuration must keep the connection open.
+ *
  * @author Andres Almiray (aalmiray@users.sourceforge.net)
  * @author Felipe Leme (dbunit@felipeal.net)
  * @author Last changed by: $Author$
@@ -122,6 +132,30 @@ public class DataSourceDatabaseTester extends AbstractDatabaseTester
         this.dataSource = dataSource;
         this.connectionProvider = connectionProvider;
         this.databaseConfig = databaseConfig;
+    }
+
+    /**
+     * Returns whether {@link #getConnection()} hands out one connection again, which the
+     * {@link CachingConnectionProvider} this tester was built with keeps, instead of taking a new
+     * connection from the data source on every call that is the caller's to close.
+     *
+     * @return {@code true} when this tester was built with a {@link CachingConnectionProvider}.
+     * @since 3.6.0
+     */
+    public boolean isReusingConnection()
+    {
+        return connectionProvider != null;
+    }
+
+    /**
+     * Returns the data source this tester takes its connections from.
+     *
+     * @return The data source this tester was built with.
+     * @since 3.6.0
+     */
+    public DataSource getDataSource()
+    {
+        return dataSource;
     }
 
     public IDatabaseConnection getConnection() throws Exception
