@@ -39,12 +39,8 @@ import org.slf4j.LoggerFactory;
  */
 public class ToleratedDeltaMap
 {
-
-    /**
-     * The logger
-     */
-
     private static final Logger logger = LoggerFactory.getLogger(ToleratedDeltaMap.class);
+
     /**
      * List of {@link ToleratedDelta} objects
      */
@@ -368,7 +364,5 @@ public class ToleratedDeltaMap
         {
             return delta;
         }
-
     }
-
 }
