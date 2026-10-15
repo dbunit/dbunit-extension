@@ -46,6 +46,9 @@
       <action dev="jeffjensen" type="update" issue="1013" system="github" due-to="jeffjensen">
         Update DefaultPrepAndExpectedTestCase to log a warning when the connection it shares is going to be left open, because closeConnectionAfterTest is false or an operation listener is the no-op one, and the database tester is a JdbcDatabaseTester built without a CachingConnectionProvider. Such a tester creates a new connection on every call, so nothing closed the connection left open: a test case used for one test left one open after it, and one reused across tests kept one and left another open each time a step failed, with no sign of it. The warning is logged once for a tester, however many tests it serves, and names the cause and the remedy, and JdbcDatabaseTester gets isReusingConnection() to tell the two kinds of tester apart. Tests that pass still pass.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1051" system="github" due-to="jeffjensen">
+        Fix DatabaseConfig.findByShortName() matching any ending of a property's name, so a name that is only the end of a short name, such as Size, resolved to the first property ending with it, batchSize, and DatabaseConfig.setPropertiesByString() applied it to that property instead of reporting it unknown. A short name now matches the whole last part of a property's name, or several whole last parts, such as mssql/identityColumnFilter.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
