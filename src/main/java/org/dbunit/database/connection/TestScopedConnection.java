@@ -77,22 +77,32 @@ public final class TestScopedConnection
     /**
      * Returns the connection for this test, acquiring it from the supplier on first use and
      * returning the same one thereafter. A memoized connection that has since been closed - by
-     * a pool max-lifetime, a server reap, a
-     * {@link org.dbunit.database.CachingConnectionProvider#close()} between reused test methods
-     * - is dropped and re-acquired rather than handed back dead. Whether it is closed is read
-     * from the JDBC connection captured when it was acquired, never by asking the
-     * {@link IDatabaseConnection} for its JDBC connection again: a
+     * its pool, or by {@link org.dbunit.database.CachingConnectionProvider#close()} between
+     * reused test methods - is dropped and re-acquired rather than handed back dead. Whether it
+     * is closed is read from the JDBC connection captured when it was acquired, never by asking
+     * the {@link IDatabaseConnection} for its JDBC connection again: a
      * {@link org.dbunit.database.DatabaseDataSourceConnection} that was closed answers that
-     * question by checking out a new one.
+     * question by checking out a new one. The read is {@link Connection#isClosed()}, which
+     * reports a {@code close()} call and may report a failure the driver has already noticed.
+     * It does not report a connection the server dropped before anything noticed: that one
+     * reads open until a use of it fails. One whose {@code isClosed()} throws cannot be used
+     * either: it is closed, as far as it can be, when {@link ConnectionOwnership#mayClose()}
+     * allows it, then replaced, so it is not left open on the database or checked out of its
+     * pool. A failure of that close is logged at debug level and does not fail the step. A
+     * connection that has no JDBC connection to capture
+     * when it is acquired - it threw, as a {@link org.dbunit.database.DatabaseDataSourceConnection}
+     * does when its pool times out, or returned {@code null} - cannot be asked whether it is
+     * closed, so it is kept for the rest of the test rather than replaced on every call, which
+     * would leave each connection before it unclosed; {@link #release()} closes it.
      *
      * @return The connection, or {@code null} when the supplier has none to offer.
      * @throws Exception If the supplier fails.
      */
     public IDatabaseConnection getConnection() throws Exception
     {
-        if (resolved && connection != null && isClosedOrUnreadable())
+        if (resolved && connection != null)
         {
-            discardOnFailure();
+            dropIfClosedOrBroken();
         }
         if (!resolved)
         {
@@ -149,10 +159,7 @@ public final class TestScopedConnection
 
     /**
      * Closes the connection when {@link ConnectionOwnership#mayClose()} allows it and it is not
-     * already closed; a no-op when no connection was ever acquired. Leaves the memo in place -
-     * a single-use holder is discarded with its owner, and a reused one relies on
-     * {@code revalidateOnReacquire} to drop the now-closed connection on the next
-     * {@link #getConnection()}.
+     * already closed; a no-op when no connection was ever acquired.
      *
      * <p>When it does close, it forgets the connection too, so the next {@link #getConnection()}
      * on a reused holder acquires a fresh one. When ownership says leave it - {@code
@@ -280,23 +287,53 @@ public final class TestScopedConnection
     }
 
     /**
-     * Returns whether the memoized connection is closed or can no longer report its state - the
-     * cheap, side-effect-free check for a connection a pool or server may have closed between
-     * reused test methods. Reads the JDBC connection captured at acquisition; a connection that
-     * had none, or whose state cannot be read, is treated as unusable, so a re-acquire follows.
+     * Forgets the memoized connection when it is closed or can no longer report its state, the
+     * check for a connection a pool or server may have closed between reused test methods, so
+     * the next step acquires a new one. Reads the JDBC connection captured at acquisition. One
+     * whose state cannot be read is unusable, so it is closed first when ownership allows it,
+     * rather than left open. A connection that had no JDBC connection to capture was never able
+     * to report its state, so it is kept: replacing it would leave it unclosed.
      */
-    private boolean isClosedOrUnreadable()
+    private void dropIfClosedOrBroken()
     {
         if (jdbcConnection == null)
         {
-            return true;
+            return;
+        }
+        boolean closed;
+        try
+        {
+            closed = jdbcConnection.isClosed();
+        } catch (final SQLException e)
+        {
+            log.debug("dropIfClosedOrBroken: could not read whether the connection is closed", e);
+            closeBrokenConnection();
+            closed = true;
+        }
+        if (closed)
+        {
+            discardOnFailure();
+        }
+    }
+
+    /**
+     * Closes a connection whose state cannot be read, when ownership allows it. A failure is
+     * logged and not thrown: the connection is unusable either way, and the step that is about
+     * to replace it should not fail over it.
+     */
+    private void closeBrokenConnection()
+    {
+        if (!ownership.mayClose())
+        {
+            return;
         }
         try
         {
-            return jdbcConnection.isClosed();
-        } catch (final SQLException e)
+            connection.close();
+        } catch (final Exception e)
         {
-            return true;
+            log.debug("closeBrokenConnection: could not close a connection whose state cannot"
+                    + " be read", e);
         }
     }
 
