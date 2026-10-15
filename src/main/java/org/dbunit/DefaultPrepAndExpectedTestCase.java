@@ -68,7 +68,27 @@ import org.slf4j.LoggerFactory;
  * methods, set {@link #setCloseConnectionAfterTest(boolean)} to false so
  * cleanupData() does not close a connection other tests still expect to
  * reuse; the provider's owner is then responsible for closing it once,
- * itself, when the whole run finishes.
+ * itself, when the whole run finishes. Leaving the connection open, which a
+ * no-op listener or a blanket {@link ConnectionPreservingOperationListener} on
+ * the databaseTester does too, requires a databaseTester
+ * that hands out the same connection on repeated calls, as one over a
+ * CachingConnectionProvider or over one fixed connection does. With one that
+ * hands out a new connection each time, such as a
+ * {@link JdbcDatabaseTester} without a CachingConnectionProvider or a
+ * {@link DataSourceDatabaseTester} over a connection pool, nothing closes the
+ * connection left open. An instance used for one test leaves one open after
+ * it. An instance reused across tests keeps one for its next test and leaves
+ * another open each time a step fails, because a failing step makes this
+ * class forget the connection so that the next step acquires another.
+ * This class logs a warning when it detects a {@link JdbcDatabaseTester}
+ * without a CachingConnectionProvider in that situation.
+ * <p>
+ * The databaseTester's own {@link IOperationListener} is told about the
+ * connection each of setupData()'s and cleanupData()'s operations retrieves,
+ * through {@link IOperationListener#connectionRetrieved}, so a listener that
+ * configures every connection runs here as it does when the tester drives
+ * onSetup() and onTearDown() itself. It is never told the operations finished,
+ * as this class decides when the shared connection closes.
  * <p>
  * The connection must be in autocommit mode. The setup and teardown
  * operations run here (CLEAN_INSERT, DELETE_ALL, ...) do not manage a
@@ -126,17 +146,34 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * Connection shared by setupData()/verifyData()/cleanupData() for one
-     * test's lifecycle instead of each acquiring (and often closing) its own;
-     * acquired lazily on first use, closed once by cleanupData().
+     * test's lifecycle instead of each acquiring (and often closing) its own:
+     * acquired lazily on first use from {@link #getConnection()}, closed once
+     * by cleanupData() unless {@link #closeConnectionAfterTest} is false or
+     * the tester's or this instance's operation listener leaves every
+     * connection open, as the no-op listener and a blanket
+     * {@link ConnectionPreservingOperationListener} do, and re-acquired if the
+     * pool or server closed it between reused test
+     * methods.
      *
      * @since 3.4.0
      */
     private IDatabaseConnection connection;
 
     /**
-     * Whether the warning about a non-autocommit {@link #connection} has
-     * already been logged, so it is logged at most once per instance rather
-     * than every time the connection is (re)acquired.
+     * Builds {@link #reusableConnectionHolder}. Its {@link ConnectionOwnership}
+     * reads {@link #closeConnectionAfterTest} and {@link #getOwnershipListener()}
+     * fresh at release time; its third input - whether the borrowing lifecycle
+     * ran - is always {@code true} here, since this class only ever releases the
+     * connection from its own cleanupData(), which runs only after setupData()
+     * already acquired it. Since 3.6.0 a listener that is
+     * (or wraps) {@link IOperationListener#NO_OP_OPERATION_LISTENER}, or has a
+     * blanket {@link ConnectionPreservingOperationListener} layer, keeps
+     * cleanupData() from closing the connection even when
+     * {@link #closeConnectionAfterTest} is true - the established signal that the
+     * connection is owned elsewhere, now honored on this path too. On each connection it acquires, it logs the warnings of
+     * {@link AutoCommitOffWarning}, {@link ClosedConnectionHandedOutWarning},
+     * {@link LeftOpenConnectionWarning} and {@link ClosedFixedConnectionWarning}, the last three
+     * reading the databaseTester when they run, as the databaseTester can change between tests.
      *
      * @since 3.5.2
      */
@@ -179,11 +216,12 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * Returns the listener {@link ConnectionOwnership} consults to decide whether this
-     * instance may close the shared connection. The no-op listener is the signal that a
-     * connection is managed elsewhere, and a caller sets it on whichever it controls: the
-     * tester it hands this instance, or - for a subclass - this instance's own
-     * {@link #getOperationListener()}. Either one being (or wrapping) the no-op listener
-     * therefore wins; otherwise this instance's own listener is returned.
+     * instance may close the shared connection. A listener that leaves every connection open -
+     * the no-op listener, or a blanket {@link ConnectionPreservingOperationListener} - is the
+     * signal that a connection is managed elsewhere, and a caller sets it on whichever it
+     * controls: the tester it hands this instance, or - for a subclass - this instance's own
+     * {@link #getOperationListener()}. Either one being such a listener therefore wins;
+     * otherwise this instance's own listener is returned.
      *
      * @return The listener that signals the connection is managed elsewhere, if either does;
      *         otherwise this instance's own listener.
@@ -197,7 +235,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         }
 
         final IOperationListener testerListener = databaseTester.getOperationListener();
-        if (ConnectionPreservingOperationListener.unwrapsToNoOp(testerListener))
+        if (ConnectionPreservingOperationListener.leavesEveryConnectionOpen(testerListener))
         {
             return testerListener;
         }
@@ -330,35 +368,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         requireDatabaseTester();
         log.debug("configureTest: saving instance variables");
 
-        final boolean acquiredConnectionHere =
-                reusableConnectionHolder.peekConnection() == null;
-        try
-        {
-            final boolean isCaseSensitiveTableNames = lookupFeatureValue(
-                    DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES);
-            log.debug("configureTest: using case sensitive table names={}",
-                    isCaseSensitiveTableNames);
-
-            final IDataSet newPrepDataSet = makeCompositeDataSet(prepDataFiles,
-                    "prep", isCaseSensitiveTableNames);
-            final IDataSet newExpectedDataSet = makeCompositeDataSet(
-                    expectedDataFiles, "expected", isCaseSensitiveTableNames);
-
-            this.cachedIsCaseSensitiveTableNames = isCaseSensitiveTableNames;
-            this.prepDataSet = newPrepDataSet;
-            this.expectedDataSet = newExpectedDataSet;
-            this.verifyTableDefs = verifyTableDefinitions == null
-                    ? new VerifyTableDefinition[0]
-                    : verifyTableDefinitions;
-        } catch (final Throwable t)
-        {
-            clearPerTestData();
-            if (acquiredConnectionHere)
-            {
-                closeReusableConnectionSuppressing(t);
-            }
-            throw t;
-        }
+        configuringTest(() -> configure(verifyTableDefinitions, prepDataFiles,
+                expectedDataFiles));
     }
 
     /**
@@ -381,22 +392,87 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             return false;
         }
 
-        final boolean acquiredConnectionHere =
-                reusableConnectionHolder.peekConnection() == null;
-        configureTest(new VerifyTableDefinition[0], prepDataFiles, expectedDataFiles);
+        configuringTest(() ->
+        {
+            configureTest(new VerifyTableDefinition[0], prepDataFiles, expectedDataFiles);
+            this.verifyTableDefs = makeDefaultVerifyTableDefinitions(expectedDataSet);
+        });
+        return true;
+    }
+
+    /**
+     * Loads the prep and expected datasets, combined by the shared connection's case
+     * sensitivity, and keeps them with the verify table definitions for this test.
+     */
+    private void configure(final VerifyTableDefinition[] verifyTableDefinitions,
+            final String[] prepDataFiles, final String[] expectedDataFiles) throws Exception
+    {
+        final boolean isCaseSensitiveTableNames = lookupFeatureValue(
+                DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES);
+        log.debug("configureTest: using case sensitive table names={}",
+                isCaseSensitiveTableNames);
+
+        final IDataSet newPrepDataSet = makeCompositeDataSet(prepDataFiles,
+                "prep", isCaseSensitiveTableNames);
+        final IDataSet newExpectedDataSet = makeCompositeDataSet(
+                expectedDataFiles, "expected", isCaseSensitiveTableNames);
+
+        this.cachedIsCaseSensitiveTableNames = isCaseSensitiveTableNames;
+        this.prepDataSet = newPrepDataSet;
+        this.expectedDataSet = newExpectedDataSet;
+        this.verifyTableDefs = verifyTableDefinitions == null
+                ? new VerifyTableDefinition[0]
+                : verifyTableDefinitions;
+    }
+
+    /**
+     * Runs a step that configures the test, emptying the per-test data when it fails - see
+     * {@link #clearPerTestData()} - and releasing the shared connection as
+     * {@link #releasingIfAcquiredOnFailure(LifecycleStep)} does. Both are idempotent, so a step
+     * that calls configureTest(), which runs through here too, cleans up the same way.
+     */
+    private void configuringTest(final LifecycleStep step) throws Exception
+    {
         try
         {
-            this.verifyTableDefs = makeDefaultVerifyTableDefinitions(expectedDataSet);
+            releasingIfAcquiredOnFailure(step);
         } catch (final Throwable t)
         {
             clearPerTestData();
+            throw t;
+        }
+    }
+
+    /**
+     * Runs a lifecycle step, and when it fails, an {@link Error} included, releases the shared
+     * connection if the step is what acquired it, attaching a close failure to the step's
+     * failure: no cleanupData() follows a step that failed before setupData(), so nothing else
+     * would release it. A connection already acquired before the step, for example by injecting
+     * it into a test method parameter, is left open for the caller.
+     */
+    private void releasingIfAcquiredOnFailure(final LifecycleStep step) throws Exception
+    {
+        final boolean acquiredConnectionHere = reusableConnectionHolder.peekConnection() == null;
+        try
+        {
+            step.run();
+        } catch (final Throwable t)
+        {
             if (acquiredConnectionHere)
             {
                 closeReusableConnectionSuppressing(t);
             }
             throw t;
         }
-        return true;
+    }
+
+    /**
+     * One step of this test's lifecycle that may acquire the shared connection.
+     */
+    @FunctionalInterface
+    private interface LifecycleStep
+    {
+        void run() throws Exception;
     }
 
     /**
@@ -428,24 +504,52 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         this.verifyTableDefs = new VerifyTableDefinition[0];
     }
 
+    /**
+     * Makes one {@link VerifyTableDefinition} per table: the one {@code definitions} holds for
+     * the table, matched by name ignoring case, and a default one for the others.
+     */
+    @Override
+    protected void setUpDatabaseConfig(final DatabaseConfig config)
+    {
+        if (databaseConfigOverrides.hasAppliedTo(config))
+        {
+            return;
+        }
+
+        applyDatabaseConfigProperties(config);
+    }
+
+    /**
+     * Applies {@link #databaseConfigProperties} to a connection's {@link DatabaseConfig},
+     * whether or not they are already in force, remembering what they replace.
+     *
+     * @param config The configuration to apply them to.
+     * @throws IllegalStateException If a property value is invalid for its target
+     *             {@link DatabaseConfig} entry.
+     */
+    private void applyDatabaseConfigProperties(final DatabaseConfig config)
+    {
+        try
+        {
+            databaseConfigOverrides.applyTo(config);
+        } catch (final DatabaseUnitException e)
+        {
+            throw new IllegalStateException("Failed to apply a databaseConfigProperties value.",
+                    e);
+        }
+    }
+
+    /**
+     * Reads a feature of the shared connection's {@link DatabaseConfig}, acquiring the
+     * connection on first use. Its callers, configureTest() and cleanupData(), release that
+     * connection when they fail.
+     */
     private boolean lookupFeatureValue(final String featureName)
             throws Exception
     {
-        final boolean acquiredConnectionHere = connection == null;
-        try
-        {
-            final IDatabaseConnection reusableConnection =
-                    getReusableConnection();
-            final DatabaseConfig config = reusableConnection.getConfig();
-            return config.getFeature(featureName);
-        } catch (final Exception e)
-        {
-            if (acquiredConnectionHere)
-            {
-                closeReusableConnectionSuppressing(e);
-            }
-            throw e;
-        }
+        final IDatabaseConnection reusableConnection = getReusableConnection();
+        final DatabaseConfig config = reusableConnection.getConfig();
+        return config.getFeature(featureName);
     }
 
     /**
@@ -558,13 +662,15 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Release the connection shared by lookupFeatureValue(), setupData(),
      * verifyData() and cleanupData(), if one was acquired: closes it and
-     * forgets it when {@link #closeConnectionAfterTest} is true (the
-     * default); otherwise leaves it open and keeps the field set, so a later
-     * lifecycle step's getReusableConnection() call keeps reusing it rather
-     * than acquiring - and silently orphaning - another one. That later call
-     * still drops the kept connection if it has since died (see
-     * {@link #getReusableConnection()}), so a connection the pool or server
-     * closed between test methods does not linger to fail every following one.
+     * forgets it when {@link #closeConnectionAfterTest} is true (the default)
+     * and neither the tester's nor this instance's operation listener leaves
+     * every connection open, as the no-op listener does; otherwise
+     * leaves it open for its real owner - a
+     * {@link org.dbunit.database.CachingConnectionProvider}, an
+     * externally-supplied fixed connection - and keeps it memoized so a later
+     * lifecycle step reuses it rather than orphaning another. A kept connection
+     * the pool or server has since closed is dropped and re-acquired on the
+     * next {@link #getReusableConnection()}.
      *
      * @throws SQLException On close errors.
      * @since 3.4.0
@@ -689,13 +795,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                 // no-op: see makeConnectionPreservingOperationListener()
             }
 
-            @Override
-            public void operationTearDownFinished(
-                    final IDatabaseConnection connection)
-            {
-                // no-op: see makeConnectionPreservingOperationListener()
-            }
-        };
+        return ConnectionPreservingOperationListener
+                .unwrap(databaseTester.getOperationListener());
     }
 
     /**
@@ -705,6 +806,18 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     public void preTest() throws Exception
     {
         setupData();
+    }
+
+    /**
+     * Capture the row count check baseline, using the connection shared with the rest of this
+     * test's lifecycle. A no-op that leaves no baseline captured when the check is disabled.
+     *
+     * @throws Exception On dbUnit errors.
+     * @since 3.6.0
+     */
+    private void captureRowCountBaseline() throws Exception
+    {
+        releasingIfAcquiredOnFailure(() -> rowCountChecker.capture(getReusableConnection()));
     }
 
     /**
@@ -824,7 +937,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * <p>
      * Runs the tear down operation against the connection shared with
      * setupData() and verifyData() for this test's lifecycle, then closes it.
-     * See #800.
+     * See #800. A failure of the tear down operation or of the row count
+     * check, an {@link Error} such as an {@link AssertionError} from the
+     * tester's listener included, releases the connection the same way and
+     * propagates unchanged.
      */
     @Override
     public void cleanupData() throws Exception
@@ -857,11 +973,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             reusableTester.onTearDown();
             log.debug("cleanupData: Clean up done");
             closeReusableConnection();
-        } catch (final Exception e)
+        } catch (final Throwable t)
         {
-            log.error("cleanupData: Exception:", e);
-            closeReusableConnectionSuppressing(e);
-            throw e;
+            log.error("cleanupData: Exception:", t);
+            closeReusableConnectionSuppressing(t);
+            throw t;
         }
     }
 
