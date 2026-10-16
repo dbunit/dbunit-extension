@@ -1414,6 +1414,33 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testCleanupData_tearDownOperationThrowsAnError_propagatesItAndClosesTheConnection()
+            throws Exception
+    {
+        // an Error, as opposed to an Exception, such as the AssertionError an operation asserting
+        // on the connection it is handed throws
+        final AssertionError tearDownFailure = new AssertionError("tear down assertion");
+        databaseTester.setTearDownOperation(new DatabaseOperation()
+        {
+            @Override
+            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+            {
+                throw tearDownFailure;
+            }
+        });
+
+        assertThat(catchThrowable(() -> tc.cleanupData()))
+                .as("An Error thrown while tearing down must propagate unchanged.")
+                .isSameAs(tearDownFailure);
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // the shared connection must be released for an Error as it is for an Exception
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+    }
+
+    @Test
     void testConfigureTestThenSetupData_withCloseDisabledNoProvider_doesNotReacquireConnection()
             throws Exception
     {

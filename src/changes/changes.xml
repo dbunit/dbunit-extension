@@ -125,6 +125,9 @@
       <action dev="jeffjensen" type="fix" issue="1010" system="github" due-to="jeffjensen">
           Fix DefaultPrepAndExpectedTestCase leaking the connection its tester handed out when applying setUpDatabaseConfig() to it failed, for example because a subclass's override set a property to a value of the wrong type. Nothing referenced that connection afterward, so a tester that hands out a new one on each call, such as over a JDBC URL or a DataSource, leaked one per failing test. Before the failure propagates, the connection is now closed, unless closeConnectionAfterTest is false.
       </action>
+      <action dev="jacobjdev" type="fix" issue="1015" system="github" due-to="jacobjdev">
+          Fix DefaultPrepAndExpectedTestCase.cleanupData() leaving the shared connection open when the tear down operation throws an Error, such as an AssertionError, instead of an Exception. The connection is now released as it is for an Exception, and the Error propagates unchanged.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
