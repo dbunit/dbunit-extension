@@ -26,17 +26,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.lang.annotation.Annotation;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -50,8 +54,10 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.dbunit.AbstractDatabaseTester;
+import org.dbunit.DatabaseUnitException;
 import org.dbunit.DatabaseUnitRuntimeException;
 import org.dbunit.ConnectionPreservingOperationListener;
 import org.dbunit.DefaultDatabaseTester;
@@ -68,12 +74,10 @@ import org.dbunit.annotation.DbUnitExpected;
 import org.dbunit.annotation.DbUnitPrep;
 import org.dbunit.annotation.DbUnitProperty;
 import org.dbunit.annotation.DbUnitRowCountCheck;
-import org.dbunit.annotation.DbUnitSetup;
-import org.dbunit.annotation.DbUnitTearDown;
+import org.dbunit.annotation.DbUnitSetUpOperation;
+import org.dbunit.annotation.DbUnitTearDownOperation;
 import org.dbunit.annotation.DbUnitTestCase;
-import org.dbunit.assertion.DefaultFailureHandler;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
-import org.dbunit.assertion.FailureHandler;
 import org.dbunit.database.CachingConnectionProvider;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
@@ -82,6 +86,7 @@ import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.rowcount.ClearRowCountCheckSystemProperties;
 import org.dbunit.database.rowcount.RowCountCheck;
 import org.dbunit.database.rowcount.RowCountCheckConfiguration;
+import org.dbunit.database.rowcount.RowCountDifference;
 import org.dbunit.database.rowcount.UnexpectedRowCountException;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DefaultDataSet;
@@ -95,7 +100,11 @@ import org.dbunit.util.fileloader.FlatXmlDataFileLoader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
@@ -122,55 +131,32 @@ class AnnotatedTestExecutorTest
     void resetRecordingPrepAndExpectedTestCase()
     {
         lenient().when(tester.getOperationListener()).thenReturn(new DefaultOperationListener());
+        lenient().when(tester.getSetUpOperation()).thenReturn(DatabaseOperation.NONE);
+        lenient().when(tester.getTearDownOperation()).thenReturn(DatabaseOperation.NONE);
         RecordingPrepAndExpectedTestCase.instance = null;
         RecordingPrepAndExpectedTestCase.lastTester = null;
-        RecordingPrepAndExpectedTestCase.lastCloseConnectionAfterTest = false;
         RecordingPrepAndExpectedTestCase.throwFromConstructor = false;
     }
 
-    // ---- setup/teardown path: setup ----
-
-    @Test
-    void testBeforeTest_setupTeardownPathWithPrepFiles_setsDataSetAndOperationThenOnSetup()
-            throws Exception
-    {
-        stubDisabledConnection();
-        final DbUnitPrep prep = WithPrep.class.getAnnotation(DbUnitPrep.class);
-        final AnnotatedTestConfiguration configuration =
-                AnnotatedTestConfiguration.from(WithPrep.class, null, prep, null, null, null,
-                        null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-
-        executor.beforeTest();
-
-        verify(tester).setDataSet(any(IDataSet.class));
-        verify(tester).setSetUpOperation(DatabaseOperation.CLEAN_INSERT);
-        verify(tester).onSetup();
-    }
+    // ---- setup: combining prep files, and the classic path's onSetup() ----
 
     @Test
     void testBeforeTest_multiplePrepFilesAndCaseSensitiveTableNames_doesNotMergeDifferentlyCasedTables()
             throws Exception
     {
-        when(tester.getConnection()).thenReturn(connection);
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
         final DatabaseConfig databaseConfig = new DatabaseConfig();
         databaseConfig.setFeature(DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES, true);
-        when(connection.getConfig()).thenReturn(databaseConfig);
-        stubOpenJdbcConnection();
-        final DbUnitPrep prep =
-                WithTwoDifferentlyCasedPrepFiles.class.getAnnotation(DbUnitPrep.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithTwoDifferentlyCasedPrepFiles.class, null, prep, null, null, null,
-                        null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+        lenient().when(connection.getConfig()).thenReturn(databaseConfig);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTwoDifferentlyCasedPrepFiles.class), ownTester, null);
 
         executor.beforeTest();
 
-        final ArgumentCaptor<IDataSet> captor = ArgumentCaptor.forClass(IDataSet.class);
-        verify(tester).setDataSet(captor.capture());
-        assertThat(captor.getValue().getTableNames())
+        final DefaultPrepAndExpectedTestCase testCase =
+                (DefaultPrepAndExpectedTestCase) executor.getPrepAndExpectedTestCase();
+        assertThat(testCase.getPrepDataset().getTableNames())
                 .as("Combining multiple @DbUnitPrep files must honor the connection's"
                         + " FEATURE_CASE_SENSITIVE_TABLE_NAMES, the same feature"
                         + " DefaultPrepAndExpectedTestCase resolves for its own multi-file"
@@ -180,83 +166,46 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_multiplePrepFilesAndTesterConnectionNull_combinesCaseInsensitively()
+    void testBeforeTest_multiplePrepFilesAndCaseInsensitiveTableNames_mergesDifferentlyCasedTables()
             throws Exception
     {
-        // A tester with no connection to ask (e.g. a test double) cannot report
-        // FEATURE_CASE_SENSITIVE_TABLE_NAMES, so multi-file combining falls back to
-        // case-insensitive - 'ACCOUNT' and 'account' merge into one table - without an NPE.
-        when(tester.getConnection()).thenReturn(null);
-        final DbUnitPrep prep =
-                WithTwoDifferentlyCasedPrepFiles.class.getAnnotation(DbUnitPrep.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithTwoDifferentlyCasedPrepFiles.class, null, prep, null, null, null,
-                        null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTwoDifferentlyCasedPrepFiles.class), ownTester, null);
 
         executor.beforeTest();
 
-        final ArgumentCaptor<IDataSet> captor = ArgumentCaptor.forClass(IDataSet.class);
-        verify(tester).setDataSet(captor.capture());
-        assertThat(captor.getValue().getTableNames())
-                .as("With no connection to read the feature from, the two files combine"
-                        + " case-insensitively into one table.")
+        final DefaultPrepAndExpectedTestCase testCase =
+                (DefaultPrepAndExpectedTestCase) executor.getPrepAndExpectedTestCase();
+        assertThat(testCase.getPrepDataset().getTableNames())
+                .as("With the connection's default case-insensitive table names, the two files"
+                        + " combine into one table.")
                 .hasSize(1);
     }
 
     @Test
-    void testAfterTest_setupTeardownPathBeforeTestNeverRan_doesNotThrow() throws Exception
+    void testAfterTest_classicPathBeforeTestNeverRan_doesNotThrow() throws Exception
     {
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         assertThatCode(() -> executor.afterTest(true))
-                .as("afterTest() with no preceding beforeTest() - so no tester-state snapshot"
-                        + " was taken - must be a no-op, not an NPE restoring a null snapshot.")
+                .as("afterTest() with no preceding beforeTest() must be a no-op.")
                 .doesNotThrowAnyException();
         verify(tester, never()).onTearDown();
     }
 
     @Test
-    void testBeforeTest_prepDeclaredWithoutSetupAndTesterPresetToRefresh_appliesCleanInsertThenRestoresIt()
-            throws Exception
-    {
-        // @DbUnitPrep alone means CLEAN_INSERT, so it replaces a different operation the tester
-        // already carried, for the duration of the test only. A caller who wants to keep that
-        // operation declares @DbUnitSetup alongside it.
-        final RecordingAbstractDatabaseTester presetTester = new RecordingAbstractDatabaseTester();
-        presetTester.setSetUpOperation(DatabaseOperation.REFRESH);
-        final DbUnitPrep prep = WithPrep.class.getAnnotation(DbUnitPrep.class);
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithPrep.class, null, prep, null, null, null,
-                        null),
-                presetTester, null);
-
-        executor.beforeTest();
-
-        assertThat(presetTester.setUpOperationsRun)
-                .as("@DbUnitPrep without @DbUnitSetup runs the default CLEAN_INSERT, not the"
-                        + " operation the tester was preset to.")
-                .containsExactly(DatabaseOperation.CLEAN_INSERT);
-
-        executor.afterTest(false);
-
-        assertThat(presetTester.getSetUpOperation())
-                .as("The tester's own operation is restored once the test is over.")
-                .isEqualTo(DatabaseOperation.REFRESH);
-    }
-
-    @Test
-    void testBeforeTest_setupTeardownPathNoPrepFiles_onlyCallsOnSetup() throws Exception
+    void testBeforeTest_classicPath_onlyCallsOnSetupAndWritesNothing() throws Exception
     {
         stubDisabledConnection();
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         executor.beforeTest();
 
@@ -265,38 +214,20 @@ class AnnotatedTestExecutorTest
         verify(tester).onSetup();
     }
 
-    // ---- setup/teardown path: teardown ----
+    // ---- teardown: the classic path's onTearDown(), and a failing postTest() ----
 
     @Test
-    void testAfterTest_tearDownDeclared_setsOperationThenOnTearDown() throws Exception
-    {
-        final DbUnitTearDown tearDown =
-                WithTearDown.class.getAnnotation(DbUnitTearDown.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithTearDown.class, null, null, null, null, tearDown, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-
-        executor.beforeTest();
-        executor.afterTest(false);
-
-        verify(tester).setTearDownOperation(DatabaseOperation.DELETE_ALL);
-        verify(tester).onTearDown();
-    }
-
-    @Test
-    void testAfterTest_tearDownNotDeclared_runsWithAndRestoresTheBeforeEachSetTeardownOperation()
+    void testAfterTest_classicPathTearDownOperationSetBeforeEach_runsItAndLeavesTheTesterAlone()
             throws Exception
     {
-        // A @DbUnitTearDown-less method must run onTearDown() with the operation a @BeforeEach
-        // method set (not a forced NONE - issue 945), then restore it so a shared tester is
-        // left exactly as it was found.
+        // A zero-annotation method must run onTearDown() with the operation a @BeforeEach method
+        // set (not a forced NONE - issue 945), and leave the tester exactly as it was found.
         final RecordingAbstractDatabaseTester sharedTester = new RecordingAbstractDatabaseTester();
         sharedTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, sharedTester, null);
+                new AnnotatedTestExecutor(configuration, sharedTester, null, false);
 
         executor.beforeTest();
         executor.afterTest(false);
@@ -310,173 +241,858 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_setupTeardownPathOnTearDownThrowsAndRestoreAlsoThrows_reportsTearDownWithRestoreSuppressed()
-            throws Exception
+    void testAfterTest_classicPathOnTearDownThrows_isReportedUnchanged() throws Exception
     {
         stubDisabledConnection();
-        final IDataSet incoming = mock(IDataSet.class);
-        when(tester.getDataSet()).thenReturn(incoming);
         final RuntimeException tearDownFailure = new RuntimeException("onTearDown failed");
         doThrow(tearDownFailure).when(tester).onTearDown();
-        final RuntimeException restoreFailure = new RuntimeException("restore failed");
-        doThrow(restoreFailure).when(tester).setDataSet(incoming);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class), tester, null, false);
         executor.beforeTest();
 
         final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
 
-        assertThat(thrown)
-                .as("The onTearDown() failure is the primary; a failure restoring the tester's"
-                        + " incoming state must not replace it.")
+        assertThat(thrown).as("The onTearDown() failure is what the test reports.")
                 .isSameAs(tearDownFailure);
-        assertThat(thrown.getSuppressed())
-                .as("The restore failure is still visible, attached as suppressed.")
-                .contains(restoreFailure);
     }
 
     @Test
-    void testAfterTest_expectedPathPostTestThrowsAndRestoreAlsoThrows_reportsPostTestWithRestoreSuppressed()
+    void testAfterTest_postTestThrowsAndUndoingTheConfigurationAlsoThrows_reportsPostTestWithUndoSuppressed()
             throws Exception
     {
-        final IDataSet incoming = mock(IDataSet.class);
-        when(tester.getDataSet()).thenReturn(incoming);
-        final RuntimeException restoreFailure = new RuntimeException("restore failed");
-        doThrow(restoreFailure).when(tester).setDataSet(incoming);
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
-        final RuntimeException postTestFailure = new RuntimeException("postTest failed");
-        doThrow(postTestFailure).when(injected).postTest(true);
+        when(tester.getConnection()).thenReturn(connection);
+        stubOpenJdbcConnection();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithThrowingPostTestAndUndoTestCase.class), tester, null);
+        executor.beforeTest();
+
+        final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
+
+        assertThat(thrown).as("The postTest() failure is the primary.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("postTest failed on purpose.");
+        assertThat(thrown.getSuppressed())
+                .as("A failure undoing what the configurer applied rides along, not replacing"
+                        + " it.")
+                .hasSize(1);
+    }
+
+    // ---- one annotation lifecycle: every annotation-driven test runs through a test case ----
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("annotationDrivenShapes")
+    void testBeforeAndAfterTest_annotationDrivenShape_neverWritesTheTester(final String shape,
+            final Class<?> annotatedClass) throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(annotatedClass, BuildsRecordingTestCase.class), ownTester, null);
+
+        executor.beforeTest();
+        executor.afterTest(false);
+
+        assertThat(ownTester.writes)
+                .as("An annotation-driven test with %s only reads the tester: its dataset, its"
+                        + " operations and its listener stay as they are, so a tester shared by a"
+                        + " static field, a Spring singleton or parallel tests carries nothing"
+                        + " from one test to another.", shape)
+                .isEmpty();
+    }
+
+    static Stream<Arguments> annotationDrivenShapes()
+    {
+        return Stream.of(Arguments.of("no annotation but a marker field", WithNothing.class),
+                Arguments.of("@DbUnitPrep alone", WithPrep.class),
+                Arguments.of("@DbUnitSetUpOperation alone", WithSetupNoPrep.class),
+                Arguments.of("@DbUnitTearDownOperation alone", WithTearDown.class),
+                Arguments.of("@DbUnitExpected alone", WithExpected.class),
+                Arguments.of("@DbUnitRowCountCheck alone", WithBareRowCountCheck.class),
+                Arguments.of("@DbUnitConfig properties alone", WithProperties.class),
+                Arguments.of("every annotation", WithEveryAnnotation.class));
+    }
+
+    @Test
+    void testBeforeTest_annotationDrivenPrepOnly_runsTheTestersOperationOnThePrepDataSetNotItsOnSetup()
+            throws Exception
+    {
+        final RecordingDatabaseOperation testersOperation = new RecordingDatabaseOperation();
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(testersOperation);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, injected);
+                new AnnotatedTestExecutor(configurationOf(WithPrep.class), ownTester, null);
+
+        executor.beforeTest();
+
+        assertThat(testersOperation.getExecutedTableNames())
+                .as("The test case runs the operation the tester has on the prep dataset.")
+                .containsExactly(Arrays.asList("ACCOUNT"));
+        assertThat(ownTester.setUpOperationsRun)
+                .as("The tester's own onSetup() is not how an annotation-driven test sets up.")
+                .isEmpty();
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_annotationDrivenSetupDeclared_runsTheDeclaredOperationAndLeavesTheTesterItsOwn()
+            throws Exception
+    {
+        final RecordingDatabaseOperation testersOperation = new RecordingDatabaseOperation();
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(testersOperation);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithPrep.class, WithSetupNoPrep.class), ownTester, null);
+
+        executor.beforeTest();
+
+        assertThat(testersOperation.getExecutedTableNames())
+                .as("The declared NONE replaces the tester's operation for this test.").isEmpty();
+        assertThat(ownTester.getSetUpOperation())
+                .as("The tester keeps the operation it has: the declared one is the test case's.")
+                .isSameAs(testersOperation);
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassOverridesSetUpOperationAndAnotherIsDeclared_failsNamingBoth()
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class,
+                        BuildsOverridingOperationsTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        final Throwable thrown = catchThrowable(executor::beforeTest);
+
+        assertThat(thrown)
+                .as("A declared setup operation that the test case class's override ignores must"
+                        + " fail the test before setup, naming both operations.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("@DbUnitSetUpOperation declares CLEAN_INSERT")
+                .hasMessageContaining(OverridingOperationsTestCase.class.getName())
+                .hasMessageContaining("overrides getSetUpOperation() and runs INSERT");
+        assertThat(RecordingPrepAndExpectedTestCase.instance.preTestCalled)
+                .as("The test must fail before its setup.").isFalse();
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassOverridesTearDownOperationAndAnotherIsDeclared_failsNamingBoth()
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTearDown.class, BuildsOverridingOperationsTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        final Throwable thrown = catchThrowable(executor::beforeTest);
+
+        assertThat(thrown)
+                .as("A declared teardown operation that the test case class's override ignores"
+                        + " must fail the test before setup, naming both operations.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("@DbUnitTearDownOperation declares DELETE_ALL")
+                .hasMessageContaining(OverridingOperationsTestCase.class.getName())
+                .hasMessageContaining("overrides getTearDownOperation() and runs DELETE.");
+        assertThat(RecordingPrepAndExpectedTestCase.instance.preTestCalled)
+                .as("The test must fail before its setup.").isFalse();
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassOverridesSetUpOperationAndNoneIsDeclared_runsItsOwn()
+            throws Exception
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class, BuildsOverridingOperationsTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.setUpOperationInEffect())
+                .as("A test that declares no operation must run the one the test case class's"
+                        + " override returns.")
+                .isSameAs(DatabaseOperation.INSERT);
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassOverrideDefersToSuperWhenSet_runsTheDeclaredOperation()
+            throws Exception
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class, BuildsDeferringOperationTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.setUpOperationInEffect())
+                .as("An override that returns super's operation when one is set must run the"
+                        + " declared operation and not fail.")
+                .isSameAs(DatabaseOperation.CLEAN_INSERT);
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassSetUpGetterThrowsAndAnOperationIsDeclared_leavesTheFailureToSetUp()
+            throws Exception
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class, BuildsThrowingGetterTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.preTestCalled)
+                .as("A getter that throws must leave its failure to the setup that runs it.")
+                .isTrue();
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassSetterDropsTheDeclaredSetUpOperation_failsNamingTheSetter()
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithSetupNoPrep.class, BuildsDroppingSettersTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        final Throwable thrown = catchThrowable(executor::beforeTest);
+
+        assertThat(thrown)
+                .as("A setter override that drops the declared operation must be named, with"
+                        + " the call that fixes it.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("@DbUnitSetUpOperation declares NONE")
+                .hasMessageContaining("overrides setSetUpOperation() and runs CLEAN_INSERT.")
+                .hasMessageContaining("have the override call super.setSetUpOperation().")
+                .hasMessageNotContaining("getSetUpOperation()");
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassSetterDropsTheDeclaredTearDownOperation_failsNamingTheSetter()
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTearDown.class, BuildsDroppingSettersTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        final Throwable thrown = catchThrowable(executor::beforeTest);
+
+        assertThat(thrown)
+                .as("A setter override that drops the declared operation must be named, with"
+                        + " the call that fixes it.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("@DbUnitTearDownOperation declares DELETE_ALL")
+                .hasMessageContaining("overrides setTearDownOperation() and runs NONE.")
+                .hasMessageContaining("have the override call super.setTearDownOperation().")
+                .hasMessageNotContaining("getTearDownOperation()");
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassWrapsTheDeclaredSetUpOperation_runsTheWrapperWithoutFailing()
+            throws Exception
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class, BuildsWrappingSetUpGetterTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.setUpOperationInEffect())
+                .as("A test case class that wraps the declared setup operation runs it, so the test must not fail.")
+                .isInstanceOf(org.dbunit.operation.TransactionOperation.class);
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassSetterWrapsTheDeclaredSetUpOperation_runsTheWrapperWithoutFailing()
+            throws Exception
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class, BuildsWrappingSetUpSetterTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.setUpOperationInEffect())
+                .as("A test case class whose setter wraps the declared setup operation runs it, so the test must not fail.")
+                .isInstanceOf(org.dbunit.operation.TransactionOperation.class);
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_testCaseClassWrapsTheDeclaredTearDownOperation_runsTheWrapperWithoutFailing()
+            throws Exception
+    {
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTearDown.class, BuildsWrappingTearDownGetterTestCase.class),
+                new RecordingAbstractDatabaseTester(), null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.tearDownOperationInEffect())
+                .as("A test case class that adds a step to the declared teardown operation runs it, so the test must not fail.")
+                .isInstanceOf(org.dbunit.operation.CompositeOperation.class);
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeAndAfterTest_annotationDrivenTesterOverridesOnSetup_neverCallsOnSetupOrOnTearDown()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configurationOf(WithNothing.class), ownTester, null);
+
+        executor.beforeTest();
+        executor.afterTest(false);
+
+        assertThat(ownTester.setUpOperationsRun)
+                .as("A tester's onSetup() override does not run on an annotation-driven test.")
+                .isEmpty();
+        assertThat(ownTester.tearDownOperationsRun)
+                .as("A tester's onTearDown() override does not run on an annotation-driven"
+                        + " test.")
+                .isEmpty();
+    }
+
+    @Test
+    void testBeforeAndAfterTest_classicPathTesterOverridesOnSetup_callsOnSetupAndOnTearDown()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class), ownTester, null, false);
+
+        executor.beforeTest();
+        executor.afterTest(false);
+
+        assertThat(ownTester.setUpOperationsRun)
+                .as("A zero-annotation test keeps the 3.5.0 lifecycle: the tester's onSetup().")
+                .containsExactly(DatabaseOperation.NONE);
+        assertThat(ownTester.tearDownOperationsRun)
+                .as("A zero-annotation test keeps the 3.5.0 lifecycle: the tester's"
+                        + " onTearDown().")
+                .containsExactly(DatabaseOperation.NONE);
+    }
+
+    @Test
+    void testBeforeTest_noPrepFilesAndTesterHoldsADataSet_setsUpNothing() throws Exception
+    {
+        final RecordingDatabaseOperation testersOperation = new RecordingDatabaseOperation();
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(testersOperation);
+        ownTester.setDataSet(new DefaultDataSet(new DefaultTable("TESTERS_TABLE")));
+        ownTester.writes.clear();
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configurationOf(WithNothing.class), ownTester, null);
+
+        executor.beforeTest();
+
+        assertThat(testersOperation.getExecutedTableNames())
+                .as("With no @DbUnitPrep files the setup operation runs over no tables: the"
+                        + " dataset a tester holds, such as one a @BeforeEach method gave it, is"
+                        + " never read.")
+                .containsExactly(Collections.emptyList());
+        assertThat(ownTester.writes).as("Nothing is written to the tester.").isEmpty();
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_noPrepFilesAndExpectedAndTesterHoldsADataSet_leavesThePrepEmpty()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        ownTester.setDataSet(new DefaultDataSet(new DefaultTable("TESTERS_TABLE")));
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithExpected.class, BuildsRecordingTestCase.class), ownTester,
+                null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.getPrepDataset().getTableNames())
+                .as("Adding @DbUnitExpected does not change what is set up: with no @DbUnitPrep"
+                        + " files nothing is, whatever dataset the tester holds.")
+                .isEmpty();
+    }
+
+    @Test
+    void testBeforeTest_noPrepFilesAndTesterHoldsADataSet_warnsOnceThatItIsIgnored()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        ownTester.setDataSet(new DefaultDataSet(new DefaultTable("TESTERS_TABLE")));
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class, BuildsRecordingTestCase.class), ownTester,
+                null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A dataset the tester holds that dbUnit ignores, such as one a"
+                            + " @BeforeEach method gave it before 3.6.0, must be said.")
+                    .singleElement()
+                    .satisfies(event -> assertThat(event.getFormattedMessage())
+                            .contains("ignores").contains("@DbUnitPrep"));
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_noPrepFilesAndTesterHoldsNoDataSet_doesNotWarn() throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class, BuildsRecordingTestCase.class), ownTester,
+                null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A tester that holds no dataset has nothing that is ignored.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_prepFilesAndTesterHoldsADataSet_doesNotWarn() throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        ownTester.setDataSet(new DefaultDataSet(new DefaultTable("TESTERS_TABLE")));
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithPrep.class, BuildsRecordingTestCase.class), ownTester, null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A test that names its @DbUnitPrep files chose its dataset, so the one a"
+                            + " shared tester happens to hold is not worth a warning.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_prepFilesDeclared_doesNotAskTheTesterForItsDataSet() throws Exception
+    {
+        final DataSetCountingTester ownTester = new DataSetCountingTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithPrep.class, BuildsRecordingTestCase.class), ownTester, null);
+
+        executor.beforeTest();
+
+        assertThat(ownTester.dataSetReads)
+                .as("A test that names its @DbUnitPrep files has no ignored dataset to warn of,"
+                        + " so the tester is not asked for a dataset whose answer is thrown"
+                        + " away.")
+                .hasValue(0);
+    }
+
+    @Test
+    void testBeforeTest_noPrepFiles_asksTheTesterForItsDataSetOnce() throws Exception
+    {
+        final DataSetCountingTester ownTester = new DataSetCountingTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class, BuildsRecordingTestCase.class), ownTester,
+                null);
+
+        executor.beforeTest();
+
+        assertThat(ownTester.dataSetReads)
+                .as("A test that names no @DbUnitPrep files is the one the warning is for, so"
+                        + " the tester is asked once whether it holds a dataset.")
+                .hasValue(1);
+    }
+
+    private static class DataSetCountingTester extends RecordingAbstractDatabaseTester
+    {
+        private final AtomicInteger dataSetReads = new AtomicInteger();
+
+        @Override
+        public IDataSet getDataSet()
+        {
+            dataSetReads.incrementAndGet();
+            return super.getDataSet();
+        }
+    }
+
+    @Test
+    void testBeforeTest_annotationDrivenTesterWhoseDataSetThrows_runsTheTestAndClosesItsConnection()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester()
+        {
+            @Override
+            public IDataSet getDataSet()
+            {
+                throw new IllegalStateException("The tester's dataset cannot be built.");
+            }
+        };
+        ownTester.connection = connection;
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
+        lenient().when(connection.getConfig()).thenReturn(new DatabaseConfig());
+        stubOpenJdbcConnection();
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configurationOf(WithNothing.class), ownTester, null);
+
+        final Throwable beforeFailure = catchThrowable(executor::beforeTest);
+        executor.afterTest(beforeFailure != null);
+
+        assertThat(beforeFailure)
+                .as("The dataset an annotation-driven test ignores is read only to warn of it, so"
+                        + " a tester that cannot build it must not fail the test.")
+                .isNull();
+        verify(connection, times(1)).close();
+    }
+
+    @Test
+    void testBeforeTest_annotationDrivenTesterWhoseDataSetThrowsAnError_afterTestClosesItsConnection()
+            throws Exception
+    {
+        final NoClassDefFoundError missingDependency =
+                new NoClassDefFoundError("org/yaml/snakeyaml/Yaml");
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester()
+        {
+            @Override
+            public IDataSet getDataSet()
+            {
+                throw missingDependency;
+            }
+        };
+        ownTester.connection = connection;
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
+        lenient().when(connection.getConfig()).thenReturn(new DatabaseConfig());
+        stubOpenJdbcConnection();
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configurationOf(WithNothing.class), ownTester, null);
+
+        final Throwable beforeFailure = catchThrowable(executor::beforeTest);
+        executor.afterTest(true);
+
+        assertThat(beforeFailure)
+                .as("An Error is not one the warning's probe swallows, so it fails the test"
+                        + " as it is.")
+                .isSameAs(missingDependency);
+        verify(connection, times(1)).close();
+    }
+
+    @Test
+    void testBeforeTest_prepFilesAndTesterHoldsADataSet_preparesThePrepFiles() throws Exception
+    {
+        final RecordingDatabaseOperation testersOperation = new RecordingDatabaseOperation();
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(testersOperation);
+        ownTester.setDataSet(new DefaultDataSet(new DefaultTable("TESTERS_TABLE")));
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configurationOf(WithPrep.class), ownTester, null);
+
+        executor.beforeTest();
+
+        assertThat(testersOperation.getExecutedTableNames())
+                .as("@DbUnitPrep files, when declared, are the dataset to set up.")
+                .containsExactly(Arrays.asList("ACCOUNT"));
+        executor.afterTest(false);
+    }
+
+    @Test
+    void testBeforeTest_injectedTestCaseNoPrepFilesAndTesterHoldsADataSet_leavesThePrepEmpty()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        ownTester.setDataSet(new DefaultDataSet(new DefaultTable("TESTERS_TABLE")));
+        final RecordingPrepAndExpectedTestCase injected =
+                new RecordingPrepAndExpectedTestCase(new FlatXmlDataFileLoader(), ownTester);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class), ownTester, injected);
+
+        executor.beforeTest();
+
+        assertThat(injected.getPrepDataset().getTableNames())
+                .as("An injected test case is used as its owner built it: its datasets are the"
+                        + " test's @DbUnitPrep files, not what a tester holds.")
+                .isEmpty();
+    }
+
+    @Test
+    void testBeforeTest_noPrepFilesAndTesterHoldsNoDataSet_keepsTheTestCasesOwnEmptyPrep()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class, BuildsRecordingTestCase.class), ownTester,
+                null);
+
+        executor.beforeTest();
+
+        assertThat(RecordingPrepAndExpectedTestCase.instance.getPrepDataset().getTableNames())
+                .as("A tester with no dataset leaves the test case an empty one, not a null.")
+                .isEmpty();
+    }
+
+    @Test
+    void testGetConnection_annotationDrivenWithoutExpected_isTheTestCasesReusableConnection()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = testerWithConnection();
+        ownTester.setSetUpOperation(DatabaseOperation.NONE);
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configurationOf(WithPrep.class), ownTester, null);
+        executor.beforeTest();
+
+        final IDatabaseConnection injected = executor.getConnection();
+
+        final DefaultPrepAndExpectedTestCase testCase =
+                (DefaultPrepAndExpectedTestCase) executor.getPrepAndExpectedTestCase();
+        assertThat(injected)
+                .as("The IDatabaseConnection parameter is the connection the test case sets up"
+                        + " and cleans up on, with or without @DbUnitExpected.")
+                .isSameAs(testCase.getReusableConnection()).isSameAs(connection);
+        executor.afterTest(false);
+    }
+
+    // ---- warnings and hints of the lifecycle ----
+
+    @Test
+    void testBeforeTest_bareSetupDeclaredAndNothingToActOn_warnsOnceNamingTheFixes()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class, BuildsRecordingTestCase.class),
+                ownTester, null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A bare @DbUnitSetUpOperation resolves to CLEAN_INSERT, which needs a"
+                            + " dataset: with no @DbUnitPrep files and none on the tester it has"
+                            + " nothing to act on, which is more likely a mistake than a wish.")
+                    .singleElement()
+                    .satisfies(event -> assertThat(event.getFormattedMessage())
+                            .contains("@DbUnitSetUpOperation").contains("@DbUnitPrep")
+                            .contains("NONE"));
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_setupDeclaredAndEmptyPrepDeclared_doesNotWarn() throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class, WithEmptyPrep.class,
+                        BuildsRecordingTestCase.class),
+                ownTester, null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("@DbUnitPrep({}) says on purpose that the test has no prep data, the"
+                            + " documented opt-out, so the setup operation running over nothing"
+                            + " is what the test asked for.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_tearDownDeclaredAndEmptyPrepDeclared_doesNotWarn() throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTearDown.class, WithEmptyPrep.class,
+                        BuildsRecordingTestCase.class),
+                ownTester, null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("@DbUnitPrep({}) says on purpose that the test has no prep data, so the"
+                            + " teardown operation running over nothing is what it asked for.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_setupNoneDeclaredAndNothingToActOn_doesNotWarn() throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithSetupNoPrep.class, BuildsRecordingTestCase.class), ownTester,
+                null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("@DbUnitSetUpOperation(NONE) needs no dataset: it is the documented way"
+                            + " to suppress the tester's own.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_setupDeclaredAndTesterHoldsADataSet_warnsThatItIsIgnoredAndNothingIsToActOn()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        ownTester.setDataSet(new DefaultDataSet(new DefaultTable("TESTERS_TABLE")));
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithBareSetupNoPrep.class, BuildsRecordingTestCase.class),
+                ownTester, null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The dataset the tester holds is not what the operation acts on, so both"
+                            + " the dataset that is ignored and the operation with nothing to act"
+                            + " on are said.")
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .hasSize(2)
+                    .anySatisfy(message -> assertThat(message).contains("ignores"))
+                    .anySatisfy(message -> assertThat(message)
+                            .contains("@DbUnitSetUpOperation").contains("nothing"));
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_tearDownDeclaredAndNothingToActOn_warnsOnceNamingTheFixes()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTearDown.class, BuildsRecordingTestCase.class), ownTester,
+                null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A teardown operation other than NONE with no @DbUnitPrep or"
+                            + " @DbUnitExpected files and no dataset on the tester has nothing to"
+                            + " act on.")
+                    .singleElement()
+                    .satisfies(event -> assertThat(event.getFormattedMessage())
+                            .contains("@DbUnitTearDownOperation").contains("@DbUnitExpected")
+                            .contains("NONE"));
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_tearDownDeclaredAndExpectedFilesDeclared_doesNotWarn() throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithTearDown.class, WithExpected.class,
+                        BuildsRecordingTestCase.class),
+                ownTester, null);
+        final ListAppender<ILoggingEvent> appender = startCapturingLogOf(TestCaseLifecycle.class);
+        try
+        {
+            executor.beforeTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The teardown operation also runs over the expected datasets, so it has"
+                            + " something to act on.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(TestCaseLifecycle.class, appender);
+        }
+    }
+
+    @Test
+    void testAfterTest_rowCountMismatchWithPrepAndNoTeardownAndOtherFailuresAttached_hintsAndKeepsThem()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithPrepAndRowCountCheck.class, BuildsMismatchingTestCase.class),
+                ownTester, null);
+        executor.beforeTest();
+
+        final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
+
+        assertThat(thrown).as("The mismatch stays an UnexpectedRowCountException.")
+                .isInstanceOf(UnexpectedRowCountException.class)
+                .hasMessageContaining("baseline is captured before @DbUnitPrep loads")
+                .hasMessageContaining("@DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)")
+                .hasMessageContaining("ACCOUNT");
+        assertThat(thrown.getSuppressed())
+                .as("What was attached to the mismatch, such as a failure closing the connection,"
+                        + " still rides along on the exception that carries the hint.")
+                .extracting(Throwable::getMessage).containsExactly("close failed");
+        assertThat(thrown.getStackTrace())
+                .as("The stack trace is that of the mismatch, not of the place that added the"
+                        + " hint.")
+                .startsWith(MismatchingTestCase.thrown.getStackTrace()[0]);
+    }
+
+    @Test
+    void testAfterTest_rowCountMismatchWithPrepAndATeardownDeclared_isReportedUnchanged()
+            throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithPrepAndRowCountCheck.class, WithTearDown.class,
+                        BuildsMismatchingTestCase.class),
+                ownTester, null);
         executor.beforeTest();
 
         final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
 
         assertThat(thrown)
-                .as("The postTest() failure is the primary on the prep/expected path too.")
-                .isSameAs(postTestFailure);
-        assertThat(thrown.getSuppressed())
-                .as("The restore failure is attached as suppressed.")
-                .contains(restoreFailure);
+                .as("A teardown operation was declared, so the mismatch is not misattributed to"
+                        + " prep that was never torn down.")
+                .isSameAs(MismatchingTestCase.thrown);
     }
 
-    @Test
-    void testAfterTest_sharedTesterAcrossMethods_aPrepExpectedMethodsOperationsDoNotBleedOntoABareMethod()
-            throws Exception
-    {
-        // A prep/expected method and a bare setup/teardown method share one tester. The
-        // prep/expected method declares both operations; without restoring them, the bare
-        // method that follows would inherit the prep/expected method's NONE / NONE instead of
-        // the tester's own baseline. E5 makes the prep/expected path restore too.
-        final RecordingAbstractDatabaseTester sharedTester = new RecordingAbstractDatabaseTester();
-        sharedTester.setSetUpOperation(DatabaseOperation.REFRESH);
-        sharedTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final DbUnitTearDown tearDown = WithBareTearDown.class.getAnnotation(DbUnitTearDown.class);
-        final DefaultPrepAndExpectedTestCase injectedTestCase =
-                mock(DefaultPrepAndExpectedTestCase.class);
-
-        final AnnotatedTestExecutor prepExpectedMethod = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithExpected.class, null, null, setup, expected,
-                        tearDown, null),
-                sharedTester, injectedTestCase);
-        prepExpectedMethod.beforeTest();
-
-        assertThat(sharedTester.getSetUpOperation())
-                .as("The prep/expected method's declared NONE is the setup operation while it"
-                        + " runs.")
-                .isEqualTo(DatabaseOperation.NONE);
-        assertThat(sharedTester.getTearDownOperation())
-                .as("The prep/expected method's declared NONE is the teardown operation while it"
-                        + " runs.")
-                .isEqualTo(DatabaseOperation.NONE);
-
-        prepExpectedMethod.afterTest(false);
-
-        assertThat(sharedTester.getSetUpOperation())
-                .as("The prep/expected method's declared setup operation is undone after it.")
-                .isEqualTo(DatabaseOperation.REFRESH);
-        assertThat(sharedTester.getTearDownOperation())
-                .as("The prep/expected method's declared teardown operation is undone after it.")
-                .isEqualTo(DatabaseOperation.DELETE_ALL);
-
-        final AnnotatedTestExecutor bareMethod = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, null, null,
-                        null, null, null, null),
-                sharedTester, null);
-        bareMethod.beforeTest();
-        bareMethod.afterTest(false);
-
-        assertThat(sharedTester.tearDownOperationsRun)
-                .as("The bare method ran the tester's own DELETE_ALL baseline, not the"
-                        + " prep/expected method's leftover NONE.")
-                .containsExactly(DatabaseOperation.DELETE_ALL);
-    }
-
-    // ---- prep/expected path: operations are applied only when declared ----
+    // ---- annotation-driven: operations are applied only when declared ----
 
     @Test
-    void testBeforeTest_expectedPathNothingDeclared_keepsTheTestersOwnOperations()
+    void testBeforeTest_injectedTestCaseAndPrepFiles_leavesTheTestersOperationsAlone()
             throws Exception
     {
-        // A @BeforeEach method may set operations DbUnitOperation cannot express, such as a
-        // CompositeOperation or a TransactionOperation; with no annotation declaring one,
-        // the prep/expected path must run the tester with them.
-        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
-        ownTester.setSetUpOperation(DatabaseOperation.REFRESH);
-        ownTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithExpected.class, null, null, null, expected,
-                        null, null),
-                ownTester, mock(DefaultPrepAndExpectedTestCase.class));
-
-        executor.beforeTest();
-
-        assertThat(ownTester.getSetUpOperation())
-                .as("With no @DbUnitPrep and no @DbUnitSetup, the setup operation the tester"
-                        + " already has must stay.")
-                .isEqualTo(DatabaseOperation.REFRESH);
-        assertThat(ownTester.getTearDownOperation())
-                .as("With no @DbUnitTearDown, the teardown operation the tester already has,"
-                        + " such as one a @BeforeEach method set, must stay.")
-                .isEqualTo(DatabaseOperation.DELETE_ALL);
-    }
-
-    @Test
-    void testBeforeTest_expectedPathSetupDeclared_replacesOnlyTheSetupOperation()
-            throws Exception
-    {
-        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
-        ownTester.setSetUpOperation(DatabaseOperation.REFRESH);
-        ownTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithExpected.class, null, null, setup, expected,
-                        null, null),
-                ownTester, mock(DefaultPrepAndExpectedTestCase.class));
-
-        executor.beforeTest();
-
-        assertThat(ownTester.getSetUpOperation())
-                .as("A declared @DbUnitSetup operation must replace the tester's own.")
-                .isEqualTo(DatabaseOperation.NONE);
-        assertThat(ownTester.getTearDownOperation())
-                .as("The teardown operation, which no @DbUnitTearDown declared, must stay.")
-                .isEqualTo(DatabaseOperation.DELETE_ALL);
-    }
-
-    @Test
-    void testBeforeTest_expectedPathPrepFilesWithoutSetup_replacesTheSetupOperationWithCleanInsert()
-            throws Exception
-    {
+        // An injected test case is used as its owner built it, so @DbUnitPrep files do not turn
+        // the setup operation of its tester into CLEAN_INSERT, as they do for one dbUnit builds.
         final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
         ownTester.setSetUpOperation(DatabaseOperation.REFRESH);
         ownTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
@@ -485,165 +1101,94 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
                 AnnotatedTestConfiguration.from(WithExpected.class, null, prep, null, expected,
                         null, null),
-                ownTester, mock(DefaultPrepAndExpectedTestCase.class));
+                ownTester, injectedDefaultTestCase());
 
         executor.beforeTest();
 
         assertThat(ownTester.getSetUpOperation())
-                .as("@DbUnitPrep without @DbUnitSetup means CLEAN_INSERT on this path too, so"
-                        + " it replaces the operation the tester already has.")
-                .isEqualTo(DatabaseOperation.CLEAN_INSERT);
+                .as("The setup operation its owner gave the tester stays, files or not.")
+                .isEqualTo(DatabaseOperation.REFRESH);
         assertThat(ownTester.getTearDownOperation())
-                .as("The teardown operation, which no @DbUnitTearDown declared, must stay.")
+                .as("The teardown operation its owner gave the tester stays.")
                 .isEqualTo(DatabaseOperation.DELETE_ALL);
     }
 
     @Test
-    void testBeforeTest_expectedPathTearDownDeclared_replacesOnlyTheTearDownOperation()
+    void testBeforeTest_expectedAlone_keepsTheTestersOwnOperations()
+            throws Exception
+    {
+        // A @BeforeEach method may set operations DbUnitOperation cannot express, such as a
+        // CompositeOperation or a TransactionOperation; with no annotation declaring one,
+        // the test case must run the tester's own.
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        ownTester.setSetUpOperation(DatabaseOperation.REFRESH);
+        ownTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                AnnotatedTestConfiguration.from(WithExpected.class, null, null, null, expected,
+                        null, null),
+                ownTester, injectedDefaultTestCase());
+
+        executor.beforeTest();
+
+        assertThat(ownTester.getSetUpOperation())
+                .as("With no @DbUnitPrep and no @DbUnitSetUpOperation, the setup operation the"
+                        + " tester"
+                        + " already has must stay.")
+                .isEqualTo(DatabaseOperation.REFRESH);
+        assertThat(ownTester.getTearDownOperation())
+                .as("With no @DbUnitTearDownOperation, the teardown operation the tester already"
+                        + " has,"
+                        + " such as one a @BeforeEach method set, must stay.")
+                .isEqualTo(DatabaseOperation.DELETE_ALL);
+    }
+
+    @Test
+    void testBeforeTest_prepFilesWithoutSetup_keepsTheTestersSetupOperation()
             throws Exception
     {
         final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
         ownTester.setSetUpOperation(DatabaseOperation.REFRESH);
-        ownTester.setTearDownOperation(DatabaseOperation.TRUNCATE_TABLE);
-        final DbUnitTearDown tearDown = WithTearDown.class.getAnnotation(DbUnitTearDown.class);
+        ownTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        final DbUnitPrep prep = WithPrep.class.getAnnotation(DbUnitPrep.class);
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        final DbUnitConfig recording =
+                WithRecordingTestCase.class.getAnnotation(DbUnitConfig.class);
         final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithExpected.class, null, null, null, expected,
-                        tearDown, null),
-                ownTester, mock(DefaultPrepAndExpectedTestCase.class));
+                AnnotatedTestConfiguration.from(WithRecordingTestCase.class, recording, prep,
+                        null, expected, null, null),
+                ownTester, null);
 
         executor.beforeTest();
 
-        assertThat(ownTester.getTearDownOperation())
-                .as("A declared @DbUnitTearDown operation must replace the tester's own.")
-                .isEqualTo(DatabaseOperation.DELETE_ALL);
         assertThat(ownTester.getSetUpOperation())
-                .as("The setup operation, which neither @DbUnitPrep nor @DbUnitSetup declared,"
-                        + " must stay.")
+                .as("@DbUnitPrep without @DbUnitSetUpOperation names only the dataset, so the"
+                        + " operation the tester already has stays.")
                 .isEqualTo(DatabaseOperation.REFRESH);
+        assertThat(ownTester.getTearDownOperation())
+                .as("The teardown operation, which no @DbUnitTearDownOperation declared, must"
+                        + " stay.")
+                .isEqualTo(DatabaseOperation.DELETE_ALL);
     }
 
     @Test
-    void testAfterTest_sharedTesterAcrossMethods_anEarlierMethodsTearDownOperationDoesNotBleedOver()
+    void testAfterTest_classicPathBeforeTestThrewBeforeOnSetup_doesNotRunOnTearDown()
             throws Exception
     {
-        // Two methods share one tester (a static @DbUnitTester field, or @TestInstance(PER_CLASS)).
-        // Method A declares @DbUnitTearDown(DELETE_ALL); method B declares none. B must run
-        // onTearDown() with the tester's baseline NONE, not A's leftover DELETE_ALL.
-        final RecordingAbstractDatabaseTester sharedTester = new RecordingAbstractDatabaseTester();
-        final DbUnitTearDown tearDown = WithTearDown.class.getAnnotation(DbUnitTearDown.class);
-
-        final AnnotatedTestExecutor methodA = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithTearDown.class, null, null, null, null,
-                        tearDown, null),
-                sharedTester, null);
-        methodA.beforeTest();
-        methodA.afterTest(false);
-
-        assertThat(sharedTester.getTearDownOperation())
-                .as("Method A's @DbUnitTearDown is undone after A, not left on the shared tester.")
-                .isEqualTo(DatabaseOperation.NONE);
-
-        final AnnotatedTestExecutor methodB = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, null, null, null,
-                        null, null, null),
-                sharedTester, null);
-        methodB.beforeTest();
-        methodB.afterTest(false);
-
-        assertThat(sharedTester.tearDownOperationsRun)
-                .as("A ran DELETE_ALL (its own annotation); B ran NONE (the tester baseline),"
-                        + " not A's leftover DELETE_ALL.")
-                .containsExactly(DatabaseOperation.DELETE_ALL, DatabaseOperation.NONE);
-    }
-
-    @Test
-    void testAfterTest_tearDownNonNoneWithNoPrepAndNoDataset_warnsBeforeOnTearDown()
-            throws Exception
-    {
-        // The teardown side of warnIfNonNoneOperationHasNoDataset(): a non-NONE
-        // @DbUnitTearDown operation with no @DbUnitPrep files and no dataset on the tester
-        // would run against a null dataset - a built-in tester NPEs deep inside the operation
-        // with no hint - so warn, naming the fixes, rather than fail silently.
-        final DbUnitTearDown tearDown = WithTearDown.class.getAnnotation(DbUnitTearDown.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithTearDown.class, null, null, null, null, tearDown, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        executor.beforeTest();
-        final Logger lifecycleLogger =
-                (Logger) LoggerFactory.getLogger(SetupTeardownLifecycle.class);
-        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        lifecycleLogger.addAppender(appender);
-        try
-        {
-            executor.afterTest(false);
-
-            assertThat(appender.list)
-                    .filteredOn(event -> event.getLevel() == Level.WARN)
-                    .as("@DbUnitTearDown(operation = DELETE_ALL) with no @DbUnitPrep and no"
-                            + " dataset on the tester must warn before onTearDown() - not fail"
-                            + " silently or NPE with no hint - mirroring the setup-side"
-                            + " warning.")
-                    .hasSize(1)
-                    .allSatisfy(event -> assertThat(event.getFormattedMessage())
-                            .contains("@DbUnitTearDown").contains("onTearDown()")
-                            .contains("NONE"));
-        } finally
-        {
-            lifecycleLogger.detachAppender(appender);
-        }
-    }
-
-    @Test
-    void testAfterTest_bareTearDownNoneWithNoDataset_doesNotWarn() throws Exception
-    {
-        final DbUnitTearDown tearDown =
-                WithBareTearDown.class.getAnnotation(DbUnitTearDown.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithBareTearDown.class, null, null, null, null, tearDown, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        executor.beforeTest();
-        final Logger lifecycleLogger =
-                (Logger) LoggerFactory.getLogger(SetupTeardownLifecycle.class);
-        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        lifecycleLogger.addAppender(appender);
-        try
-        {
-            executor.afterTest(false);
-
-            assertThat(appender.list)
-                    .filteredOn(event -> event.getLevel() == Level.WARN)
-                    .as("A bare @DbUnitTearDown resolves to NONE, which needs no dataset, so"
-                            + " this must not warn.")
-                    .isEmpty();
-        } finally
-        {
-            lifecycleLogger.detachAppender(appender);
-        }
-    }
-
-    @Test
-    void testAfterTest_beforeTestThrewBeforeOnSetup_doesNotRunOnTearDown() throws Exception
-    {
-        // beforeTest() fails before onSetup() runs - here, resolving the row count baseline
-        // connection throws. afterTest() must not then call onTearDown(): it would act on state
-        // onSetup() never established (a declared teardown operation against a null dataset,
-        // say) and throw a second exception masking the real failure. Mirrors afterExpectedTest()'s
-        // guard on the prep/expected path.
+        // beforeTest() fails before onSetup() runs - here, resolving the connection for the row
+        // count check baseline throws. afterTest() must not then call onTearDown(): it would act
+        // on state onSetup() never established and throw a second exception masking the real
+        // failure. TestCaseLifecycle has the same guard for an annotation-driven test.
         when(tester.getConnection()).thenThrow(new SQLException("cannot connect"));
-        final DbUnitTearDown tearDown = WithTearDown.class.getAnnotation(DbUnitTearDown.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithTearDown.class, null, null, null, null, tearDown, null);
+                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         assertThatThrownBy(executor::beforeTest).isInstanceOf(SQLException.class);
         executor.afterTest(true);
 
+        verify(tester, never()).onSetup();
         verify(tester, never()).onTearDown();
     }
 
@@ -658,7 +1203,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         executor.beforeTest();
 
@@ -674,7 +1219,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         executor.beforeTest();
 
@@ -689,7 +1234,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         executor.beforeTest();
 
         executor.afterTest(true);
@@ -706,7 +1251,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         executor.beforeTest();
 
         executor.afterTest(false);
@@ -717,7 +1262,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_expectedPathPostTestThrowsError_stillClosesConnectionAndPreservesErrorType()
+    void testAfterTest_postTestThrowsError_stillClosesConnectionAndPreservesErrorType()
             throws Exception
     {
         // A comparison mismatch fails via DbComparisonFailure, an Error subclass, not an
@@ -727,8 +1272,8 @@ class AnnotatedTestExecutorTest
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase mockTestCase = mock(PrepAndExpectedTestCase.class);
-        when(mockTestCase.isCloseConnectionAfterTest()).thenReturn(true);
+        final DefaultPrepAndExpectedTestCase mockTestCase = injectedDefaultTestCase();
+        when(mockTestCase.isConnectionLeftOpen()).thenReturn(false);
         when(mockTestCase.getReusableConnection()).thenReturn(connection);
         final AssertionError verificationFailure = new AssertionError("expected mismatch");
         doThrow(verificationFailure).when(mockTestCase).postTest(true);
@@ -760,7 +1305,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         executor.beforeTest();
         when(connection.getRowCount("ACCOUNT")).thenReturn(6);
         final SQLException closeFailure = new SQLException("connection lost");
@@ -781,7 +1326,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_realTesterWithFixedConnection_neverClosesConnectionDuringOnSetup()
+    void testBeforeTest_classicPathRealTesterWithFixedConnection_neverClosesConnectionDuringOnSetup()
             throws Exception
     {
         // DefaultDatabaseTester(connection) returns this same connection from every
@@ -801,7 +1346,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, fixedConnectionTester, null);
+                new AnnotatedTestExecutor(configuration, fixedConnectionTester, null, false);
 
         executor.beforeTest();
 
@@ -809,42 +1354,15 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testConstructor_installedListenerNotifiedAboutTheMemoizedConnection_doesNotCloseIt()
+    void testConstructor_classicPathInstalledListenerNotifiedAboutAConnection_stillClosesIt()
             throws Exception
     {
-        // Simulates what AbstractDatabaseTester.executeOperation() triggers internally during a
-        // real onSetup(), for a tester with no listener of its own - so it would otherwise
-        // default to a plain, closing DefaultOperationListener - and a non-NONE setup
-        // operation: without this executor's protection, the connection already memoized here
-        // for the row count check / parameter injection would be closed the instant setup
-        // finished, long before afterTest() ever runs.
-        stubEnabledConnection("ACCOUNT");
-        when(connection.getRowCount("ACCOUNT")).thenReturn(5);
+        // The executor's listener shields no connection: a tester that hands out a fresh
+        // connection per call (e.g. a plain JdbcDatabaseTester) has that connection closed by its
+        // own listener, as in the 3.5.0 lifecycle.
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        final ArgumentCaptor<IOperationListener> captor =
-                ArgumentCaptor.forClass(IOperationListener.class);
-        verify(tester).setOperationListener(captor.capture());
-        executor.beforeTest();
-
-        captor.getValue().operationSetUpFinished(connection);
-
-        verify(connection, never()).close();
-    }
-
-    @Test
-    void testConstructor_installedListenerNotifiedAboutADifferentConnection_stillClosesIt()
-            throws Exception
-    {
-        // Guards the fix above against becoming a blanket suppression: a tester that hands out
-        // a fresh connection per call (e.g. a plain JdbcDatabaseTester) must still have that
-        // connection closed normally - only this executor's own memoized connection (never
-        // resolved in this test) is protected.
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-        new AnnotatedTestExecutor(configuration, tester, null);
+        new AnnotatedTestExecutor(configuration, tester, null, false);
         final ArgumentCaptor<IOperationListener> captor =
                 ArgumentCaptor.forClass(IOperationListener.class);
         verify(tester).setOperationListener(captor.capture());
@@ -856,42 +1374,14 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testConstructor_installedListenerNotifiedAboutTheMemoizedConnectionViaTearDown_doesNotCloseIt()
+    void testConstructor_classicPathInstalledListenerNotifiedAboutAConnectionViaTearDown_stillClosesIt()
             throws Exception
     {
         // The teardown-side twin of
-        // testConstructor_installedListenerNotifiedAboutTheMemoizedConnection_doesNotCloseIt:
-        // a tester's onTearDown() notifies the same listener, and it must protect this
-        // executor's memoized connection there too, so afterTest()'s own close is the only one
-        // that ever touches it.
-        stubEnabledConnection("ACCOUNT");
-        when(connection.getRowCount("ACCOUNT")).thenReturn(5);
+        // testConstructor_classicPathInstalledListenerNotifiedAboutAConnection_stillClosesIt.
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        final ArgumentCaptor<IOperationListener> captor =
-                ArgumentCaptor.forClass(IOperationListener.class);
-        verify(tester).setOperationListener(captor.capture());
-        executor.beforeTest();
-
-        captor.getValue().operationTearDownFinished(connection);
-
-        verify(connection, never()).close();
-    }
-
-    @Test
-    void testConstructor_installedListenerNotifiedAboutADifferentConnectionViaTearDown_stillClosesIt()
-            throws Exception
-    {
-        // The teardown-side twin of
-        // testConstructor_installedListenerNotifiedAboutADifferentConnection_stillClosesIt:
-        // a tester that hands out a fresh connection per call must still have that one closed
-        // on teardown - only this executor's own memoized connection (never resolved here) is
-        // protected.
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-        new AnnotatedTestExecutor(configuration, tester, null);
+        new AnnotatedTestExecutor(configuration, tester, null, false);
         final ArgumentCaptor<IOperationListener> captor =
                 ArgumentCaptor.forClass(IOperationListener.class);
         verify(tester).setOperationListener(captor.capture());
@@ -903,11 +1393,11 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testConstructor_baselineCaptureInsideTheListenerCallbackFails_wrapsItInADatabaseUnitRuntimeException()
+    void testConstructor_classicPathBaselineCaptureInsideTheListenerCallbackFails_wrapsItInADatabaseUnitRuntimeException()
             throws Exception
     {
         // captureRowCountBaselineOnFirstConnectionRetrieved() runs from
-        // ExecutorOperationListener.connectionRetrieved(), which declares no checked exception,
+        // ClassicOperationListener.connectionRetrieved(), which declares no checked exception,
         // so a DatabaseUnitException/SQLException from the baseline capture there must surface
         // as an unchecked DatabaseUnitRuntimeException rather than be swallowed.
         final DatabaseConfig databaseConfig = new DatabaseConfig();
@@ -917,7 +1407,7 @@ class AnnotatedTestExecutorTest
                 .thenThrow(new SQLException("connection lost mid-capture"));
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-        new AnnotatedTestExecutor(configuration, tester, null);
+        new AnnotatedTestExecutor(configuration, tester, null, false);
         final ArgumentCaptor<IOperationListener> captor =
                 ArgumentCaptor.forClass(IOperationListener.class);
         verify(tester).setOperationListener(captor.capture());
@@ -936,7 +1426,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         assertThatCode(() -> executor.beforeTest())
                 .as("A tester with no connection to inspect (e.g. a test double) must be"
@@ -952,7 +1442,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         executor.beforeTest();
 
         executor.afterTest(false);
@@ -968,7 +1458,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         executor.beforeTest();
 
         executor.afterTest(false);
@@ -992,31 +1482,12 @@ class AnnotatedTestExecutorTest
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final DefaultPrepAndExpectedTestCase injected = mock(DefaultPrepAndExpectedTestCase.class);
-        when(injected.isCloseConnectionAfterTest()).thenReturn(true);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
+        when(injected.isConnectionLeftOpen()).thenReturn(false);
         when(injected.getReusableConnection()).thenReturn(connection);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, injected);
         executor.getConnection();
-        executor.beforeTest();
-
-        executor.afterTest(false);
-
-        verify(connection, never()).close();
-    }
-
-    @Test
-    void testAfterTest_closeConnectionAfterTestFalse_leavesConnectionOpen() throws Exception
-    {
-        stubEnabledConnection("ACCOUNT");
-        when(connection.getRowCount("ACCOUNT")).thenReturn(5);
-        final DbUnitConfig config =
-                WithCloseConnectionAfterTestFalse.class.getAnnotation(DbUnitConfig.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithCloseConnectionAfterTestFalse.class, config, null, null, null, null,
-                        null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
         executor.beforeTest();
 
         executor.afterTest(false);
@@ -1033,7 +1504,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         // Resolved the way a @BeforeEach parameter resolves it, before beforeTest() would run.
         executor.getConnection();
 
@@ -1051,7 +1522,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         executor.beforeTest();
         executor.afterTest(false);
         // A connection resolved after afterTest(), as a binding's late parameter resolution
@@ -1070,7 +1541,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         executor.releaseIfAfterTestDidNotRun();
 
@@ -1078,7 +1549,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_listenerIsNoOp_leavesConnectionOpenEvenByDefault() throws Exception
+    void testAfterTest_listenerIsNoOp_leavesConnectionOpen() throws Exception
     {
         when(tester.getOperationListener())
                 .thenReturn(IOperationListener.NO_OP_OPERATION_LISTENER);
@@ -1087,7 +1558,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
         executor.beforeTest();
 
         executor.afterTest(false);
@@ -1096,16 +1567,13 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_listenerIsNoOpWrappedByPropertyListener_leavesConnectionOpen()
+    void testAfterTest_classicPathListenerIsNoOpWrappedByTheExecutor_leavesConnectionOpen()
             throws Exception
     {
         when(tester.getOperationListener())
                 .thenReturn(IOperationListener.NO_OP_OPERATION_LISTENER);
-        final DbUnitConfig config = WithProperties.class.getAnnotation(DbUnitConfig.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithProperties.class, config, null, null, null, null, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
+                configurationOf(WithNothing.class), tester, null, false);
         final ArgumentCaptor<IOperationListener> installedListener =
                 ArgumentCaptor.forClass(IOperationListener.class);
         verify(tester).setOperationListener(installedListener.capture());
@@ -1120,15 +1588,15 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_setupTeardownPathConnectionAutoCommitOff_warnsOnce() throws Exception
+    void testBeforeTest_annotationDrivenConnectionAutoCommitOff_warnsOnce() throws Exception
     {
-        // Issue #965 on the setup/teardown path: this executor's prep and teardown operations
-        // run through the tester with no transaction, so on an autocommit-off connection their
-        // writes are never committed - the same warning DefaultPrepAndExpectedTestCase already
-        // gives the prep/expected path.
+        // Issue #965: the test case runs the prep and teardown operations with no transaction,
+        // so on an autocommit-off connection their writes are never committed. It warns about
+        // that with or without @DbUnitExpected.
         stubDisabledConnection();
         when(jdbcConnection.getAutoCommit()).thenReturn(false);
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
+        final DbUnitSetUpOperation setup =
+                WithSetupNoPrep.class.getAnnotation(DbUnitSetUpOperation.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithSetupNoPrep.class, null, null, setup, null, null, null);
         final AnnotatedTestExecutor executor =
@@ -1146,7 +1614,7 @@ class AnnotatedTestExecutorTest
             assertThat(appender.list)
                     .filteredOn(event -> event.getLevel() == Level.WARN
                             && event.getFormattedMessage().contains("autocommit disabled"))
-                    .as("A setup/teardown-path test whose connection has autocommit off must be"
+                    .as("An annotation-driven test whose connection has autocommit off must be"
                             + " warned exactly once.")
                     .hasSize(1);
         } finally
@@ -1189,19 +1657,16 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_setupTeardownPathCloseAfterTestFalseAndTesterOpensNewConnectionOnEachCall_warnsOnce()
+    void testBeforeTest_annotationDrivenNoOpListenerAndTesterOpensNewConnectionOnEachCall_warnsOnce()
             throws Exception
     {
-        // The connection is left open for a real owner, but a tester that opens a new
-        // connection on every call has none, so every test would leave one open.
-        final JdbcDatabaseTester jdbcTester = jdbcTesterReturningTheConnection(null);
-        final DbUnitConfig config = WithCloseConnectionAfterTestFalseAndSetupNoPrep.class
-                .getAnnotation(DbUnitConfig.class);
-        final DbUnitSetup setup = WithCloseConnectionAfterTestFalseAndSetupNoPrep.class
-                .getAnnotation(DbUnitSetup.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithCloseConnectionAfterTestFalseAndSetupNoPrep.class, config, null, setup, null,
-                null, null);
+        // The no-op listener leaves the connection open for a real owner, but a tester that
+        // opens a new connection on every call has none, so every test would leave one open.
+        final JdbcDatabaseTester jdbcTester = jdbcTesterLeavingItsConnectionOpen(null);
+        final DbUnitSetUpOperation setup =
+                WithSetupNoPrep.class.getAnnotation(DbUnitSetUpOperation.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithSetupNoPrep.class, null, null, setup, null, null, null);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, jdbcTester, null);
         final ListAppender<ILoggingEvent> appender =
@@ -1212,7 +1677,7 @@ class AnnotatedTestExecutorTest
             executor.afterTest(false);
 
             assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
-                    .as("A setup/teardown-path test that leaves its connection open with a"
+                    .as("An annotation-driven test that leaves its connection open with a"
                             + " tester that opens a new one on every call must be warned"
                             + " exactly once.")
                     .hasSize(1);
@@ -1223,11 +1688,12 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_setupTeardownPathCloseAfterTestDefaultAndTesterOpensNewConnectionOnEachCall_doesNotWarn()
+    void testBeforeTest_annotationDrivenCloseAfterTestDefaultAndTesterOpensNewConnectionOnEachCall_doesNotWarn()
             throws Exception
     {
         final JdbcDatabaseTester jdbcTester = jdbcTesterReturningTheConnection(null);
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
+        final DbUnitSetUpOperation setup =
+                WithSetupNoPrep.class.getAnnotation(DbUnitSetUpOperation.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithSetupNoPrep.class, null, null, setup, null, null, null);
         final AnnotatedTestExecutor executor =
@@ -1240,8 +1706,10 @@ class AnnotatedTestExecutorTest
             executor.afterTest(false);
 
             assertThat(appender.list)
-                    .as("With the default closeConnectionAfterTest the executor closes the"
-                            + " connection, so nothing is left open to warn about.")
+                    .as("The test case the runtime builds keeps closeConnectionAfterTest true"
+                            + " and the tester's listener is not the no-op one, so the connection"
+                            + " is closed when the test ends and nothing is left open to warn"
+                            + " about.")
                     .isEmpty();
         } finally
         {
@@ -1250,18 +1718,15 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_setupTeardownPathCloseAfterTestFalseAndTesterReusesItsConnection_doesNotWarn()
+    void testBeforeTest_annotationDrivenNoOpListenerAndTesterReusesItsConnection_doesNotWarn()
             throws Exception
     {
         final JdbcDatabaseTester jdbcTester =
-                jdbcTesterReturningTheConnection(new CachingConnectionProvider());
-        final DbUnitConfig config = WithCloseConnectionAfterTestFalseAndSetupNoPrep.class
-                .getAnnotation(DbUnitConfig.class);
-        final DbUnitSetup setup = WithCloseConnectionAfterTestFalseAndSetupNoPrep.class
-                .getAnnotation(DbUnitSetup.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithCloseConnectionAfterTestFalseAndSetupNoPrep.class, config, null, setup, null,
-                null, null);
+                jdbcTesterLeavingItsConnectionOpen(new CachingConnectionProvider());
+        final DbUnitSetUpOperation setup =
+                WithSetupNoPrep.class.getAnnotation(DbUnitSetUpOperation.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithSetupNoPrep.class, null, null, setup, null, null, null);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, jdbcTester, null);
         final ListAppender<ILoggingEvent> appender =
@@ -1281,42 +1746,6 @@ class AnnotatedTestExecutorTest
         }
     }
 
-    @Test
-    void testConnectionRetrieved_setupTeardownPathTesterRetrievesConnectionAndCloseAfterTestFalse_warnsOnce()
-            throws Exception
-    {
-        // On this path the tester's own onSetup() usually retrieves the connection, and the
-        // listener this executor installs is how it learns of it: the executor adopts that
-        // connection rather than acquiring one, so this is the other place the warning is made.
-        final JdbcDatabaseTester jdbcTester = jdbcTesterReturningTheConnection(null);
-        final DbUnitConfig config = WithCloseConnectionAfterTestFalseAndSetupNoPrep.class
-                .getAnnotation(DbUnitConfig.class);
-        final DbUnitSetup setup = WithCloseConnectionAfterTestFalseAndSetupNoPrep.class
-                .getAnnotation(DbUnitSetup.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithCloseConnectionAfterTestFalseAndSetupNoPrep.class, config, null, setup, null,
-                null, null);
-        new AnnotatedTestExecutor(configuration, jdbcTester, null);
-        final ArgumentCaptor<IOperationListener> installedListener =
-                ArgumentCaptor.forClass(IOperationListener.class);
-        verify(jdbcTester).setOperationListener(installedListener.capture());
-        final ListAppender<ILoggingEvent> appender =
-                startCapturingLogOf(LeftOpenConnectionWarning.class);
-        try
-        {
-            installedListener.getValue().connectionRetrieved(connection);
-            installedListener.getValue().connectionRetrieved(connection);
-
-            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
-                    .as("A connection the tester retrieves on its own and the listener hands to"
-                            + " this executor must be warned about too, exactly once.")
-                    .hasSize(1);
-        } finally
-        {
-            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
-        }
-    }
-
     // ---- @DbUnitRowCountCheck precedence ----
 
     @Test
@@ -1325,8 +1754,8 @@ class AnnotatedTestExecutorTest
     {
         // The classic first surprise: the baseline is captured before @DbUnitPrep loads, so a
         // prep dataset that is never torn down reads as leaked rows and fails the check. The
-        // exception must name the fix - @DbUnitTearDown(DELETE_ALL) or an exclude - not just
-        // the per-table delta.
+        // exception must name the fix - @DbUnitTearDownOperation(DELETE_ALL) or an exclude - not
+        // just the per-table delta.
         stubEnabledConnection("ACCOUNT");
         when(connection.getRowCount("ACCOUNT")).thenReturn(0);
         when(tester.getTearDownOperation()).thenReturn(DatabaseOperation.NONE);
@@ -1350,7 +1779,7 @@ class AnnotatedTestExecutorTest
                 .as("The message must name the teardown fix and explain the before-prep"
                         + " baseline, on top of the standard per-table detail.")
                 .contains("baseline is captured before @DbUnitPrep loads")
-                .contains("@DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)")
+                .contains("@DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)")
                 .contains("ACCOUNT");
     }
 
@@ -1358,12 +1787,12 @@ class AnnotatedTestExecutorTest
     void testAfterTest_rowCountCheckWithPrepButTeardownDeletes_exceptionHasNoTeardownHint()
             throws Exception
     {
-        // The hint is gated on the teardown operation that actually ran being NONE: with
-        // DELETE_ALL declared, an unrelated count mismatch must not be misattributed to
+        // The hint is gated on the teardown operation that actually ran being NONE: with a real
+        // teardown operation, an unrelated count mismatch must not be misattributed to
         // un-torn-down prep.
         stubEnabledConnection("ACCOUNT");
         when(connection.getRowCount("ACCOUNT")).thenReturn(0);
-        when(tester.getTearDownOperation()).thenReturn(DatabaseOperation.DELETE_ALL);
+        when(tester.getTearDownOperation()).thenReturn(new RecordingDatabaseOperation());
         final DbUnitPrep prep = WithPrepAndRowCountCheck.class.getAnnotation(DbUnitPrep.class);
         final DbUnitRowCountCheck rowCountCheck =
                 WithPrepAndRowCountCheck.class.getAnnotation(DbUnitRowCountCheck.class);
@@ -1379,7 +1808,7 @@ class AnnotatedTestExecutorTest
         assertThat(thrown).isInstanceOf(UnexpectedRowCountException.class);
         assertThat(thrown.getMessage())
                 .as("No teardown hint when a non-NONE teardown operation ran.")
-                .doesNotContain("@DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)");
+                .doesNotContain("@DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)");
     }
 
     @Test
@@ -1409,7 +1838,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
+                new AnnotatedTestExecutor(configuration, tester, null, false);
 
         executor.beforeTest();
 
@@ -1533,10 +1962,10 @@ class AnnotatedTestExecutorTest
         verify(connection).getRowCount("ACCOUNT");
     }
 
-    // ---- expected (prep/expected) path ----
+    // ---- annotation-driven: the test case the executor drives ----
 
     @Test
-    void testBeforeTest_expectedPathWithInjectedTestCase_usesInjectedInstance()
+    void testBeforeTest_withInjectedTestCase_usesInjectedInstance()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
@@ -1564,7 +1993,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathWithoutInjectedTestCase_constructsConfiguredClass()
+    void testBeforeTest_withoutInjectedTestCase_constructsConfiguredClass()
             throws Exception
     {
         final DbUnitConfig config = WithRecordingTestCase.class.getAnnotation(DbUnitConfig.class);
@@ -1580,8 +2009,9 @@ class AnnotatedTestExecutorTest
         assertThat(RecordingPrepAndExpectedTestCase.lastTester)
                 .as("The configured class must be constructed with this executor's tester.")
                 .isSameAs(tester);
-        assertThat(RecordingPrepAndExpectedTestCase.lastCloseConnectionAfterTest)
-                .as("closeConnectionAfterTest must be forwarded from the configuration.")
+        assertThat(RecordingPrepAndExpectedTestCase.instance.isCloseConnectionAfterTest())
+                .as("A test case the runtime builds closes its connection after the test; the"
+                        + " tester's listener is where that is changed.")
                 .isTrue();
         assertThat(RecordingPrepAndExpectedTestCase.instance.preTestCalled)
                 .as("beforeTest() must invoke preTest() on the constructed test case.")
@@ -1630,17 +2060,16 @@ class AnnotatedTestExecutorTest
 
         assertThatThrownBy(executor::beforeTest)
                 .as("DbUnitConfig.prepAndExpectedTestCase naming a class with no"
-                        + " (DataFileLoader, IDatabaseTester, boolean) constructor must be"
+                        + " (DataFileLoader, IDatabaseTester) constructor must be"
                         + " rejected with a clear message naming the class, not a raw"
                         + " NoSuchMethodException.")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(NoMatchingConstructorTestCase.class.getName())
-                .hasMessageContaining("no (DataFileLoader, IDatabaseTester, boolean)"
-                        + " constructor");
+                .hasMessageContaining("no (DataFileLoader, IDatabaseTester) constructor");
     }
 
     @Test
-    void testAfterTest_expectedPathBeforeTestNeverRan_doesNotThrow() throws Exception
+    void testAfterTest_annotationDrivenBeforeTestNeverRan_doesNotThrow() throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
@@ -1657,18 +2086,27 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_expectedPathBeforeTestFailsAfterInjectingTestCaseButBeforeConfigureTest_postTestNotCalled()
+    void testAfterTest_beforeTestFailsAfterInjectingTestCaseButBeforeConfigureTest_postTestNotCalled()
             throws Exception
     {
-        final DbUnitConfig config =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithFailureHandlerAndExpected.class, config, null, null, expected, null,
-                        null);
+                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitExpected.class);
+        final DbUnitRowCountCheck rowCountCheck =
+                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitRowCountCheck.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
+                WithExpectedAndRowCountCheck.class, null, null, null, expected, null,
+                rowCountCheck);
         final RecordingPrepAndExpectedTestCase reusedTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
+                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester)
+                {
+                    @Override
+                    public void setRowCountCheckOverride(final boolean enabled,
+                            final String[] exclude)
+                    {
+                        throw new IllegalStateException(
+                                "This instance rejects a row count check override.");
+                    }
+                };
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, reusedTestCase);
         assertThatThrownBy(executor::beforeTest).isInstanceOf(IllegalStateException.class);
@@ -1677,31 +2115,33 @@ class AnnotatedTestExecutorTest
 
         assertThat(reusedTestCase.postTestCalled)
                 .as("postTest() must not run against a test case whose configureTest() never"
-                        + " completed this test - here, applyFailureHandler() failed fast"
-                        + " first. A test case reused across several tests (e.g. a"
+                        + " completed this test - here, applying the row count check override"
+                        + " failed fast first. A test case reused across several tests (e.g. a"
                         + " @DbUnitTestCase static field) would otherwise run cleanup against"
                         + " an earlier test's stale prep/expected state instead of nothing.")
                 .isFalse();
     }
 
     @Test
-    void testAfterTest_expectedPathInjectedTestCaseFailsBeforeConfigureTest_leavesItsCachedConnectionOpen()
+    void testAfterTest_injectedTestCaseFailsBeforeConfigureTest_closesTheConnectionLikeAfterAnyOtherFailure()
             throws Exception
     {
-        // A3: an injected @DbUnitTestCase instance caching getReusableConnection() across test
-        // methods (a static field, or any field under @TestInstance(PER_CLASS)) must NOT have
-        // that connection closed when beforeExpectedTest() fails fast before configureTest() -
-        // a @BeforeEach parameter resolved it, postTest()/cleanupData() never runs to close it
-        // the instance's own way, and closing it here would strand the instance holding a
-        // closed connection for the next test method.
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
+        // The connection a @BeforeEach parameter resolved is the executor's to release when
+        // beforeTest() fails fast before configureTest(), as postTest()/cleanupData() never runs
+        // to close it. An injected instance is used as it was built: it gets no special case, the
+        // connection is released under the same ownership rules as for any other failure.
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, setup, expected, null, null);
-        doThrow(new IllegalStateException("Set up failed on purpose.")).doNothing().when(tester)
-                .setSetUpOperation(any());
+                .from(WithExpected.class, null, null, null, expected, null, null);
         final CachingConnectionPrepAndExpectedTestCase injected =
-                new CachingConnectionPrepAndExpectedTestCase(connection);
+                new CachingConnectionPrepAndExpectedTestCase(connection, tester)
+                {
+                    @Override
+                    public void configureTest(final PrepAndExpectedTestData testData)
+                    {
+                        throw new IllegalStateException("Configuring the test failed on purpose.");
+                    }
+                };
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, injected);
         executor.getConnection();
@@ -1711,7 +2151,7 @@ class AnnotatedTestExecutorTest
                 .isInstanceOf(IllegalStateException.class);
         executor.afterTest(true);
 
-        verify(connection, never()).close();
+        verify(connection).close();
         assertThat(injected.configureTestCalled)
                 .as("configureTest() must not have run.")
                 .isFalse();
@@ -1727,15 +2167,15 @@ class AnnotatedTestExecutorTest
         // rather than leaked.
         when(tester.getConnection()).thenReturn(connection);
         stubOpenJdbcConnection();
-        final DbUnitConfig config = WithConstructedCachingTestCase.class
+        final DbUnitConfig config = WithFailingToTakeItsOperationTestCase.class
                 .getAnnotation(DbUnitConfig.class);
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
-        final DbUnitExpected expected = WithConstructedCachingTestCase.class
+        final DbUnitSetUpOperation setup =
+                WithSetupNoPrep.class.getAnnotation(DbUnitSetUpOperation.class);
+        final DbUnitExpected expected = WithFailingToTakeItsOperationTestCase.class
                 .getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithConstructedCachingTestCase.class, config, null, setup, expected, null, null);
-        doThrow(new IllegalStateException("Set up failed on purpose.")).doNothing().when(tester)
-                .setSetUpOperation(any());
+                WithFailingToTakeItsOperationTestCase.class, config, null, setup, expected, null,
+                null);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, null);
         executor.getConnection();
@@ -1748,12 +2188,12 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_expectedPathTestPassed_postTestCalledWithTrue() throws Exception
+    void testAfterTest_annotationDrivenTestPassed_postTestCalledWithTrue() throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, injected);
         executor.beforeTest();
@@ -1764,12 +2204,12 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_expectedPathTestFailed_postTestCalledWithFalse() throws Exception
+    void testAfterTest_annotationDrivenTestFailed_postTestCalledWithFalse() throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, injected);
         executor.beforeTest();
@@ -1780,13 +2220,13 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testGetConnection_expectedPathWithInjectedTestCase_returnsItsConnectionNotTesters()
+    void testGetConnection_withInjectedTestCase_returnsItsConnectionNotTesters()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
         final IDatabaseConnection testCaseConnection = mock(IDatabaseConnection.class);
         when(injected.getReusableConnection()).thenReturn(testCaseConnection);
         final AnnotatedTestExecutor executor =
@@ -1795,7 +2235,7 @@ class AnnotatedTestExecutorTest
         final IDatabaseConnection resolved = executor.getConnection();
 
         assertThat(resolved)
-                .as("On the expected path, getConnection() must return the injected test"
+                .as("On an annotated test, getConnection() must return the injected test"
                         + " case's own connection instead of resolving a second, independent"
                         + " one from the tester directly - otherwise a Connection/"
                         + "IDatabaseConnection parameter injection would not see the same"
@@ -1805,13 +2245,13 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathNoVerifySpecAndInjectedDefaultTestCase_asksItToVerifyEveryExpectedTable()
+    void testBeforeTest_noVerifySpecAndInjectedDefaultTestCase_asksItToVerifyEveryExpectedTable()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final DefaultPrepAndExpectedTestCase injected = mock(DefaultPrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, injected);
 
@@ -1829,7 +2269,130 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathNoVerifySpecAndInjectedOtherTestCase_derivesTablesThroughTheConfiguredLoader()
+    void testBeforeTest_classLevelCatalogAndInjectedDefaultTestCase_handsItTheCatalogsRules()
+            throws Exception
+    {
+        final DbUnitConfig config = WithCatalogAndExpected.class.getAnnotation(DbUnitConfig.class);
+        final DbUnitExpected expected =
+                WithCatalogAndExpected.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithCatalogAndExpected.class, config, null, null, expected, null, null);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, tester, injected);
+
+        executor.beforeTest();
+
+        final ArgumentCaptor<PrepAndExpectedTestData> testData =
+                ArgumentCaptor.forClass(PrepAndExpectedTestData.class);
+        verify(injected).configureTest(testData.capture());
+        assertThat(testData.getValue())
+                .as("The Default test case still takes the tables from the expected dataset it"
+                        + " loads, with the class-level catalog's definitions as the rules of the"
+                        + " tables they define, so the dataset is parsed once.")
+                .isEqualTo(PrepAndExpectedTestData.verifyingExpectedTables(new String[0],
+                        configuration.getExpectedDataFiles(),
+                        new VerifyTableDefinition[] {RulesCatalog.ACCOUNT}));
+    }
+
+    @Test
+    void testBeforeTest_injectedDefaultGivenItsLoaderAfterConstruction_accepts()
+            throws Exception
+    {
+        // A @BeforeEach method of the test class runs after the executor is created and before
+        // beforeTest(), and may still set the loader of the test case it injects.
+        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithExpected.class, null, null, null, expected, null, null);
+        final DefaultPrepAndExpectedTestCase injected =
+                spy(new DefaultPrepAndExpectedTestCase(null, tester));
+        doNothing().when(injected).configureTest(any(PrepAndExpectedTestData.class));
+        doNothing().when(injected).preTest();
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, tester, injected);
+        injected.setDataFileLoader(new FlatXmlDataFileLoader());
+
+        executor.beforeTest();
+
+        verify(injected).preTest();
+    }
+
+    @Test
+    void testBeforeTest_injectedDefaultWithoutALoader_failsSayingWhereToGiveIt()
+            throws Exception
+    {
+        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithExpected.class, null, null, null, expected, null, null);
+        final DefaultPrepAndExpectedTestCase injected =
+                new DefaultPrepAndExpectedTestCase(null, tester);
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, tester, injected);
+
+        assertThatThrownBy(executor::beforeTest)
+                .as("dbUnit gives an injected test case no loader, so one built without it fails"
+                        + " before any step runs, saying so and where to give it one for each"
+                        + " binding.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("has no DataFileLoader")
+                .hasMessageContaining("give it one where it is built")
+                .hasMessageContaining("Under DbUnitExtension a @BeforeEach method may set it too")
+                .hasMessageContaining("DbUnitTestExecutionListener sets the test up before the"
+                        + " @BeforeEach methods run");
+    }
+
+    @Test
+    void testGetConnection_injectedDefaultWithoutALoader_returnsTheConnectionAndBeforeTestStillFails()
+            throws Exception
+    {
+        // A @BeforeEach method with an IDatabaseConnection parameter runs before beforeTest(),
+        // and may be the method that sets the loader.
+        stubDisabledConnection();
+        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithExpected.class, null, null, null, expected, null, null);
+        final DefaultPrepAndExpectedTestCase injected =
+                new DefaultPrepAndExpectedTestCase(null, tester);
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, tester, injected);
+
+        final IDatabaseConnection resolved = executor.getConnection();
+
+        assertThat(resolved)
+                .as("A connection needs no loader, so resolving one for the parameter of a"
+                        + " @BeforeEach method, which may be the method that sets the loader,"
+                        + " must not ask for one.")
+                .isSameAs(connection);
+        assertThatThrownBy(executor::beforeTest)
+                .as("The loader is asked for when dbUnit calls configureTest(), which needs it.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("has no DataFileLoader");
+    }
+
+    @Test
+    void testBeforeTest_injectedDefaultGivenItsLoaderAfterTheConnectionWasResolved_accepts()
+            throws Exception
+    {
+        stubDisabledConnection();
+        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithExpected.class, null, null, null, expected, null, null);
+        final DefaultPrepAndExpectedTestCase injected =
+                spy(new DefaultPrepAndExpectedTestCase(null, tester));
+        doNothing().when(injected).configureTest(any(PrepAndExpectedTestData.class));
+        doNothing().when(injected).preTest();
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, tester, injected);
+        executor.getConnection();
+        injected.setDataFileLoader(new FlatXmlDataFileLoader());
+
+        executor.beforeTest();
+
+        verify(injected).preTest();
+    }
+
+    @Test
+    void testBeforeTest_noVerifySpecAndInjectedOtherTestCase_derivesTablesThroughTheConfiguredLoader()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
@@ -1853,14 +2416,64 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_expectedPathInjectedTestCaseKeepsItsConnectionOpen_leavesTheResolvedConnectionOpen()
+    void testBeforeAndAfterTest_injectedOtherTestCaseWithoutTester_drivesOnlyItsLifecycle()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
         final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
-        when(injected.isCloseConnectionAfterTest()).thenReturn(false);
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, (IDatabaseTester) null, injected);
+
+        executor.beforeTest();
+        executor.afterTest(false);
+        executor.releaseIfAfterTestDidNotRun();
+
+        final InOrder inOrder = inOrder(injected);
+        inOrder.verify(injected).configureTest(any(VerifyTableDefinition[].class),
+                any(String[].class), any(String[].class));
+        inOrder.verify(injected).preTest();
+        inOrder.verify(injected).postTest(true);
+        verifyNoMoreInteractions(injected);
+        assertThat(executor.getTester())
+                .as("A test case that tells dbUnit of no tester leaves the executor without one.")
+                .isNull();
+        assertThatThrownBy(executor::getConnection)
+                .as("Nor can it hand out a connection.")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no connection");
+    }
+
+    @Test
+    void testConstructor_injectedOtherTestCaseAndDeclarationItCannotBeGiven_throws()
+    {
+        final DbUnitExpected expected = WithExpectedAndRowCountCheck.class
+                .getAnnotation(DbUnitExpected.class);
+        final DbUnitRowCountCheck rowCountCheck = WithExpectedAndRowCountCheck.class
+                .getAnnotation(DbUnitRowCountCheck.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
+                WithExpectedAndRowCountCheck.class, null, null, null, expected, null,
+                rowCountCheck);
+        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
+
+        assertThatThrownBy(() -> new AnnotatedTestExecutor(configuration, (IDatabaseTester) null,
+                injected))
+                        .as("The executor must refuse, before any database work, what the"
+                                + " injected test case cannot be given.")
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("@DbUnitRowCountCheck");
+    }
+
+    @Test
+    void testAfterTest_injectedTestCaseKeepsItsConnectionOpen_leavesTheResolvedConnectionOpen()
+            throws Exception
+    {
+        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(WithExpected.class, null, null, null, expected, null, null);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
+        when(injected.isConnectionLeftOpen()).thenReturn(true);
         when(injected.getReusableConnection()).thenReturn(connection);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, injected);
@@ -1873,14 +2486,14 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_expectedPathInjectedTestCaseClosesItsConnection_closesTheResolvedConnection()
+    void testAfterTest_injectedTestCaseClosesItsConnection_closesTheResolvedConnection()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
-        when(injected.isCloseConnectionAfterTest()).thenReturn(true);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
+        when(injected.isConnectionLeftOpen()).thenReturn(false);
         when(injected.getReusableConnection()).thenReturn(connection);
         when(connection.getConnection()).thenReturn(jdbcConnection);
         final AnnotatedTestExecutor executor =
@@ -1894,43 +2507,39 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testConstructor_expectedPathListenerNotifiedDirectly_getConnectionStillReturnsTestCasesConnection()
+    void testAfterTest_injectedTestCaseKeepsItsConnectionOpenThroughItsOwnNoOpListener_leavesTheResolvedConnectionOpen()
             throws Exception
     {
-        // Simulates a PrepAndExpectedTestCase implementation that - unlike
-        // DefaultPrepAndExpectedTestCase - calls tester.onSetup()/onTearDown() directly instead
-        // of driving its own internally-built tester with its own, separate listener; that
-        // would notify this executor's installed listener with a connection from
-        // tester.getConnection() directly, a different object than getReusableConnection()
-        // returns.
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
+        // The test case leaves the connection open for its real owner through the no-op
+        // listener it reports itself, which its own cleanupData() honors, so the executor that
+        // resolved the same connection for a test method parameter must not close it afterwards.
+        when(connection.getConfig()).thenReturn(new DatabaseConfig());
+        stubOpenJdbcConnection();
+        final IDatabaseTester realTester = new DefaultDatabaseTester(connection);
+        realTester.setSetUpOperation(DatabaseOperation.NONE);
+        final DefaultPrepAndExpectedTestCase injected =
+                new DefaultPrepAndExpectedTestCase(new FlatXmlDataFileLoader(), realTester)
+                {
+                    @Override
+                    protected IOperationListener getOperationListener()
+                    {
+                        return IOperationListener.NO_OP_OPERATION_LISTENER;
+                    }
+                };
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
-        final IDatabaseConnection testCaseConnection = mock(IDatabaseConnection.class);
-        when(injected.getReusableConnection()).thenReturn(testCaseConnection);
+                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, injected);
-        final ArgumentCaptor<IOperationListener> installedListener =
-                ArgumentCaptor.forClass(IOperationListener.class);
-        verify(tester).setOperationListener(installedListener.capture());
+                new AnnotatedTestExecutor(configuration, realTester, injected);
+        executor.getConnection();
+        executor.beforeTest();
 
-        installedListener.getValue().connectionRetrieved(connection);
-        final IDatabaseConnection resolved = executor.getConnection();
+        executor.afterTest(false);
 
-        assertThat(resolved)
-                .as("Even when this executor's own listener is notified directly on the"
-                        + " expected path, getConnection() must still return the injected test"
-                        + " case's own connection, not the one the listener saw - otherwise a"
-                        + " parameter injection would silently receive a different physical"
-                        + " connection than the test case's own steps use, for any"
-                        + " PrepAndExpectedTestCase implementation that triggers the listener"
-                        + " this way.")
-                .isSameAs(testCaseConnection);
+        verify(connection, never()).close();
     }
 
     @Test
-    void testGetConnection_expectedPathNoInjectedTestCase_constructsOneAndReusesItsConnection()
+    void testGetConnection_noInjectedTestCase_constructsOneAndReusesItsConnection()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
@@ -1943,7 +2552,7 @@ class AnnotatedTestExecutorTest
         final IDatabaseConnection resolved = executor.getConnection();
 
         assertThat(executor.getPrepAndExpectedTestCase())
-                .as("getConnection() on the expected path must construct prepAndExpectedTestCase"
+                .as("getConnection() on an annotated test must construct prepAndExpectedTestCase"
                         + " eagerly - e.g. for an early @BeforeEach parameter - rather than"
                         + " leaving nothing to delegate the connection to.")
                 .isNotNull();
@@ -1957,7 +2566,7 @@ class AnnotatedTestExecutorTest
     // ---- @DbUnitProperty listener installation ----
 
     @Test
-    void testConstructor_propertiesConfigured_installsOperationListener()
+    void testConstructor_annotationDrivenWithProperties_installsNothingOnTheTester()
     {
         final DbUnitConfig config = WithProperties.class.getAnnotation(DbUnitConfig.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
@@ -1965,211 +2574,7 @@ class AnnotatedTestExecutorTest
 
         new AnnotatedTestExecutor(configuration, tester, null);
 
-        verify(tester).setOperationListener(any());
-    }
-
-    @Test
-    void testConstructor_noPropertiesConfigured_stillInstallsOperationListenerToProtectMemoizedConnection()
-    {
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-
-        new AnnotatedTestExecutor(configuration, tester, null);
-
-        verify(tester).setOperationListener(any());
-    }
-
-    @Test
-    void testConstructor_propertiesConfiguredWithExistingListener_wrapsExistingListenerAsDelegate()
-            throws Exception
-    {
-        final DbUnitConfig config = WithProperties.class.getAnnotation(DbUnitConfig.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithProperties.class, config, null, null, null, null, null);
-        when(tester.getOperationListener())
-                .thenReturn(IOperationListener.NO_OP_OPERATION_LISTENER);
-
-        new AnnotatedTestExecutor(configuration, tester, null);
-
-        final ArgumentCaptor<IOperationListener> installedListener =
-                ArgumentCaptor.forClass(IOperationListener.class);
-        verify(tester).setOperationListener(installedListener.capture());
-        installedListener.getValue().operationSetUpFinished(connection);
-        verify(connection, never()).close();
-    }
-
-    // ---- a tester given to an injected test case for one test ----
-
-    @Test
-    void testUnbindTesterFromInjectedTestCase_testerBoundOnSetupTeardownPath_givesTheTestCaseNoTesterAgain()
-            throws Exception
-    {
-        stubDisabledConnection();
-        final TesterHoldingTestCase testCase = new TesterHoldingTestCase();
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, null, null, null,
-                        null, null, null),
-                resolveBoundTo(testCase), true);
-        executor.beforeTest();
-        assertThat(testCase.getDatabaseTester())
-                .as("The tester stays bound to the test case for the length of the test.")
-                .isSameAs(tester);
-        executor.afterTest(false);
-        assertThat(testCase.getDatabaseTester())
-                .as("The after-test steps leave the tester on the test case, for an @AfterEach"
-                        + " method that still uses it.")
-                .isSameAs(tester);
-
-        executor.unbindTesterFromInjectedTestCase();
-
-        assertThat(testCase.getDatabaseTester())
-                .as("A tester the test case was only given for this test is taken off it when the"
-                        + " whole test is over, on the setup/teardown path too, since a test case"
-                        + " field can exist without @DbUnitExpected.")
-                .isNull();
-    }
-
-    @Test
-    void testUnbindTesterFromInjectedTestCase_testerBoundOnExpectedPath_givesTheTestCaseNoTesterAgain()
-            throws Exception
-    {
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final TesterHoldingTestCase testCase = new TesterHoldingTestCase();
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithExpected.class, null, null, null, expected,
-                        null, null),
-                resolveBoundTo(testCase), true);
-        executor.beforeTest();
-        executor.afterTest(false);
-        assertThat(testCase.postTestCalled)
-                .as("The test case was driven through its lifecycle.").isTrue();
-        assertThat(testCase.getDatabaseTester())
-                .as("The after-test steps leave the tester on the test case.")
-                .isNotNull();
-
-        executor.unbindTesterFromInjectedTestCase();
-
-        assertThat(testCase.getDatabaseTester())
-                .as("A tester the test case was only given for this test is taken off it when the"
-                        + " whole test is over.")
-                .isNull();
-    }
-
-    @Test
-    void testUnbindTesterFromInjectedTestCase_afterTestNeverRan_givesTheTestCaseNoTesterAgain()
-            throws Exception
-    {
-        final TesterHoldingTestCase testCase = new TesterHoldingTestCase();
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, null, null, null,
-                        null, null, null),
-                resolveBoundTo(testCase), true);
-        executor.releaseIfAfterTestDidNotRun();
-
-        executor.unbindTesterFromInjectedTestCase();
-
-        assertThat(testCase.getDatabaseTester())
-                .as("A test whose after-test callback never ran, a failed @BeforeEach, must not"
-                        + " leave the tester bound to the shared test case either.")
-                .isNull();
-    }
-
-    @Test
-    void testUnbindTesterFromInjectedTestCase_injectedTestCaseCarriedItsOwnTester_leavesItBound()
-            throws Exception
-    {
-        final TesterHoldingTestCase testCase = new TesterHoldingTestCase();
-        final IDatabaseTester owned = mock(IDatabaseTester.class);
-        testCase.setDatabaseTester(owned);
-        final TestInstanceTesterResolver.Resolution resolution = TestInstanceTesterResolver
-                .resolve(Collections.<Object> singletonList(new HasInjectedTestCase(testCase)),
-                        () -> tester);
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, null, null, null,
-                        null, null, null),
-                resolution, true);
-        executor.beforeTest();
-        executor.afterTest(false);
-
-        executor.unbindTesterFromInjectedTestCase();
-
-        assertThat(testCase.getDatabaseTester())
-                .as("A tester the test case was built with is its owner's, not the executor's to"
-                        + " take away.")
-                .isSameAs(owned);
-    }
-
-    @Test
-    void testUnbindTesterFromInjectedTestCase_closeConnectionAfterTestDeclaredFalse_doesNotLetTheTestCaseCloseItsConnection()
-            throws Exception
-    {
-        // The test case closes the connection it holds when its tester is taken off, as its own
-        // closeConnectionAfterTest says. The flag a test declares false is put back to the
-        // instance's own once the test's configuration is undone, so the executor holds the
-        // line for the declared value: that connection belongs to its real owner.
-        final DbUnitConfig config =
-                WithCloseConnectionAfterTestFalse.class.getAnnotation(DbUnitConfig.class);
-        final TesterHoldingTestCase testCase = new TesterHoldingTestCase();
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(WithCloseConnectionAfterTestFalse.class, config,
-                        null, null, null, null, null),
-                resolveBoundTo(testCase), true);
-
-        executor.unbindTesterFromInjectedTestCase();
-
-        assertThat(testCase.closeConnectionAfterTestWhenTesterTakenOff)
-                .as("The test declared closeConnectionAfterTest false, so the test case must not"
-                        + " close the connection it holds when the tester is taken off.")
-                .isFalse();
-        assertThat(testCase.isCloseConnectionAfterTest())
-                .as("The instance's own setting is back once the tester is off.").isTrue();
-        assertThat(testCase.getDatabaseTester()).as("The tester is off.").isNull();
-    }
-
-    @Test
-    void testUnbindTesterFromInjectedTestCase_closeConnectionAfterTestNotDeclared_leavesTheDecisionToTheTestCase()
-            throws Exception
-    {
-        final TesterHoldingTestCase testCase = new TesterHoldingTestCase();
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, null, null, null,
-                        null, null, null),
-                resolveBoundTo(testCase), true);
-
-        executor.unbindTesterFromInjectedTestCase();
-
-        assertThat(testCase.closeConnectionAfterTestWhenTesterTakenOff)
-                .as("With nothing declared, the test case's own setting decides, as it does after"
-                        + " any test.")
-                .isTrue();
-    }
-
-    @Test
-    void testUnbindTesterFromInjectedTestCase_calledTwice_takesOffOnlyWhatItGave() throws Exception
-    {
-        final TesterHoldingTestCase testCase = new TesterHoldingTestCase();
-        final AnnotatedTestExecutor executor = new AnnotatedTestExecutor(
-                AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, null, null, null,
-                        null, null, null),
-                resolveBoundTo(testCase), true);
-        executor.unbindTesterFromInjectedTestCase();
-        final IDatabaseTester later = mock(IDatabaseTester.class);
-        testCase.setDatabaseTester(later);
-
-        executor.unbindTesterFromInjectedTestCase();
-
-        assertThat(testCase.getDatabaseTester())
-                .as("A second call has nothing left to take off, so a tester given to the test"
-                        + " case afterward stays.")
-                .isSameAs(later);
-    }
-
-    private TestInstanceTesterResolver.Resolution resolveBoundTo(
-            final TesterHoldingTestCase testCase) throws Exception
-    {
-        return TestInstanceTesterResolver.resolve(
-                Collections.<Object> singletonList(new HasInjectedTestCase(testCase)),
-                () -> tester);
+        verify(tester, never()).setOperationListener(any());
     }
 
     // ---- a tester that cannot report its listener ----
@@ -2210,7 +2615,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, legacyTester, null);
+                new AnnotatedTestExecutor(configuration, legacyTester, null, false);
 
         executor.beforeTest();
 
@@ -2239,7 +2644,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, legacyTester, null);
+                new AnnotatedTestExecutor(configuration, legacyTester, null, false);
 
         executor.beforeTest();
         final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
@@ -2265,7 +2670,7 @@ class AnnotatedTestExecutorTest
 
         new AnnotatedTestExecutor(configuration, tester, null, false);
 
-        verify(tester).setOperationListener(any(ExecutorOperationListener.class));
+        verify(tester).setOperationListener(any(ClassicOperationListener.class));
     }
 
     @Test
@@ -2320,14 +2725,14 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_listenerReplacedAfterTheExecutorWasBuilt_takesTheBaselineBeforeOnSetup()
+    void testAfterTest_classicPathTesterIgnoresTheExecutorsListener_takesTheBaselineBeforeOnSetup()
             throws Exception
     {
-        // A @BeforeEach method given the tester as a parameter runs after the executor
-        // installed its listener, and may replace it - here with the no-op listener the
-        // CachingConnectionProvider pairing uses. onSetup() then never hands the executor its
-        // connection, so the baseline must be taken before onSetup() inserts the prep row, or
-        // the teardown that deletes it reads as a row count difference.
+        // A tester whose setOperationListener() ignores the listener the executor installs never
+        // hands the executor the connection onSetup() retrieves, so the baseline must be taken
+        // before onSetup() inserts the prep row, or the teardown that deletes it reads as a row
+        // count difference. The tester keeps the no-op listener, so the fixed in-memory
+        // connection stays open across the steps.
         final IDatabaseConnection database = InMemoryDatabaseConnection.create("PUBLIC");
         try
         {
@@ -2335,19 +2740,28 @@ class AnnotatedTestExecutorTest
             {
                 statement.execute("CREATE TABLE ACCOUNT (ID INT PRIMARY KEY)");
             }
+            database.getConfig().setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
             final DefaultTable account = new DefaultTable("ACCOUNT",
                     new Column[] {new Column("ID", DataType.INTEGER)});
             account.addRow(new Object[] {1});
-            final IDatabaseTester realTester = new DefaultDatabaseTester(database);
-            realTester.setDataSet(new DefaultDataSet(account));
-            realTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
-            final DbUnitRowCountCheck rowCountCheck =
-                    WithBareRowCountCheck.class.getAnnotation(DbUnitRowCountCheck.class);
-            final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                    AnnotatedTestExecutorTest.class, null, null, null, null, null, rowCountCheck);
+            final DefaultDatabaseTester listenerIgnoringTester = new DefaultDatabaseTester(database)
+            {
+                {
+                    super.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+                }
+
+                @Override
+                public void setOperationListener(final IOperationListener operationListener)
+                {
+                    // deliberately ignores the executor's listener
+                }
+            };
+            listenerIgnoringTester.setDataSet(new DefaultDataSet(account));
+            listenerIgnoringTester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+            final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                    .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
             final AnnotatedTestExecutor executor =
-                    new AnnotatedTestExecutor(configuration, realTester, null);
-            realTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+                    new AnnotatedTestExecutor(configuration, listenerIgnoringTester, null, false);
 
             executor.beforeTest();
             final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
@@ -2522,7 +2936,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, realTester, null);
+                new AnnotatedTestExecutor(configuration, realTester, null, false);
         executor.beforeTest();
 
         executor.afterTest(false);
@@ -2542,7 +2956,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, realTester, null);
+                new AnnotatedTestExecutor(configuration, realTester, null, false);
 
         executor.releaseIfAfterTestDidNotRun();
 
@@ -2563,7 +2977,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, realTester, null);
+                new AnnotatedTestExecutor(configuration, realTester, null, false);
         executor.beforeTest();
         final IOperationListener installedByTheTest = mock(IOperationListener.class);
         realTester.setOperationListener(installedByTheTest);
@@ -2616,18 +3030,18 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testGetConnection_expectedPath_doesNotOfferTheConnectionToTheTestersListener()
+    void testGetConnection_annotationDriven_doesNotOfferTheConnectionToTheTestersListener()
             throws Exception
     {
-        // The prep/expected path's connection is the test case's own and never goes through the
-        // tester's listener, so the tester's listener is not told about it.
+        // An annotated test's connection is the test case's own, which tells the tester's
+        // listener itself when it runs an operation, so the executor does not offer it too.
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
         final IOperationListener testersListener = mock(IOperationListener.class);
         final IDatabaseTester realTester = new DefaultDatabaseTester(connection);
         realTester.setOperationListener(testersListener);
-        final PrepAndExpectedTestCase injected = mock(PrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
         when(injected.getReusableConnection()).thenReturn(connection);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, realTester, injected);
@@ -2638,7 +3052,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testGetConnection_setupTeardownPathAnnotationDriven_offersTheConnectionOnceToTheTestersOwnListener()
+    void testGetConnection_classicPath_offersTheConnectionOnceToTheTestersOwnListener()
             throws Exception
     {
         // The tester's own listener, not the executor's wrapper of it: the wrapper would also
@@ -2653,7 +3067,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, realTester, null);
+                new AnnotatedTestExecutor(configuration, realTester, null, false);
 
         executor.getConnection();
 
@@ -2661,10 +3075,10 @@ class AnnotatedTestExecutorTest
         verify(connection, never()).createDataSet();
     }
 
-    // ---- ExecutorOperationListener: delegate ordering ----
+    // ---- ClassicOperationListener: delegate ordering ----
 
     @Test
-    void testConnectionRetrieved_delegateConfiguresDatabaseConfig_rowCountCheckSeesTheChange()
+    void testConnectionRetrieved_classicPathDelegateConfiguresDatabaseConfig_rowCountCheckSeesTheChange()
             throws Exception
     {
         // The tester's own, pre-existing IOperationListener is the documented place to
@@ -2698,7 +3112,7 @@ class AnnotatedTestExecutorTest
         when(tester.getOperationListener()).thenReturn(delegateListener);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
-        new AnnotatedTestExecutor(configuration, tester, null);
+        new AnnotatedTestExecutor(configuration, tester, null, false);
         final ArgumentCaptor<IOperationListener> installedListener =
                 ArgumentCaptor.forClass(IOperationListener.class);
         verify(tester).setOperationListener(installedListener.capture());
@@ -2726,9 +3140,9 @@ class AnnotatedTestExecutorTest
         executor.getConnection();
 
         assertThat(realConfig.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
-                .as("@DbUnitProperty values must be applied as soon as the connection is"
-                        + " resolved - e.g. before the row count check captures its baseline -"
-                        + " not only later, whenever onSetup()/onTearDown() happens to run.")
+                .as("@DbUnitProperty values must be on the connection as soon as it is"
+                        + " resolved, so its first use - an IDatabaseConnection parameter, the"
+                        + " row count check baseline or the setup operation - already sees them.")
                 .isEqualTo(50);
     }
 
@@ -2738,8 +3152,8 @@ class AnnotatedTestExecutorTest
     {
         final DbUnitConfig config =
                 WithPropertiesAndSetupNone.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitSetup setup =
-                WithPropertiesAndSetupNone.class.getAnnotation(DbUnitSetup.class);
+        final DbUnitSetUpOperation setup =
+                WithPropertiesAndSetupNone.class.getAnnotation(DbUnitSetUpOperation.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithPropertiesAndSetupNone.class, config, null, setup, null, null, null);
         final DatabaseConfig realConfig = new DatabaseConfig();
@@ -2753,35 +3167,10 @@ class AnnotatedTestExecutorTest
         assertThat(realConfig.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
                 .as("@DbUnitProperty values must reach the connection even when both the setup"
                         + " and teardown operations resolve to NONE - a connection is always"
-                        + " resolved once per setup/teardown-path test for the row count check baseline,"
-                        + " regardless of the configured operations, so there is no"
-                        + " configuration under which properties silently fail to apply.")
+                        + " resolved once per annotation-driven test, whatever the configured"
+                        + " operations, so there is no configuration under which properties"
+                        + " silently fail to apply.")
                 .isEqualTo(50);
-    }
-
-    @Test
-    void testBeforeTest_propertiesConfiguredWithNoneSetupAndTesterConnectionNull_doesNotThrow()
-            throws Exception
-    {
-        final DbUnitConfig config =
-                WithPropertiesAndSetupNone.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitSetup setup =
-                WithPropertiesAndSetupNone.class.getAnnotation(DbUnitSetup.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesAndSetupNone.class, config, null, setup, null, null, null);
-        when(tester.getConnection()).thenReturn(null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-
-        assertThatCode(() ->
-        {
-            executor.beforeTest();
-            executor.afterTest(false);
-        }).as("@DbUnitProperty values, a NONE setup operation, and a tester with no connection"
-                + " (a test double) together must be tolerated - the properties reach nothing,"
-                + " without a NullPointerException.")
-                .doesNotThrowAnyException();
-        verify(tester).onSetup();
     }
 
     @Test
@@ -2797,25 +3186,26 @@ class AnnotatedTestExecutorTest
                 new AnnotatedTestExecutor(configuration, tester, null);
 
         assertThatThrownBy(executor::getConnection)
-                .as("An invalid @DbUnitProperty value applied on the setup/teardown path - via"
-                        + " getConnection()/the installed listener, not"
-                        + " DefaultPrepAndExpectedTestCase's own setUpDatabaseConfig() - must"
-                        + " be reported clearly, not left as a raw DatabaseUnitException"
-                        + " surfacing from deep inside DatabaseConfig.")
+                .as("An invalid @DbUnitProperty value, applied by the test case when it acquires"
+                        + " the connection, must be reported clearly, not left as a raw"
+                        + " DatabaseUnitException surfacing from deep inside DatabaseConfig.")
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("@DbUnitProperty");
+                .hasMessageContaining("Failed to apply a databaseConfigProperties value")
+                .hasCauseInstanceOf(DatabaseUnitException.class);
     }
 
     @Test
     void testAfterTest_keptConnectionWithProperties_putsReplacedValuesBack() throws Exception
     {
         final DbUnitConfig config =
-                WithPropertiesOnKeptConnection.class.getAnnotation(DbUnitConfig.class);
+                WithProperties.class.getAnnotation(DbUnitConfig.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesOnKeptConnection.class, config, null, null, null, null, null);
+                .from(WithProperties.class, config, null, null, null, null, null);
         final DatabaseConfig realConfig = new DatabaseConfig();
         when(tester.getConnection()).thenReturn(connection);
         when(connection.getConfig()).thenReturn(realConfig);
+        when(tester.getOperationListener())
+                .thenReturn(IOperationListener.NO_OP_OPERATION_LISTENER);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, null);
         executor.beforeTest();
@@ -2831,59 +3221,18 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_testersListenerSetTheSamePropertyFirst_putsBackTheListenersValue()
-            throws Exception
-    {
-        final DbUnitConfig config =
-                WithPropertiesOnKeptConnection.class.getAnnotation(DbUnitConfig.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesOnKeptConnection.class, config, null, null, null, null, null);
-        final DatabaseConfig realConfig = new DatabaseConfig();
-        when(tester.getConnection()).thenReturn(connection);
-        when(connection.getConfig()).thenReturn(realConfig);
-        final IOperationListener testersListener = new IOperationListener()
-        {
-            @Override
-            public void connectionRetrieved(final IDatabaseConnection retrieved)
-            {
-                retrieved.getConfig().setProperty(DatabaseConfig.PROPERTY_BATCH_SIZE, 10);
-            }
-
-            @Override
-            public void operationSetUpFinished(final IDatabaseConnection retrieved)
-            {
-            }
-
-            @Override
-            public void operationTearDownFinished(final IDatabaseConnection retrieved)
-            {
-            }
-        };
-        when(tester.getOperationListener()).thenReturn(testersListener);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        executor.beforeTest();
-
-        executor.afterTest(false);
-
-        assertThat(realConfig.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
-                .as("The tester's own listener is the documented place to configure a"
-                        + " connection, so what it set - not dbUnit's default - is what the"
-                        + " @DbUnitProperty value replaced and what must be put back.")
-                .isEqualTo(10);
-    }
-
-    @Test
     void testReleaseIfAfterTestDidNotRun_keptConnectionWithPropertiesResolved_putsReplacedValuesBack()
             throws Exception
     {
         final DbUnitConfig config =
-                WithPropertiesOnKeptConnection.class.getAnnotation(DbUnitConfig.class);
+                WithProperties.class.getAnnotation(DbUnitConfig.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesOnKeptConnection.class, config, null, null, null, null, null);
+                .from(WithProperties.class, config, null, null, null, null, null);
         final DatabaseConfig realConfig = new DatabaseConfig();
         when(tester.getConnection()).thenReturn(connection);
         when(connection.getConfig()).thenReturn(realConfig);
+        when(tester.getOperationListener())
+                .thenReturn(IOperationListener.NO_OP_OPERATION_LISTENER);
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, null);
         executor.getConnection();
@@ -2898,27 +3247,25 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testGetConnection_expectedPathWithProperties_leavesApplyingAndRestoringToTheTestCase()
+    void testGetConnection_withProperties_leavesApplyingAndRestoringToTheTestCase()
             throws Exception
     {
         final DbUnitConfig config =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitConfig.class);
+                WithPropertiesAndCachingTestCase.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesAndExpected.class, config, null, null, expected, null, null);
+                WithPropertiesAndCachingTestCase.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
+                WithPropertiesAndCachingTestCase.class, config, null, null, expected, null, null);
         final DatabaseConfig realConfig = new DatabaseConfig();
         lenient().when(connection.getConfig()).thenReturn(realConfig);
-        final DefaultPrepAndExpectedTestCase mockTestCase =
-                mock(DefaultPrepAndExpectedTestCase.class);
-        when(mockTestCase.getReusableConnection()).thenReturn(connection);
+        when(tester.getConnection()).thenReturn(connection);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, mockTestCase);
+                new AnnotatedTestExecutor(configuration, tester, null);
 
         executor.getConnection();
 
         assertThat(realConfig.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
-                .as("On the prep/expected path the test case applies the values to the"
+                .as("On an annotated test the test case applies the values to the"
                         + " connection it owns and puts them back when it finishes; the executor"
                         + " applying them as well would record the test case's values as the"
                         + " ones to restore and leave them on the connection.")
@@ -2926,38 +3273,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_testersListenerWrappedMidTest_finishedExecutorsListenerAppliesNothingLater()
-            throws Exception
-    {
-        final DbUnitConfig config =
-                WithPropertiesOnKeptConnection.class.getAnnotation(DbUnitConfig.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesOnKeptConnection.class, config, null, null, null, null, null);
-        final DatabaseConfig realConfig = new DatabaseConfig();
-        when(tester.getConnection()).thenReturn(connection);
-        when(connection.getConfig()).thenReturn(realConfig);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        final ArgumentCaptor<IOperationListener> installed =
-                ArgumentCaptor.forClass(IOperationListener.class);
-        verify(tester).setOperationListener(installed.capture());
-        final IOperationListener wrapper =
-                new ConnectionPreservingOperationListener(installed.getValue());
-        when(tester.getOperationListener()).thenReturn(wrapper);
-        executor.beforeTest();
-        executor.afterTest(false);
-
-        wrapper.connectionRetrieved(connection);
-
-        assertThat(realConfig.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
-                .as("A test that wrapped the tester's listener keeps the finished executor's"
-                        + " listener in the chain; it must not apply that test's values to the"
-                        + " next test's connection, where nothing would put them back.")
-                .isEqualTo(new DatabaseConfig().getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE));
-    }
-
-    @Test
-    void testGetConnection_expectedPathBeforeBeforeTest_connectionAlreadyHasTheAnnotationProperties()
+    void testGetConnection_beforeBeforeTest_connectionAlreadyHasTheAnnotationProperties()
             throws Exception
     {
         final DbUnitConfig config =
@@ -2970,10 +3286,8 @@ class AnnotatedTestExecutorTest
         when(tester.getConnection()).thenReturn(connection);
         when(connection.getConfig()).thenReturn(realConfig);
         stubOpenJdbcConnection();
-        final DefaultPrepAndExpectedTestCase testCase =
-                new DefaultPrepAndExpectedTestCase(new FlatXmlDataFileLoader(), tester);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, testCase);
+                new AnnotatedTestExecutor(configuration, tester, null);
 
         executor.getConnection();
 
@@ -2984,7 +3298,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testReleaseIfAfterTestDidNotRun_expectedPathTestCaseWithOwnPropertiesAndEarlyConnection_putsReplacedValuesBack()
+    void testReleaseIfAfterTestDidNotRun_testCaseWithOwnPropertiesAndEarlyConnection_putsReplacedValuesBack()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
@@ -3043,118 +3357,31 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_restoringTesterStateFails_stillUndoesTheTestCaseConfiguration()
-            throws Exception
-    {
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, setup, expected, null, null);
-        // A DefaultPrepAndExpectedTestCase mock, so the properties accessors count as overridden.
-        final DefaultPrepAndExpectedTestCase injected = mock(DefaultPrepAndExpectedTestCase.class);
-        doNothing().doThrow(new IllegalStateException("Restore failed on purpose.")).when(tester)
-                .setSetUpOperation(any());
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, injected);
-        executor.beforeTest();
-
-        assertThatThrownBy(() -> executor.afterTest(false))
-                .as("The tester state restore failure must surface.")
-                .isInstanceOf(IllegalStateException.class);
-
-        verify(injected).setDatabaseConfigProperties(null);
-    }
-
-    @Test
-    void testConstructor_secondExecutorSharesTesterAlreadyWrappingProperties_appliesPropertiesOnlyOnce()
-            throws Exception
-    {
-        final DbUnitConfig config = WithProperties.class.getAnnotation(DbUnitConfig.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithProperties.class, config, null, null, null, null, null);
-        final DatabaseConfig realConfig = spy(new DatabaseConfig());
-        when(connection.getConfig()).thenReturn(realConfig);
-        final IOperationListener originalListener = mock(IOperationListener.class);
-        when(tester.getOperationListener()).thenReturn(originalListener);
-        final ArgumentCaptor<IOperationListener> listenerCaptor =
-                ArgumentCaptor.forClass(IOperationListener.class);
-
-        new AnnotatedTestExecutor(configuration, tester, null);
-        verify(tester).setOperationListener(listenerCaptor.capture());
-        when(tester.getOperationListener()).thenReturn(listenerCaptor.getValue());
-
-        new AnnotatedTestExecutor(configuration, tester, null);
-        verify(tester, times(2)).setOperationListener(listenerCaptor.capture());
-
-        listenerCaptor.getValue().connectionRetrieved(connection);
-
-        // The second executor's wrapper must delegate straight through to the tester's
-        // original listener instead of nesting on top of the first executor's wrapper, so a
-        // shared tester does not grow one listener layer - and one redundant property
-        // application - per test.
-        verify(realConfig, times(1)).setPropertiesByString(any());
-        verify(originalListener).connectionRetrieved(connection);
-    }
-
-    @Test
-    void testBeforeTest_expectedPathWithProperties_appliesPropertiesToInjectedTestCase()
+    void testBeforeTest_withProperties_appliesPropertiesToTheBuiltTestCase()
             throws Exception
     {
         final DbUnitConfig config =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitConfig.class);
+                WithPropertiesAndRecordingTestCase.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesAndExpected.class, config, null, null, expected, null, null);
-        // A DefaultPrepAndExpectedTestCase mock, not a bare interface mock: Mockito's default
-        // answer calls the interface's own no-op default methods (setDatabaseConfigProperties()
-        // among them) rather than overriding them, so a bare PrepAndExpectedTestCase mock is
-        // indistinguishable from a genuinely non-overriding implementation - see
-        // applyDatabaseConfigProperties()'s IllegalStateException tests below for that case.
-        final DefaultPrepAndExpectedTestCase mockTestCase =
-                mock(DefaultPrepAndExpectedTestCase.class);
+                WithPropertiesAndRecordingTestCase.class.getAnnotation(DbUnitExpected.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
+                WithPropertiesAndRecordingTestCase.class, config, null, null, expected, null,
+                null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, mockTestCase);
+                new AnnotatedTestExecutor(configuration, tester, null);
 
         executor.beforeTest();
 
-        final ArgumentCaptor<Properties> captor = ArgumentCaptor.forClass(Properties.class);
-        verify(mockTestCase).setDatabaseConfigProperties(captor.capture());
-        assertThat(captor.getValue().getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
-                .as("@DbUnitProperty values must reach the prep/expected path's injected"
-                        + " PrepAndExpectedTestCase - the setup/teardown path's"
-                        + " installOperationListener() is never triggered by"
-                        + " setupData()/verifyData()/cleanupData().")
+        final Properties applied = RecordingPrepAndExpectedTestCase.instance
+                .getDatabaseConfigProperties();
+        assertThat(applied.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
+                .as("@DbUnitProperty values must reach the PrepAndExpectedTestCase itself, as"
+                        + " the executor installs no listener on the tester to apply them.")
                 .isEqualTo("50");
     }
 
     @Test
-    void testBeforeTest_expectedPathPropertiesConfiguredAndTestCaseDoesNotOverrideSetter_throwsIllegalStateException()
-            throws Exception
-    {
-        final DbUnitConfig config =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithPropertiesAndExpected.class, config, null, null, expected, null, null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-
-        assertThatThrownBy(executor::beforeTest)
-                .as("@DbUnitProperty values the injected test case cannot apply must fail"
-                        + " loudly, since the prep/expected path has no other route to the"
-                        + " connection at all - a silent no-op here would leave them applied"
-                        + " nowhere.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("@DbUnitProperty")
-                .hasMessageContaining(RecordingPrepAndExpectedTestCase.class.getName());
-    }
-
-    @Test
-    void testBeforeTest_expectedPathSubclassOverridesSetUpDatabaseConfig_warnsPropertiesMayNotApply()
+    void testBeforeTest_subclassOverridesSetUpDatabaseConfig_warnsPropertiesMayNotApply()
             throws Exception
     {
         // A DefaultPrepAndExpectedTestCase subclass overriding setUpDatabaseConfig() - the
@@ -3162,17 +3389,16 @@ class AnnotatedTestExecutorTest
         // override calls super.setUpDatabaseConfig(config), since that hook is where they are
         // applied. Reflection cannot see whether super is called, so warn rather than fail.
         final DbUnitConfig config =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitConfig.class);
+                WithPropertiesAndOverridingTestCase.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitExpected.class);
+                WithPropertiesAndOverridingTestCase.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithPropertiesAndExpected.class, config, null, null, expected, null, null);
-        final PrepAndExpectedTestCase overriding =
-                new OverridesSetUpDatabaseConfigTestCase(tester);
+                WithPropertiesAndOverridingTestCase.class, config, null, null, expected, null,
+                null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, overriding);
+                new AnnotatedTestExecutor(configuration, tester, null);
         final Logger configurerLogger =
-                (Logger) LoggerFactory.getLogger(InjectedTestCaseConfigurer.class);
+                (Logger) LoggerFactory.getLogger(TestCaseConfigurer.class);
         final ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         configurerLogger.addAppender(appender);
@@ -3195,22 +3421,22 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathDefaultTestCaseWithProperties_doesNotWarnAboutSetUpDatabaseConfig()
+    void testBeforeTest_defaultTestCaseWithProperties_doesNotWarnAboutSetUpDatabaseConfig()
             throws Exception
     {
         // A plain DefaultPrepAndExpectedTestCase (no setUpDatabaseConfig override) applies
         // @DbUnitProperty values through its own setUpDatabaseConfig - no trap, no warning.
         final DbUnitConfig config =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitConfig.class);
+                WithPropertiesAndRecordingTestCase.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithPropertiesAndExpected.class.getAnnotation(DbUnitExpected.class);
+                WithPropertiesAndRecordingTestCase.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithPropertiesAndExpected.class, config, null, null, expected, null, null);
-        final DefaultPrepAndExpectedTestCase plain = mock(DefaultPrepAndExpectedTestCase.class);
+                WithPropertiesAndRecordingTestCase.class, config, null, null, expected, null,
+                null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, plain);
+                new AnnotatedTestExecutor(configuration, tester, null);
         final Logger configurerLogger =
-                (Logger) LoggerFactory.getLogger(InjectedTestCaseConfigurer.class);
+                (Logger) LoggerFactory.getLogger(TestCaseConfigurer.class);
         final ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         configurerLogger.addAppender(appender);
@@ -3230,63 +3456,35 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathNoPropertiesAndTestCaseDoesNotOverrideSetter_doesNotThrow()
-            throws Exception
-    {
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-
-        assertThatCode(executor::beforeTest)
-                .as("No @DbUnitProperty values configured means nothing for a non-overriding"
-                        + " test case to fail to apply.")
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    void testBeforeTest_expectedPathWithFailureHandler_appliesToInjectedTestCase()
+    void testBeforeTest_withFailureHandler_appliesToTheBuiltTestCase()
             throws Exception
     {
         final DbUnitConfig config =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitConfig.class);
+                WithFailureHandlerAndRecordingTestCase.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitExpected.class);
+                WithFailureHandlerAndRecordingTestCase.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithFailureHandlerAndExpected.class, config, null, null, expected, null, null);
-        // A DefaultPrepAndExpectedTestCase mock, not a bare interface mock: Mockito's default
-        // answer calls the interface's own no-op default methods (setFailureHandler() among
-        // them) rather than overriding them, so a bare PrepAndExpectedTestCase mock is
-        // indistinguishable from a genuinely non-overriding implementation - see
-        // applyFailureHandler()'s IllegalStateException tests below for that case.
-        final DefaultPrepAndExpectedTestCase mockTestCase =
-                mock(DefaultPrepAndExpectedTestCase.class);
+                WithFailureHandlerAndRecordingTestCase.class, config, null, null, expected, null,
+                null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, mockTestCase);
+                new AnnotatedTestExecutor(configuration, tester, null);
 
         executor.beforeTest();
 
-        final ArgumentCaptor<FailureHandler> captor =
-                ArgumentCaptor.forClass(FailureHandler.class);
-        verify(mockTestCase).setFailureHandler(captor.capture());
-        assertThat(captor.getValue())
-                .as("@DbUnitConfig.failureHandler() must be applied to the prep/expected"
-                        + " path's injected PrepAndExpectedTestCase.")
+        assertThat(RecordingPrepAndExpectedTestCase.instance.getFailureHandler())
+                .as("@DbUnitConfig.failureHandler() must be applied to the built"
+                        + " PrepAndExpectedTestCase.")
                 .isInstanceOf(DiffCollectingFailureHandler.class);
     }
 
     @Test
-    void testBeforeTest_expectedPathNoFailureHandler_leavesTheInstancesOwnHandlerAlone()
+    void testBeforeTest_noFailureHandler_leavesTheInstancesOwnHandlerAlone()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase mockTestCase =
-                mock(PrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase mockTestCase = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, mockTestCase);
 
@@ -3299,50 +3497,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathFailureHandlerConfiguredAndTestCaseDoesNotOverrideSetter_throwsIllegalStateException()
-            throws Exception
-    {
-        final DbUnitConfig config =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithFailureHandlerAndExpected.class, config, null, null, expected, null,
-                        null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-
-        assertThatThrownBy(executor::beforeTest)
-                .as("A DbUnitConfig.failureHandler() the injected DbUnitTestCase cannot apply"
-                        + " must fail loudly, since it would otherwise silently keep dbUnit's"
-                        + " own default handler instead.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("failureHandler")
-                .hasMessageContaining(RecordingPrepAndExpectedTestCase.class.getName());
-    }
-
-    @Test
-    void testBeforeTest_expectedPathNoFailureHandlerAndTestCaseDoesNotOverrideSetter_doesNotThrow()
-            throws Exception
-    {
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-
-        assertThatCode(executor::beforeTest)
-                .as("No DbUnitConfig.failureHandler() configured means there is nothing for a"
-                        + " non-overriding test case to fail to apply, so this must not throw.")
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    void testBeforeTest_expectedPathWithRowCountCheck_appliesOverrideToInjectedTestCase()
+    void testBeforeTest_withRowCountCheck_appliesOverrideToInjectedTestCase()
             throws Exception
     {
         final DbUnitExpected expected =
@@ -3358,8 +3513,7 @@ class AnnotatedTestExecutorTest
         // PrepAndExpectedTestCase mock is indistinguishable from a genuinely non-overriding
         // implementation - see applyRowCountCheckOverride()'s IllegalStateException test below
         // for that case.
-        final DefaultPrepAndExpectedTestCase mockTestCase =
-                mock(DefaultPrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase mockTestCase = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, mockTestCase);
 
@@ -3369,7 +3523,7 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathRowCountCheckAndTesterConnectionNull_stillAppliesOverrideWithoutResolvingConnection()
+    void testBeforeTest_rowCountCheckAndTesterConnectionNull_stillAppliesOverrideWithoutResolvingConnection()
             throws Exception
     {
         final DbUnitExpected expected =
@@ -3379,8 +3533,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
                 WithExpectedAndRowCountCheck.class, null, null, null, expected, null,
                 rowCountCheck);
-        final DefaultPrepAndExpectedTestCase mockTestCase =
-                mock(DefaultPrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase mockTestCase = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, mockTestCase);
 
@@ -3395,39 +3548,13 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathRowCountCheckDeclaredAndTestCaseDoesNotOverrideSetter_throwsIllegalStateException()
-            throws Exception
-    {
-        final DbUnitExpected expected =
-                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitExpected.class);
-        final DbUnitRowCountCheck rowCountCheck =
-                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitRowCountCheck.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithExpectedAndRowCountCheck.class, null, null, null, expected, null,
-                rowCountCheck);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-
-        assertThatThrownBy(executor::beforeTest)
-                .as("@DbUnitRowCountCheck declared on a test case that cannot apply the"
-                        + " override must fail loudly, since the check would otherwise"
-                        + " silently never run for this test at all.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("DbUnitRowCountCheck")
-                .hasMessageContaining(RecordingPrepAndExpectedTestCase.class.getName());
-    }
-
-    @Test
-    void testBeforeTest_expectedPathNoRowCountCheck_neverTouchesTheOverride()
+    void testBeforeTest_noRowCountCheck_neverTouchesTheOverride()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase mockTestCase =
-                mock(PrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase mockTestCase = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, mockTestCase);
 
@@ -3438,14 +3565,13 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_expectedPathNoProperties_leavesTheInstancesOwnPropertiesAlone()
+    void testBeforeTest_noProperties_leavesTheInstancesOwnPropertiesAlone()
             throws Exception
     {
         final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase mockTestCase =
-                mock(PrepAndExpectedTestCase.class);
+        final DefaultPrepAndExpectedTestCase mockTestCase = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, mockTestCase);
 
@@ -3455,55 +3581,45 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testAfterTest_expectedPathDeclaredFailureHandlerOnSharedInstance_restoresTheInstancesOwn()
+    void testAfterTest_rowCountCheckOnSharedInstance_clearsTheOverrideForTheNextMethod()
             throws Exception
     {
-        final DbUnitConfig config =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithFailureHandlerAndExpected.class, config, null, null, expected, null,
-                        null);
+                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitExpected.class);
+        final DbUnitRowCountCheck rowCountCheck =
+                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitRowCountCheck.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
+                WithExpectedAndRowCountCheck.class, null, null, null, expected, null,
+                rowCountCheck);
         final DefaultPrepAndExpectedTestCase shared = spy(
                 new DefaultPrepAndExpectedTestCase(new FlatXmlDataFileLoader(), tester, true));
-        final FailureHandler ownHandler = new DefaultFailureHandler();
-        shared.setFailureHandler(ownHandler);
         doNothing().when(shared).configureTest(any(PrepAndExpectedTestData.class));
         doNothing().when(shared).preTest();
         doNothing().when(shared).postTest(anyBoolean());
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, shared);
-
         executor.beforeTest();
-
-        assertThat(shared.getFailureHandler())
-                .as("The declared handler is in effect for the test.")
-                .isInstanceOf(DiffCollectingFailureHandler.class);
+        verify(shared).setRowCountCheckOverride(true, new String[0]);
+        verify(shared, never()).clearRowCountCheckOverride();
 
         executor.afterTest(false);
 
-        assertThat(shared.getFailureHandler())
-                .as("A shared instance gets its own handler back, so the next method does not"
-                        + " inherit this method's.")
-                .isSameAs(ownHandler);
+        verify(shared).clearRowCountCheckOverride();
     }
 
     @Test
-    void testAfterTest_expectedPathPostTestFailsOnSharedInstance_stillRestoresTheInstancesOwn()
+    void testAfterTest_postTestFailsOnSharedInstance_stillClearsTheRowCountCheckOverride()
             throws Exception
     {
-        final DbUnitConfig config =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithFailureHandlerAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithFailureHandlerAndExpected.class, config, null, null, expected, null,
-                        null);
+                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitExpected.class);
+        final DbUnitRowCountCheck rowCountCheck =
+                WithExpectedAndRowCountCheck.class.getAnnotation(DbUnitRowCountCheck.class);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
+                WithExpectedAndRowCountCheck.class, null, null, null, expected, null,
+                rowCountCheck);
         final DefaultPrepAndExpectedTestCase shared = spy(
                 new DefaultPrepAndExpectedTestCase(new FlatXmlDataFileLoader(), tester, true));
-        final FailureHandler ownHandler = new DefaultFailureHandler();
-        shared.setFailureHandler(ownHandler);
         doNothing().when(shared).configureTest(any(PrepAndExpectedTestData.class));
         doNothing().when(shared).preTest();
         doThrow(new AssertionError("verify boom")).when(shared).postTest(anyBoolean());
@@ -3513,260 +3629,7 @@ class AnnotatedTestExecutorTest
 
         assertThatThrownBy(() -> executor.afterTest(false)).isInstanceOf(AssertionError.class);
 
-        assertThat(shared.getFailureHandler())
-                .as("The instance's own handler is restored even when postTest() failed.")
-                .isSameAs(ownHandler);
-    }
-
-    @Test
-    void testBeforeTest_expectedPathInjectedTestCaseWithDataFileLoader_appliesToInjectedInstance()
-            throws Exception
-    {
-        final DbUnitConfig config =
-                WithDataFileLoaderAndExpected.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected =
-                WithDataFileLoaderAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithDataFileLoaderAndExpected.class, config, null, null, expected, null, null);
-        // A DefaultPrepAndExpectedTestCase mock, not a bare interface mock: Mockito's default
-        // answer calls the interface's own no-op default methods (setDataFileLoader() among
-        // them) rather than overriding them, so a bare PrepAndExpectedTestCase mock is
-        // indistinguishable from a genuinely non-overriding implementation - see
-        // applyDataFileLoader()'s IllegalStateException test below for that case.
-        final DefaultPrepAndExpectedTestCase mockTestCase =
-                mock(DefaultPrepAndExpectedTestCase.class);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, mockTestCase);
-
-        executor.beforeTest();
-
-        // A @DbUnitTestCase-injected PrepAndExpectedTestCase must receive
-        // @DbUnitConfig.dataFileLoader() the same way a freshly-constructed instance already
-        // receives it through its constructor - otherwise a @DbUnitTestCase field built with
-        // the no-arg constructor fails every test with "dataFileLoader is null".
-        verify(mockTestCase).setDataFileLoader(any(FlatXmlDataFileLoader.class));
-    }
-
-    @Test
-    void testBeforeTest_expectedPathDataFileLoaderConfiguredAndTestCaseDoesNotOverrideSetter_throwsIllegalStateException()
-            throws Exception
-    {
-        final DbUnitConfig config =
-                WithDataFileLoaderAndExpected.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected =
-                WithDataFileLoaderAndExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithDataFileLoaderAndExpected.class, config, null, null, expected, null,
-                        null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-
-        assertThatThrownBy(executor::beforeTest)
-                .as("A DbUnitConfig.dataFileLoader() the injected test case cannot apply must"
-                        + " fail loudly instead of silently loading with whatever loader it"
-                        + " was already constructed with.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("dataFileLoader")
-                .hasMessageContaining(RecordingPrepAndExpectedTestCase.class.getName());
-    }
-
-    @Test
-    void testBeforeTest_expectedPathDefaultDataFileLoaderAndTestCaseDoesNotOverrideSetter_doesNotThrow()
-            throws Exception
-    {
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-
-        assertThatCode(executor::beforeTest)
-                .as("The default DbUnitConfig.dataFileLoader() means nothing for a"
-                        + " non-overriding test case to fail to apply.")
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    void testBeforeTest_expectedPathInjectedTestCaseWithCloseConnectionAfterTestFalse_appliesToInjectedInstance()
-            throws Exception
-    {
-        final DbUnitConfig config = WithCloseConnectionAfterTestFalseAndExpected.class
-                .getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected = WithCloseConnectionAfterTestFalseAndExpected.class
-                .getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithCloseConnectionAfterTestFalseAndExpected.class, config, null, null, expected,
-                null, null);
-        final PrepAndExpectedTestCase mockTestCase =
-                mock(PrepAndExpectedTestCase.class);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, mockTestCase);
-
-        executor.beforeTest();
-
-        // A @DbUnitTestCase-injected PrepAndExpectedTestCase must receive
-        // @DbUnitConfig.closeConnectionAfterTest() the same way a freshly-constructed instance
-        // already receives it through its constructor - otherwise a shared
-        // CachingConnectionProvider connection gets closed out from under other tests.
-        verify(mockTestCase).setCloseConnectionAfterTest(false);
-    }
-
-    @Test
-    void testBeforeTest_closeConnectionAfterTestFalseAndTestCaseDoesNotOverrideSetter_logsWarning()
-            throws Exception
-    {
-        final DbUnitConfig config = WithCloseConnectionAfterTestFalseAndExpected.class
-                .getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected = WithCloseConnectionAfterTestFalseAndExpected.class
-                .getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                WithCloseConnectionAfterTestFalseAndExpected.class, config, null, null, expected,
-                null, null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-        final Logger configurerLogger =
-                (Logger) LoggerFactory.getLogger(InjectedTestCaseConfigurer.class);
-        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        configurerLogger.addAppender(appender);
-        try
-        {
-            // Unlike the other @DbUnitConfig-driven setters, this executor's own connection
-            // still honors closeConnectionAfterTest regardless, so this must not throw - only
-            // warn - even though the injected test case cannot apply it to its own connection.
-            executor.beforeTest();
-
-            assertThat(appender.list)
-                    .as("A DbUnitConfig.closeConnectionAfterTest() the injected test case"
-                            + " cannot apply must log a warning naming it, since a shared"
-                            + " connection could otherwise be closed out from under other"
-                            + " tests with no diagnostic at all.")
-                    .hasSize(1);
-            assertThat(appender.list.get(0).getLevel())
-                    .as("Must log at WARN, not throw - see the test's leading comment.")
-                    .isEqualTo(Level.WARN);
-            assertThat(appender.list.get(0).getFormattedMessage())
-                    .contains(RecordingPrepAndExpectedTestCase.class.getName());
-        } finally
-        {
-            configurerLogger.detachAppender(appender);
-        }
-    }
-
-    @Test
-    void testBeforeTest_closeConnectionAfterTestDefaultAndTestCaseDoesNotOverrideSetter_doesNotLogWarning()
-            throws Exception
-    {
-        final DbUnitExpected expected = WithExpected.class.getAnnotation(DbUnitExpected.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithExpected.class, null, null, null, expected, null, null);
-        final PrepAndExpectedTestCase nonOverridingTestCase =
-                new RecordingPrepAndExpectedTestCase(mock(DataFileLoader.class), tester, true);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, nonOverridingTestCase);
-        final Logger configurerLogger =
-                (Logger) LoggerFactory.getLogger(InjectedTestCaseConfigurer.class);
-        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        configurerLogger.addAppender(appender);
-        try
-        {
-            executor.beforeTest();
-
-            assertThat(appender.list)
-                    .as("The default DbUnitConfig.closeConnectionAfterTest() (true) means"
-                            + " nothing for a non-overriding test case to fail to apply, so"
-                            + " this must not warn.")
-                    .isEmpty();
-        } finally
-        {
-            configurerLogger.detachAppender(appender);
-        }
-    }
-
-    @Test
-    void testBeforeTest_setupDeclaredWithoutPrepFiles_appliesOperationWithoutChangingDataSet()
-            throws Exception
-    {
-        stubDisabledConnection();
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithSetupNoPrep.class, null, null, setup, null, null, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-
-        executor.beforeTest();
-
-        verify(tester, never()).setDataSet(any());
-        verify(tester).setSetUpOperation(DatabaseOperation.NONE);
-        verify(tester).onSetup();
-    }
-
-    @Test
-    void testBeforeTest_bareSetupNoPrepAndTesterHasNoDataset_warnsBeforeOnSetup()
-            throws Exception
-    {
-        final DbUnitSetup setup = WithBareSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithBareSetupNoPrep.class, null, null, setup, null, null, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        final Logger lifecycleLogger =
-                (Logger) LoggerFactory.getLogger(SetupTeardownLifecycle.class);
-        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        lifecycleLogger.addAppender(appender);
-        try
-        {
-            executor.beforeTest();
-
-            assertThat(appender.list)
-                    .filteredOn(event -> event.getLevel() == Level.WARN)
-                    .as("A bare @DbUnitSetup (resolves to CLEAN_INSERT) with no @DbUnitPrep and"
-                            + " no dataset on the tester must warn - a built-in tester will fail"
-                            + " in onSetup() - not fail silently or throw (a custom tester or"
-                            + " test double may legitimately source its dataset elsewhere).")
-                    .hasSize(1)
-                    .allSatisfy(event -> assertThat(event.getFormattedMessage())
-                            .contains("@DbUnitSetup").contains("NONE"));
-        } finally
-        {
-            lifecycleLogger.detachAppender(appender);
-        }
-    }
-
-    @Test
-    void testBeforeTest_setupNoneNoPrepAndTesterHasNoDataset_doesNotWarn() throws Exception
-    {
-        final DbUnitSetup setup = WithSetupNoPrep.class.getAnnotation(DbUnitSetup.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithSetupNoPrep.class, null, null, setup, null, null, null);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, tester, null);
-        final Logger lifecycleLogger =
-                (Logger) LoggerFactory.getLogger(SetupTeardownLifecycle.class);
-        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        lifecycleLogger.addAppender(appender);
-        try
-        {
-            executor.beforeTest();
-
-            assertThat(appender.list)
-                    .filteredOn(event -> event.getLevel() == Level.WARN)
-                    .as("@DbUnitSetup(operation = NONE) with no dataset is the documented"
-                            + " suppress-the-tester's-dataset case and must not warn.")
-                    .isEmpty();
-        } finally
-        {
-            lifecycleLogger.detachAppender(appender);
-        }
+        verify(shared).clearRowCountCheckOverride();
     }
 
     // ---- row count check baseline: piggybacking on onSetup()'s own connection ----
@@ -3797,7 +3660,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, realTester, null);
+                new AnnotatedTestExecutor(configuration, realTester, null, false);
 
         executor.beforeTest();
         executor.afterTest(false);
@@ -3813,18 +3676,16 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeAndAfterTest_multiplePrepFilesOnPiggybackEligibleTester_stillResolvesExactlyOneConnection()
+    void testBeforeAndAfterTest_annotationDrivenMultiplePrepFiles_resolvesExactlyOneConnection()
             throws Exception
     {
         // Combining two @DbUnitPrep files reads the connection's
-        // FEATURE_CASE_SENSITIVE_TABLE_NAMES - but on a real AbstractDatabaseTester whose own
-        // onSetup() retrieves a connection the row count baseline can piggyback on, resolving
-        // one here just for that feature would rule the piggyback out and cost a fresh-connection
-        // tester (a plain JdbcDatabaseTester) a second physical connection every test. So the
-        // multi-file combine yields to the piggyback and is finished with the case sensitivity of
-        // the connection onSetup() retrieves - off here, so it merges prep.xml's ACCOUNT and
-        // prep-lowercase.xml's account into one table and CLEAN_INSERT against the single
-        // pre-created ACCOUNT table succeeds - and exactly one connection is resolved.
+        // FEATURE_CASE_SENSITIVE_TABLE_NAMES. The test case reads it from the one connection it
+        // keeps for the whole test, so combining costs no connection of its own, which a
+        // fresh-connection tester (a plain JdbcDatabaseTester) would pay with a second physical
+        // connection every test. Case sensitivity is off here, so prep.xml's ACCOUNT and
+        // prep-lowercase.xml's account merge into one table and CLEAN_INSERT against the single
+        // pre-created ACCOUNT table succeeds.
         final IDatabaseConnection sharedConnection = InMemoryDatabaseConnection.create("PUBLIC");
         try
         {
@@ -3852,9 +3713,9 @@ class AnnotatedTestExecutorTest
             executor.afterTest(false);
 
             assertThat(getConnectionCalls.get())
-                    .as("A multi-file @DbUnitPrep combine must not resolve a second connection"
-                            + " just to read FEATURE_CASE_SENSITIVE_TABLE_NAMES when onSetup() is"
-                            + " about to retrieve one the row count baseline can piggyback on.")
+                    .as("Combining several @DbUnitPrep files must read the case sensitivity"
+                            + " from the connection the test case keeps for the test, not resolve"
+                            + " a second one.")
                     .isEqualTo(1);
         } finally
         {
@@ -3863,15 +3724,13 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeAndAfterTest_multiplePrepFilesCaseSensitiveOnPiggybackEligibleTester_doesNotMergeDifferentlyCasedTables()
+    void testBeforeAndAfterTest_annotationDrivenMultiplePrepFilesCaseSensitive_keepsTheTablesApartOnOneConnection()
             throws Exception
     {
-        // The route the row count baseline takes must not change how @DbUnitPrep files merge:
-        // a tester whose onSetup() retrieves the connection on its own has none resolved when
-        // the datasets are combined, so the combine is finished once onSetup() reports the
-        // connection, with the case sensitivity that connection has - here on, which keeps
-        // prep.xml's ACCOUNT and prep-lowercase.xml's account as two tables - and still with
-        // exactly one connection.
+        // With case sensitive table names on, combining the two @DbUnitPrep files keeps
+        // prep.xml's ACCOUNT and prep-lowercase.xml's account as two tables, and the setup
+        // operation runs on that dataset - with exactly one connection, the one the test case
+        // keeps for the whole test.
         final IDatabaseConnection sharedConnection = InMemoryDatabaseConnection.create("PUBLIC");
         try
         {
@@ -3914,13 +3773,10 @@ class AnnotatedTestExecutorTest
 
             assertThat(datasetOperatedOn.get().getTableNames())
                     .as("With case sensitive table names on, the setup operation must run on a"
-                            + " dataset that keeps the two differently cased tables apart, as"
-                            + " it does when a connection was resolved before the files were"
-                            + " combined.")
+                            + " dataset that keeps the two differently cased tables apart.")
                     .containsExactlyInAnyOrder("ACCOUNT", "account");
             assertThat(getConnectionCalls.get())
-                    .as("Finishing the combine with the connection onSetup() retrieves must not"
-                            + " resolve another one.")
+                    .as("Reading the case sensitivity must not resolve a second connection.")
                     .isEqualTo(1);
         } finally
         {
@@ -3929,47 +3785,67 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_piggybackTrustedButTesterSwallowsTheListener_safetyNetCapturesBaselineAfterOnSetup()
+    void testAfterTest_classicPathTrustedPiggybackNeverFires_safetyNetBaselineCatchesALeakedRow()
             throws Exception
     {
-        // canPiggybackBaselineOn() trusts a real AbstractDatabaseTester that does not override
-        // onSetup() - but this one swallows setOperationListener(), so the executor's wrapper is
-        // never installed and onSetup()'s executeOperation() notifies a fresh DefaultOperationListener
-        // instead. The prediction was wrong; the after-onSetup() safety net must still leave a
-        // baseline captured rather than silently skip the check.
-        final AbstractDatabaseTester listenerSwallowingTester = new AbstractDatabaseTester()
+        // ClassicRowCountCheck.canPiggybackBaselineOn() trusts a real AbstractDatabaseTester
+        // that keeps the executor's listener, does not override onSetup() and has a setup
+        // operation other than NONE. This tester breaks that contract: its setup operation is
+        // CLEAN_INSERT when the executor asks and NONE once onSetup() runs, so onSetup()
+        // retrieves no connection and the piggyback never fires. The safety net after onSetup()
+        // must still capture a baseline, or the row the test leaves behind goes unnoticed.
+        final IDatabaseConnection database = InMemoryDatabaseConnection.create("PUBLIC");
+        try
         {
-            @Override
-            public void setOperationListener(final IOperationListener operationListener)
+            try (Statement statement = database.getConnection().createStatement())
             {
-                // deliberately drops the executor's wrapper
+                statement.execute("CREATE TABLE ACCOUNT (ID INT PRIMARY KEY)");
             }
-
-            @Override
-            public IDatabaseConnection getConnection() throws Exception
+            database.getConfig().setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+            final AtomicInteger setUpOperationCalls = new AtomicInteger();
+            final AbstractDatabaseTester contractBreakingTester = new AbstractDatabaseTester()
             {
-                return InMemoryDatabaseConnection.create("PUBLIC");
-            }
-        };
-        listenerSwallowingTester.setDataSet(new DefaultDataSet());
-        final DbUnitRowCountCheck rowCountCheck =
-                WithBareRowCountCheck.class.getAnnotation(DbUnitRowCountCheck.class);
-        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration.from(
-                AnnotatedTestExecutorTest.class, null, null, null, null, null, rowCountCheck);
-        final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, listenerSwallowingTester, null);
+                @Override
+                public IDatabaseConnection getConnection()
+                {
+                    return database;
+                }
 
-        assertThatCode(() ->
-        {
+                @Override
+                public DatabaseOperation getSetUpOperation()
+                {
+                    return setUpOperationCalls.getAndIncrement() == 0
+                            ? DatabaseOperation.CLEAN_INSERT
+                            : DatabaseOperation.NONE;
+                }
+            };
+            contractBreakingTester
+                    .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+            contractBreakingTester.setDataSet(new DefaultDataSet());
+            final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                    .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
+            final AnnotatedTestExecutor executor =
+                    new AnnotatedTestExecutor(configuration, contractBreakingTester, null, false);
+
             executor.beforeTest();
-            executor.afterTest(false);
-        }).as("The safety net captures the baseline from a connection of its own after"
-                + " onSetup(), and the empty dataset means the verify still passes.")
-                .doesNotThrowAnyException();
+            try (Statement statement = database.getConnection().createStatement())
+            {
+                statement.execute("INSERT INTO ACCOUNT VALUES (1)");
+            }
+            final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
+
+            assertThat(thrown)
+                    .as("The safety net captured a baseline after onSetup(), so the row the test"
+                            + " left in ACCOUNT is caught as a leak.")
+                    .isInstanceOf(UnexpectedRowCountException.class);
+        } finally
+        {
+            database.close();
+        }
     }
 
     @Test
-    void testBeforeTest_expectedPathWithoutVerifySpec_parsesEachExpectedFileOnceAndVerifiesItsTables()
+    void testBeforeTest_noVerifySpec_parsesEachExpectedFileOnceAndVerifiesItsTables()
             throws Exception
     {
         CountingFlatXmlDataFileLoader.loadedPaths.clear();
@@ -4086,7 +3962,7 @@ class AnnotatedTestExecutorTest
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
                 .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
         final AnnotatedTestExecutor executor =
-                new AnnotatedTestExecutor(configuration, overridingTester, null);
+                new AnnotatedTestExecutor(configuration, overridingTester, null, false);
 
         executor.beforeTest();
         final Throwable thrown = catchThrowable(() -> executor.afterTest(false));
@@ -4113,6 +3989,20 @@ class AnnotatedTestExecutorTest
         lenient().doReturn(connection).when(jdbcTester).getConnection();
         when(connection.getConfig()).thenReturn(new DatabaseConfig());
         stubOpenJdbcConnection();
+        return jdbcTester;
+    }
+
+    /**
+     * A {@link #jdbcTesterReturningTheConnection(CachingConnectionProvider)} whose listener is
+     * the no-op one, the signal that its connections are managed elsewhere, as it is before the
+     * executor under test wraps it.
+     */
+    private JdbcDatabaseTester jdbcTesterLeavingItsConnectionOpen(
+            final CachingConnectionProvider provider) throws Exception
+    {
+        final JdbcDatabaseTester jdbcTester = jdbcTesterReturningTheConnection(provider);
+        jdbcTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        clearInvocations(jdbcTester);
         return jdbcTester;
     }
 
@@ -4179,7 +4069,127 @@ class AnnotatedTestExecutorTest
         lenient().when(jdbcConnection.isClosed()).thenReturn(false);
     }
 
+    /**
+     * A {@link DefaultPrepAndExpectedTestCase} mock as its owner builds one for injection: with
+     * the loader dbUnit needs of it to read the test's files, as dbUnit gives an injected instance
+     * none.
+     */
+    private DefaultPrepAndExpectedTestCase injectedDefaultTestCase()
+    {
+        final DefaultPrepAndExpectedTestCase testCase = mock(DefaultPrepAndExpectedTestCase.class);
+        lenient().when(testCase.getDataFileLoader()).thenReturn(mock(DataFileLoader.class));
+        return testCase;
+    }
+
+    /**
+     * A {@link RecordingAbstractDatabaseTester} that hands out the {@link #connection} mock, which
+     * reports a default {@link DatabaseConfig} and an open JDBC connection.
+     */
+    private RecordingAbstractDatabaseTester testerWithConnection() throws Exception
+    {
+        final RecordingAbstractDatabaseTester ownTester = new RecordingAbstractDatabaseTester();
+        ownTester.connection = connection;
+        lenient().when(connection.getConfig()).thenReturn(new DatabaseConfig());
+        stubOpenJdbcConnection();
+        return ownTester;
+    }
+
+    /**
+     * Resolves the configuration of a test that declares what {@code annotatedClasses} declare,
+     * the first class declaring an annotation type naming the one that counts.
+     */
+    private static AnnotatedTestConfiguration configurationOf(
+            final Class<?>... annotatedClasses)
+    {
+        FakeAnnotationLookup lookup = new FakeAnnotationLookup(AnnotatedTestExecutorTest.class);
+        for (final Class<?> annotatedClass : annotatedClasses)
+        {
+            for (final Annotation annotation : annotatedClass.getDeclaredAnnotations())
+            {
+                lookup = lookup.finding(annotation, annotatedClass);
+            }
+        }
+        return AnnotatedTestConfiguration.from(AnnotatedTestExecutorTest.class, lookup);
+    }
+
     // ---- fixtures ----
+
+    static class WithNothing
+    {
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = RecordingPrepAndExpectedTestCase.class)
+    static class BuildsRecordingTestCase
+    {
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = MismatchingTestCase.class)
+    static class BuildsMismatchingTestCase
+    {
+    }
+
+    /**
+     * A built test case whose {@code postTest()} reports a row count mismatch that already has a
+     * failure attached to it, as a close failure would be.
+     */
+    public static class MismatchingTestCase extends DefaultPrepAndExpectedTestCase
+    {
+        static UnexpectedRowCountException thrown;
+
+        public MismatchingTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        public void configureTest(final VerifyTableDefinition[] verifyTableDefinitions,
+                final String[] prepDataFiles, final String[] expectedDataFiles)
+        {
+        }
+
+        @Override
+        public void preTest()
+        {
+        }
+
+        @Override
+        public void postTest(final boolean verifyData) throws Exception
+        {
+            thrown = new UnexpectedRowCountException(
+                    Arrays.asList(new RowCountDifference("ACCOUNT", 0, 5)));
+            thrown.addSuppressed(new IllegalStateException("close failed"));
+            throw thrown;
+        }
+    }
+
+    @DbUnitConfig(properties = @DbUnitProperty(name = "batchSize", value = "50"))
+    @DbUnitPrep("prep.xml")
+    @DbUnitSetUpOperation(DbUnitOperation.REFRESH)
+    @DbUnitExpected("expected.xml")
+    @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
+    @DbUnitRowCountCheck(exclude = "IGNORED_TABLE")
+    static class WithEveryAnnotation
+    {
+    }
+
+    /** Records the tables of every dataset it is run on and touches no database. */
+    private static final class RecordingDatabaseOperation extends DatabaseOperation
+    {
+        private final List<List<String>> executedTableNames = new ArrayList<>();
+
+        @Override
+        public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+                throws DatabaseUnitException
+        {
+            executedTableNames.add(Arrays.asList(dataSet.getTableNames()));
+        }
+
+        private List<List<String>> getExecutedTableNames()
+        {
+            return executedTableNames;
+        }
+    }
 
     @DbUnitPrep("prep.xml")
     static class WithPrep
@@ -4191,45 +4201,33 @@ class AnnotatedTestExecutorTest
     {
     }
 
-    @DbUnitConfig(closeConnectionAfterTest = false)
-    static class WithCloseConnectionAfterTestFalse
-    {
-    }
-
-    @DbUnitConfig(closeConnectionAfterTest = false)
-    @DbUnitExpected("expected.xml")
-    static class WithCloseConnectionAfterTestFalseAndExpected
-    {
-    }
-
-    @DbUnitConfig(closeConnectionAfterTest = false)
-    @DbUnitSetup(operation = DbUnitOperation.NONE)
-    static class WithCloseConnectionAfterTestFalseAndSetupNoPrep
-    {
-    }
-
     @DbUnitConfig(dataFileLoader = FlatXmlDataFileLoader.class)
     @DbUnitExpected("expected.xml")
     static class WithDataFileLoaderAndExpected
     {
     }
 
-    @DbUnitSetup(operation = DbUnitOperation.NONE)
+    @DbUnitSetUpOperation(DbUnitOperation.NONE)
     static class WithSetupNoPrep
     {
     }
 
-    @DbUnitSetup
+    @DbUnitPrep({})
+    static class WithEmptyPrep
+    {
+    }
+
+    @DbUnitSetUpOperation
     static class WithBareSetupNoPrep
     {
     }
 
-    @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+    @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
     static class WithTearDown
     {
     }
 
-    @DbUnitTearDown
+    @DbUnitTearDownOperation
     static class WithBareTearDown
     {
     }
@@ -4258,6 +4256,19 @@ class AnnotatedTestExecutorTest
     @DbUnitExpected("expected.xml")
     static class WithExpected
     {
+    }
+
+    @DbUnitConfig(verifyDefinitions = RulesCatalog.class)
+    @DbUnitExpected("expected.xml")
+    static class WithCatalogAndExpected
+    {
+    }
+
+    /** Public, so the resolver can read its constants whatever package the test runs in. */
+    public static class RulesCatalog
+    {
+        public static final VerifyTableDefinition ACCOUNT =
+                new VerifyTableDefinition("ACCOUNT", new String[] {"UPDATED_AT"});
     }
 
     @DbUnitExpected("only-the-injected-loader-reads.custom")
@@ -4313,12 +4324,6 @@ class AnnotatedTestExecutorTest
     {
     }
 
-    @DbUnitConfig(closeConnectionAfterTest = false,
-            properties = @DbUnitProperty(name = "batchSize", value = "50"))
-    static class WithPropertiesOnKeptConnection
-    {
-    }
-
     @DbUnitConfig(
             properties = @DbUnitProperty(name = "datatypeFactory", value = "not.a.real.ClassName"))
     static class WithInvalidProperty
@@ -4326,7 +4331,7 @@ class AnnotatedTestExecutorTest
     }
 
     @DbUnitConfig(properties = @DbUnitProperty(name = "batchSize", value = "50"))
-    @DbUnitSetup(operation = DbUnitOperation.NONE)
+    @DbUnitSetUpOperation(DbUnitOperation.NONE)
     static class WithPropertiesAndSetupNone
     {
     }
@@ -4335,6 +4340,28 @@ class AnnotatedTestExecutorTest
     @DbUnitExpected("expected.xml")
     static class WithPropertiesAndExpected
     {
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = ThrowingPostTestAndUndoTestCase.class)
+    @DbUnitExpected("expected.xml")
+    static class WithThrowingPostTestAndUndoTestCase
+    {
+    }
+
+    /** A {@link ThrowingUndoTestCase} whose {@code postTest()} fails as well. */
+    public static class ThrowingPostTestAndUndoTestCase extends ThrowingUndoTestCase
+    {
+        public ThrowingPostTestAndUndoTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester) throws Exception
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        public void postTest(final boolean verifyData)
+        {
+            throw new IllegalStateException("postTest failed on purpose.");
+        }
     }
 
     @DbUnitConfig(prepAndExpectedTestCase = ThrowingUndoTestCase.class)
@@ -4350,10 +4377,9 @@ class AnnotatedTestExecutorTest
     public static class ThrowingUndoTestCase extends CachingConnectionPrepAndExpectedTestCase
     {
         public ThrowingUndoTestCase(final DataFileLoader dataFileLoader,
-                final IDatabaseTester tester, final boolean closeConnectionAfterTest)
-                throws Exception
+                final IDatabaseTester tester) throws Exception
         {
-            super(dataFileLoader, tester, closeConnectionAfterTest);
+            super(dataFileLoader, tester);
         }
 
         @Override
@@ -4375,9 +4401,226 @@ class AnnotatedTestExecutorTest
     {
     }
 
-    @DbUnitConfig(failureHandler = DiffCollectingFailureHandler.class)
+    @DbUnitConfig(prepAndExpectedTestCase = FailingToTakeItsOperationTestCase.class)
     @DbUnitExpected("expected.xml")
-    static class WithFailureHandlerAndExpected
+    static class WithFailingToTakeItsOperationTestCase
+    {
+    }
+
+    /** A constructible test case that fails when it is given its setup operation. */
+    public static class FailingToTakeItsOperationTestCase
+            extends CachingConnectionPrepAndExpectedTestCase
+    {
+        public FailingToTakeItsOperationTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester) throws Exception
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        public void setSetUpOperation(final DatabaseOperation setUpOperation)
+        {
+            throw new IllegalStateException("Set up failed on purpose.");
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = OverridingOperationsTestCase.class)
+    static class BuildsOverridingOperationsTestCase
+    {
+    }
+
+    /** A test case class that decides both operations itself, whatever it is given. */
+    public static class OverridingOperationsTestCase extends RecordingPrepAndExpectedTestCase
+    {
+        public OverridingOperationsTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        protected DatabaseOperation getSetUpOperation()
+        {
+            return DatabaseOperation.INSERT;
+        }
+
+        @Override
+        protected DatabaseOperation getTearDownOperation()
+        {
+            return DatabaseOperation.DELETE;
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = DeferringOperationTestCase.class)
+    static class BuildsDeferringOperationTestCase
+    {
+    }
+
+    /** A test case class whose override runs the operation it is given, else its own. */
+    public static class DeferringOperationTestCase extends RecordingPrepAndExpectedTestCase
+    {
+        private boolean setUpOperationGiven;
+
+        public DeferringOperationTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        public void setSetUpOperation(final DatabaseOperation setUpOperation)
+        {
+            setUpOperationGiven = true;
+            super.setSetUpOperation(setUpOperation);
+        }
+
+        @Override
+        protected DatabaseOperation getSetUpOperation() throws Exception
+        {
+            if (setUpOperationGiven)
+            {
+                return super.getSetUpOperation();
+            }
+            return DatabaseOperation.INSERT;
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = ThrowingGetterTestCase.class)
+    static class BuildsThrowingGetterTestCase
+    {
+    }
+
+    /** A test case class whose setup operation getter fails. */
+    public static class ThrowingGetterTestCase extends RecordingPrepAndExpectedTestCase
+    {
+        public ThrowingGetterTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        protected DatabaseOperation getSetUpOperation()
+        {
+            throw new IllegalStateException("The getter failed on purpose.");
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = DroppingSettersTestCase.class)
+    static class BuildsDroppingSettersTestCase
+    {
+    }
+
+    /** A test case class whose setter overrides drop the operation they are given. */
+    public static class DroppingSettersTestCase extends RecordingPrepAndExpectedTestCase
+    {
+        public DroppingSettersTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        public void setSetUpOperation(final DatabaseOperation setUpOperation)
+        {
+        }
+
+        @Override
+        public void setTearDownOperation(final DatabaseOperation tearDownOperation)
+        {
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = WrappingSetUpGetterTestCase.class)
+    static class BuildsWrappingSetUpGetterTestCase
+    {
+    }
+
+    /** A test case class that runs the setup operation it is given in a transaction. */
+    public static class WrappingSetUpGetterTestCase extends RecordingPrepAndExpectedTestCase
+    {
+        public WrappingSetUpGetterTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        protected DatabaseOperation getSetUpOperation() throws Exception
+        {
+            return new org.dbunit.operation.TransactionOperation(super.getSetUpOperation());
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = WrappingSetUpSetterTestCase.class)
+    static class BuildsWrappingSetUpSetterTestCase
+    {
+    }
+
+    /** A test case class whose setter wraps the setup operation in a transaction. */
+    public static class WrappingSetUpSetterTestCase extends RecordingPrepAndExpectedTestCase
+    {
+        public WrappingSetUpSetterTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        public void setSetUpOperation(final DatabaseOperation setUpOperation)
+        {
+            super.setSetUpOperation(
+                    new org.dbunit.operation.TransactionOperation(setUpOperation));
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = WrappingTearDownGetterTestCase.class)
+    static class BuildsWrappingTearDownGetterTestCase
+    {
+    }
+
+    /** A test case class that adds a step after the teardown operation it is given. */
+    public static class WrappingTearDownGetterTestCase extends RecordingPrepAndExpectedTestCase
+    {
+        public WrappingTearDownGetterTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        protected DatabaseOperation getTearDownOperation() throws Exception
+        {
+            return new org.dbunit.operation.CompositeOperation(super.getTearDownOperation(),
+                    DatabaseOperation.NONE);
+        }
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = RecordingPrepAndExpectedTestCase.class,
+            failureHandler = DiffCollectingFailureHandler.class)
+    @DbUnitExpected("expected.xml")
+    static class WithFailureHandlerAndRecordingTestCase
+    {
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = RecordingPrepAndExpectedTestCase.class,
+            properties = @DbUnitProperty(name = "batchSize", value = "50"))
+    @DbUnitExpected("expected.xml")
+    static class WithPropertiesAndRecordingTestCase
+    {
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = CachingConnectionPrepAndExpectedTestCase.class,
+            properties = @DbUnitProperty(name = "batchSize", value = "50"))
+    @DbUnitExpected("expected.xml")
+    static class WithPropertiesAndCachingTestCase
+    {
+    }
+
+    @DbUnitConfig(prepAndExpectedTestCase = OverridesSetUpDatabaseConfigTestCase.class,
+            properties = @DbUnitProperty(name = "batchSize", value = "50"))
+    @DbUnitExpected("expected.xml")
+    static class WithPropertiesAndOverridingTestCase
     {
     }
 
@@ -4389,9 +4632,10 @@ class AnnotatedTestExecutorTest
      */
     public static class OverridesSetUpDatabaseConfigTestCase extends DefaultPrepAndExpectedTestCase
     {
-        OverridesSetUpDatabaseConfigTestCase(final IDatabaseTester tester)
+        public OverridesSetUpDatabaseConfigTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
         {
-            super(new FlatXmlDataFileLoader(), tester, true);
+            super(dataFileLoader, tester);
         }
 
         @Override
@@ -4418,30 +4662,39 @@ class AnnotatedTestExecutorTest
     }
 
     /**
-     * Records the constructor arguments and lifecycle calls it received, standing in for
+     * Records the constructor arguments and lifecycle calls it received, standing in for a real
      * {@link org.dbunit.DefaultPrepAndExpectedTestCase} so these tests do not need a real
      * database connection.
      */
-    public static class RecordingPrepAndExpectedTestCase implements PrepAndExpectedTestCase
+    public static class RecordingPrepAndExpectedTestCase extends DefaultPrepAndExpectedTestCase
     {
         static RecordingPrepAndExpectedTestCase instance;
         static IDatabaseTester lastTester;
-        static boolean lastCloseConnectionAfterTest;
         static boolean throwFromConstructor;
 
         boolean preTestCalled;
         boolean postTestCalled;
 
-        public RecordingPrepAndExpectedTestCase(final DataFileLoader dataFileLoader,
-                final IDatabaseTester tester, final boolean closeConnectionAfterTest)
+        DatabaseOperation setUpOperationInEffect() throws Exception
         {
+            return getSetUpOperation();
+        }
+
+        DatabaseOperation tearDownOperationInEffect() throws Exception
+        {
+            return getTearDownOperation();
+        }
+
+        public RecordingPrepAndExpectedTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
             if (throwFromConstructor)
             {
                 throw new RuntimeException("simulated constructor failure");
             }
             instance = this;
             lastTester = tester;
-            lastCloseConnectionAfterTest = closeConnectionAfterTest;
         }
 
         @Override
@@ -4457,128 +4710,27 @@ class AnnotatedTestExecutorTest
         }
 
         @Override
-        public void preTest(final VerifyTableDefinition[] verifyTables,
-                final String[] prepDataFiles, final String[] expectedDataFiles)
-                throws Exception
-        {
-            configureTest(verifyTables, prepDataFiles, expectedDataFiles);
-            preTest();
-        }
-
-        @Override
-        public Object runTest(final VerifyTableDefinition[] verifyTables,
-                final String[] prepDataFiles, final String[] expectedDataFiles,
-                final org.dbunit.PrepAndExpectedTestCaseSteps testSteps) throws Exception
-        {
-            return null;
-        }
-
-        @Override
-        public void postTest()
-        {
-        }
-
-        @Override
         public void postTest(final boolean verifyData)
         {
             postTestCalled = true;
         }
-
-        @Override
-        public void verifyData()
-        {
-        }
-
-        @Override
-        public void cleanupData()
-        {
-        }
-
-        @Override
-        public IDataSet getPrepDataset()
-        {
-            return null;
-        }
-
-        @Override
-        public IDataSet getExpectedDataset()
-        {
-            return null;
-        }
     }
 
     /**
-     * A {@link PrepAndExpectedTestCase} with only a no-arg constructor, lacking the
-     * {@code (DataFileLoader, IDatabaseTester, boolean)} constructor shape that
+     * A {@link DefaultPrepAndExpectedTestCase} with only a no-arg constructor, lacking the
+     * {@code (DataFileLoader, IDatabaseTester)} constructor shape that
      * {@link AnnotatedTestExecutor} requires when it constructs the configured class.
      */
-    public static class NoMatchingConstructorTestCase implements PrepAndExpectedTestCase
+    public static class NoMatchingConstructorTestCase extends DefaultPrepAndExpectedTestCase
     {
-        @Override
-        public void configureTest(final VerifyTableDefinition[] verifyTableDefinitions,
-                final String[] prepDataFiles, final String[] expectedDataFiles)
-        {
-        }
-
-        @Override
-        public void preTest()
-        {
-        }
-
-        @Override
-        public void preTest(final VerifyTableDefinition[] verifyTables,
-                final String[] prepDataFiles, final String[] expectedDataFiles)
-        {
-        }
-
-        @Override
-        public Object runTest(final VerifyTableDefinition[] verifyTables,
-                final String[] prepDataFiles, final String[] expectedDataFiles,
-                final org.dbunit.PrepAndExpectedTestCaseSteps testSteps)
-        {
-            return null;
-        }
-
-        @Override
-        public void postTest()
-        {
-        }
-
-        @Override
-        public void postTest(final boolean verifyData)
-        {
-        }
-
-        @Override
-        public void verifyData()
-        {
-        }
-
-        @Override
-        public void cleanupData()
-        {
-        }
-
-        @Override
-        public IDataSet getPrepDataset()
-        {
-            return null;
-        }
-
-        @Override
-        public IDataSet getExpectedDataset()
-        {
-            return null;
-        }
     }
 
     /**
-     * A {@link PrepAndExpectedTestCase} that caches its {@code getReusableConnection()} result
-     * the way a real one reused across test methods would, and overrides no {@code @DbUnitConfig}
-     * setter - so a configured {@code @DbUnitProperty} makes {@code beforeExpectedTest()} fail
-     * fast before {@code configureTest()}. Two constructors: one for direct injection in a test,
-     * one {@code (DataFileLoader, IDatabaseTester, boolean)} so {@code AnnotatedTestExecutor}
-     * can construct it from {@code @DbUnitConfig.prepAndExpectedTestCase}.
+     * A {@link DefaultPrepAndExpectedTestCase} that caches its {@code getReusableConnection()}
+     * result the way a real one reused across test methods would. Two constructors: one for
+     * direct injection in a test, one {@code (DataFileLoader, IDatabaseTester)} so
+     * {@code AnnotatedTestExecutor} can construct it from
+     * {@code @DbUnitConfig.prepAndExpectedTestCase}.
      */
     public static class CachingConnectionPrepAndExpectedTestCase
             extends RecordingPrepAndExpectedTestCase
@@ -4586,17 +4738,17 @@ class AnnotatedTestExecutorTest
         private final IDatabaseConnection cached;
         boolean configureTestCalled;
 
-        CachingConnectionPrepAndExpectedTestCase(final IDatabaseConnection cached)
+        CachingConnectionPrepAndExpectedTestCase(final IDatabaseConnection cached,
+                final IDatabaseTester tester)
         {
-            super(new FlatXmlDataFileLoader(), null, true);
+            super(new FlatXmlDataFileLoader(), tester);
             this.cached = cached;
         }
 
         CachingConnectionPrepAndExpectedTestCase(final DataFileLoader dataFileLoader,
-                final IDatabaseTester tester, final boolean closeConnectionAfterTest)
-                throws Exception
+                final IDatabaseTester tester) throws Exception
         {
-            super(dataFileLoader, tester, closeConnectionAfterTest);
+            super(dataFileLoader, tester);
             this.cached = tester.getConnection();
         }
 
@@ -4611,65 +4763,6 @@ class AnnotatedTestExecutorTest
                 final String[] prepDataFiles, final String[] expectedDataFiles)
         {
             configureTestCalled = true;
-        }
-    }
-
-    /** A test instance with a {@code @DbUnitTestCase} field, as a test class declares one. */
-    static class HasInjectedTestCase
-    {
-        @DbUnitTestCase
-        final PrepAndExpectedTestCase testCase;
-
-        HasInjectedTestCase(final PrepAndExpectedTestCase testCase)
-        {
-            this.testCase = testCase;
-        }
-    }
-
-    /**
-     * A recording test case that, like {@code DefaultPrepAndExpectedTestCase}, holds the tester it
-     * is given and hands it back.
-     */
-    public static class TesterHoldingTestCase extends RecordingPrepAndExpectedTestCase
-    {
-        // What the connection is closed by when the tester is taken off: its own flag, as
-        // DefaultPrepAndExpectedTestCase reads it then.
-        Boolean closeConnectionAfterTestWhenTesterTakenOff;
-
-        private IDatabaseTester databaseTester;
-        private boolean closeConnectionAfterTest = true;
-
-        TesterHoldingTestCase()
-        {
-            super(null, null, true);
-        }
-
-        @Override
-        public IDatabaseTester getDatabaseTester()
-        {
-            return databaseTester;
-        }
-
-        @Override
-        public void setDatabaseTester(final IDatabaseTester databaseTester)
-        {
-            if (databaseTester == null)
-            {
-                closeConnectionAfterTestWhenTesterTakenOff = closeConnectionAfterTest;
-            }
-            this.databaseTester = databaseTester;
-        }
-
-        @Override
-        public boolean isCloseConnectionAfterTest()
-        {
-            return closeConnectionAfterTest;
-        }
-
-        @Override
-        public void setCloseConnectionAfterTest(final boolean closeConnectionAfterTest)
-        {
-            this.closeConnectionAfterTest = closeConnectionAfterTest;
         }
     }
 
@@ -4826,10 +4919,44 @@ class AnnotatedTestExecutorTest
         final List<DatabaseOperation> setUpOperationsRun = new ArrayList<>();
         final List<DatabaseOperation> tearDownOperationsRun = new ArrayList<>();
 
+        /** The name of every setter called on this tester, in order. */
+        final List<String> writes = new ArrayList<>();
+
+        /** The connection to hand out; none unless a test gives one. */
+        IDatabaseConnection connection;
+
         @Override
         public IDatabaseConnection getConnection()
         {
-            return null;
+            return connection;
+        }
+
+        @Override
+        public void setDataSet(final IDataSet dataSet)
+        {
+            writes.add("setDataSet");
+            super.setDataSet(dataSet);
+        }
+
+        @Override
+        public void setSetUpOperation(final DatabaseOperation setUpOperation)
+        {
+            writes.add("setSetUpOperation");
+            super.setSetUpOperation(setUpOperation);
+        }
+
+        @Override
+        public void setTearDownOperation(final DatabaseOperation tearDownOperation)
+        {
+            writes.add("setTearDownOperation");
+            super.setTearDownOperation(tearDownOperation);
+        }
+
+        @Override
+        public void setOperationListener(final IOperationListener operationListener)
+        {
+            writes.add("setOperationListener");
+            super.setOperationListener(operationListener);
         }
 
         @Override

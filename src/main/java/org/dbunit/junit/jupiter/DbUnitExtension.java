@@ -20,7 +20,6 @@
  */
 package org.dbunit.junit.jupiter;
 
-import java.lang.annotation.Annotation;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.sql.Connection;
@@ -33,8 +32,8 @@ import org.dbunit.annotation.DbUnitConfig;
 import org.dbunit.annotation.DbUnitExpected;
 import org.dbunit.annotation.DbUnitPrep;
 import org.dbunit.annotation.DbUnitRowCountCheck;
-import org.dbunit.annotation.DbUnitSetup;
-import org.dbunit.annotation.DbUnitTearDown;
+import org.dbunit.annotation.DbUnitSetUpOperation;
+import org.dbunit.annotation.DbUnitTearDownOperation;
 import org.dbunit.annotation.DbUnitTestCase;
 import org.dbunit.annotation.DbUnitTester;
 import org.dbunit.annotation.runtime.AnnotatedTestConfiguration;
@@ -57,26 +56,31 @@ import org.slf4j.LoggerFactory;
 
 /**
  * JUnit 5/6 extension for DbUnit that manages the dbUnit lifecycle around each test method,
- * driven by the {@code org.dbunit.annotation} family: {@link DbUnitPrep}, {@link DbUnitSetup},
- * {@link DbUnitExpected}, {@link DbUnitTearDown}, and {@link DbUnitConfig}. Add
+ * driven by the {@code org.dbunit.annotation} family: {@link DbUnitPrep}, {@link
+ * DbUnitSetUpOperation},
+ * {@link DbUnitExpected}, {@link DbUnitTearDownOperation}, and {@link DbUnitConfig}. Add
  * {@link DbUnitTest @DbUnitTest} (or {@code @ExtendWith(DbUnitExtension.class)} directly) to
  * opt a test class in.
  *
- * <h2>The two paths</h2>
+ * <h2>The lifecycle</h2>
  *
- * <p>Without {@link DbUnitExpected}, this is the setup/teardown path: the
- * {@link DbUnitPrep} dataset (if any) and {@link DbUnitSetup} operation are applied, then
- * {@link IDatabaseTester#onSetup()} runs before the test method and
- * {@link IDatabaseTester#onTearDown()} after it. The test method asserts results however it
- * likes.
+ * <p>A test that opts into the annotations - see below - runs through a
+ * {@link PrepAndExpectedTestCase}, built around its tester or supplied by a
+ * {@link DbUnitTestCase} field, whether or not it declares {@link DbUnitExpected}:
+ * {@code configureTest()} and {@code preTest()} run before the test method, {@code postTest()}
+ * after it. {@code preTest()} sets up the {@link DbUnitPrep} dataset - the dataset the tester
+ * holds, when the test declares none - with the setup operation the tester has, or
+ * {@link DbUnitSetUpOperation} declares. {@code postTest()} compares the database against the
+ * {@link DbUnitExpected} dataset, when the test declares one, so the verifying is done for you,
+ * skipping it when the test method itself already failed so a verification failure never masks
+ * the real cause, then tears down with the teardown operation the tester has, or
+ * {@link DbUnitTearDownOperation} declares. Without {@link DbUnitExpected} the test method
+ * asserts results however it likes.
  *
- * <p>With {@link DbUnitExpected} present, the test switches onto the
- * {@link PrepAndExpectedTestCase} prep/expected path: {@code configureTest()} and
- * {@code preTest()} run before the test method, {@code postTest()} after it - {@code postTest()}
- * compares the database against the {@link DbUnitExpected} dataset, so the verifying is done
- * for you, skipping it when the test method itself already failed so a verification failure
- * never masks the real cause. Neither path is a reduced form of the other; they run different
- * lifecycles.
+ * <p>The tester is only read, never written, so a tester shared across tests carries nothing
+ * from one to the next. Its own {@code onSetup()} and {@code onTearDown()} do not run, so an
+ * override of either in a tester subclass has no effect on such a test; only the 3.5.0
+ * lifecycle below calls them.
  *
  * <pre>{@code
  * @DbUnitTest
@@ -150,65 +154,63 @@ import org.slf4j.LoggerFactory;
  * more retrieval than the 3.5.0 lifecycle gave it. That connection is never closed before
  * {@code onSetup()} - a tester that returns one fixed connection from every call (e.g. a
  * {@code DefaultDatabaseTester} built from a fixed connection) would otherwise run
- * {@code onSetup()} against a closed one - and is closed after the test when
- * {@code closeConnectionAfterTest} allows and the tester's listener is not {@code NO_OP}.
+ * {@code onSetup()} against a closed one - and is closed after the test unless the tester's
+ * listener is {@code NO_OP}.
  * Adding any {@code @DbUnit*} annotation or a
  * {@link DbUnitTester @DbUnitTester}/{@link DbUnitTestCase @DbUnitTestCase} field opts the test
  * into the fuller annotation-driven lifecycle described above.
  *
  * <h2>Parameter injection</h2>
  *
- * <p>Also a {@link ParameterResolver} for {@link IDatabaseTester}, {@link PrepAndExpectedTestCase},
- * {@link IDatabaseConnection}, and {@link Connection} parameters on {@code @Test} and
+ * <p>Also a {@link ParameterResolver} for {@link IDatabaseTester} and
+ * {@link IDatabaseConnection} parameters on {@code @Test} and
  * {@code @BeforeEach} methods - but only for a test that opts into the
  * {@code org.dbunit.annotation} family: one carrying {@link DbUnitTest @DbUnitTest} or any
- * {@code @DbUnit*} annotation ({@link DbUnitConfig}, {@link DbUnitPrep}, {@link DbUnitSetup},
- * {@link DbUnitExpected}, {@link DbUnitTearDown}, {@link DbUnitRowCountCheck}) on the class or
- * method, or a {@link DbUnitTester @DbUnitTester}/{@link DbUnitTestCase @DbUnitTestCase} field.
- * A bare {@code @ExtendWith(DbUnitExtension.class)} class with only a plain, unannotated
+ * {@code @DbUnit*} annotation ({@link DbUnitConfig}, {@link DbUnitPrep}, {@link
+ * DbUnitSetUpOperation},
+ * {@link DbUnitExpected}, {@link DbUnitTearDownOperation}, {@link DbUnitRowCountCheck}) on the
+ * class or method, or a {@link DbUnitTester @DbUnitTester}/{@link DbUnitTestCase @DbUnitTestCase}
+ * field. A bare {@code @ExtendWith(DbUnitExtension.class)} class with only a plain, unannotated
  * {@link IDatabaseTester} field keeps the 3.5.0 lifecycle and has no
- * parameter claimed here, so another extension resolving a {@link Connection} (or any of the
- * other three types) on the same test stays unambiguous. Switch such a class to
+ * parameter claimed here, so another extension resolving one of these types on the same test
+ * stays unambiguous. Switch such a class to
  * {@link DbUnitTest @DbUnitTest}, or mark its field {@link DbUnitTester @DbUnitTester}, to opt
  * its parameters in.
  *
- * <p><strong>On an annotation-driven test this extension claims <em>every</em>
- * {@link Connection} parameter</strong> on a {@code @Test}/{@code @BeforeEach} method. Another
- * extension on the same test that also resolves {@code java.sql.Connection} - Spring's
- * {@code SpringExtension}, Testcontainers, a JPA harness - then collides with JUnit's
- * "discovered multiple competing ParameterResolvers". Set
- * {@link DbUnitConfig#injectConnectionParameter() @DbUnitConfig(injectConnectionParameter = false)}
- * to yield the bare {@code Connection} to that extension; the dbUnit-specific
- * {@link IDatabaseConnection} parameter is still resolved (no other framework claims that
- * type) - inject it and call {@code getConnection()}.
+ * <p>A bare {@link Connection} parameter is never resolved here, so Spring's
+ * {@code SpringExtension}, Testcontainers or a JPA harness can supply it without colliding with
+ * JUnit's "discovered multiple competing ParameterResolvers". Take the
+ * {@link IDatabaseConnection} instead and call {@code getConnection()} for the JDBC
+ * connection.
  *
- * <p>The injected {@link IDatabaseConnection}/{@link Connection} is managed for the test's
- * duration and closed afterward - by this extension on the setup/teardown path, by the
- * driven {@link PrepAndExpectedTestCase} on the prep/expected path; do not close it
- * yourself. That includes a {@code @BeforeEach} method that fails after receiving it: the
- * extension then closes it in {@link #afterEach(ExtensionContext)}, since the test method and
- * its {@link #afterTestExecution(ExtensionContext)} never run. A {@code @BeforeEach}
- * parameter resolves before {@link #beforeTestExecution(ExtensionContext)} runs - JUnit Jupiter
- * always calls
- * {@code @BeforeEach} methods first - so it sees the tester/connection exactly as they exist
- * before this extension's own setup: {@link DbUnitPrep}'s dataset, if any, is not loaded onto
- * it yet.
+ * <p>The injected {@link IDatabaseConnection} is the connection of the driven
+ * {@link PrepAndExpectedTestCase}. It is managed for the test's duration and closed afterward,
+ * by that test case; do not close it yourself. That includes a {@code @BeforeEach} method that
+ * fails after receiving it: the extension then closes it in
+ * {@link #afterEach(ExtensionContext)}, since the test method and its
+ * {@link #afterTestExecution(ExtensionContext)} never run. A {@code @BeforeEach} parameter
+ * resolves before {@link #beforeTestExecution(ExtensionContext)} runs - JUnit Jupiter always
+ * calls {@code @BeforeEach} methods first - so it sees the tester/connection exactly as they
+ * exist before this extension's own setup: {@link DbUnitPrep}'s dataset, if any, is not loaded
+ * onto it yet.
  *
- * <p>Not safe for concurrent execution of test methods that resolve to the same tester or test
- * case instance - e.g. a {@code static} {@link DbUnitTester @DbUnitTester}/
- * {@link DbUnitTestCase @DbUnitTestCase} field, or any instance field at all under
- * {@code @TestInstance(Lifecycle.PER_CLASS)} - since this extension applies annotations and
- * drives the dbUnit lifecycle against it without synchronization. Run such test methods
- * sequentially (JUnit Jupiter's own default) rather than under
- * {@code junit.jupiter.execution.parallel.enabled=true}, or give each test method's own tester
+ * <p>The tester of an annotation-driven test is only read, so one shared by test methods that
+ * run at the same time - a {@code static} {@link DbUnitTester @DbUnitTester} field, say - carries
+ * nothing from one to another, as long as it hands out a connection of its own on each call. A
+ * tester over one fixed connection shares that connection among them, and a
+ * {@link DbUnitTestCase @DbUnitTestCase} instance shared that way - a {@code static} field, or
+ * any instance field at all under {@code @TestInstance(Lifecycle.PER_CLASS)} - holds the
+ * datasets and the connection of one test at a time. This extension drives it without
+ * synchronization, so run such test methods sequentially (JUnit Jupiter's own default) rather
+ * than under {@code junit.jupiter.execution.parallel.enabled=true}, or give each test method
  * its own non-shared field.
  *
  * @author Jeff Jensen
  * @since 3.5.0
  * @see DbUnitPrep
- * @see DbUnitSetup
+ * @see DbUnitSetUpOperation
  * @see DbUnitExpected
- * @see DbUnitTearDown
+ * @see DbUnitTearDownOperation
  * @see DbUnitConfig
  * @see DbUnitRowCountCheck
  * @see DbUnitTest
@@ -280,15 +282,11 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
     /**
      * Closes the connection a {@code @BeforeEach} parameter resolved when the test method never
      * ran. JUnit Jupiter skips {@link #afterTestExecution(ExtensionContext)} once a
-     * {@code @BeforeEach} method fails, yet an {@code IDatabaseConnection}/{@code Connection}
+     * {@code @BeforeEach} method fails, yet an {@code IDatabaseConnection}
      * parameter on that very method may already have opened a connection for the stored
      * {@link AnnotatedTestExecutor}; nothing else would ever close it. This callback always runs
      * for a test the extension was registered on, and does nothing when
      * {@link #afterTestExecution(ExtensionContext)} already released the connection.
-     *
-     * <p>It also runs after the test's {@code @AfterEach} methods, which may still use the
-     * tester of the {@link DbUnitTestCase @DbUnitTestCase} instance they inject, so it is where
-     * a tester this extension gave that instance for the test is taken off it again.
      *
      * @param context The extension context for the test method.
      * @throws Exception If closing the connection fails.
@@ -303,19 +301,13 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
             return;
         }
 
-        try
-        {
-            executor.releaseIfAfterTestDidNotRun();
-        } finally
-        {
-            executor.unbindTesterFromInjectedTestCase();
-        }
+        executor.releaseIfAfterTestDidNotRun();
     }
 
     /**
-     * Reports whether this extension resolves the given parameter: an {@link IDatabaseTester},
-     * {@link PrepAndExpectedTestCase}, {@link IDatabaseConnection}, or {@link Connection}
-     * parameter, declared on the current test method or a {@code @BeforeEach} method - the only
+     * Reports whether this extension resolves the given parameter: an {@link IDatabaseTester}
+     * or {@link IDatabaseConnection} parameter, declared on the current test method or a
+     * {@code @BeforeEach} method - the only
      * two contexts {@link #afterTestExecution(ExtensionContext)} still runs after, so a
      * connection this executor resolves is guaranteed to still be open, and eventually closed,
      * for the parameter's entire lifetime. A matching parameter on any other method
@@ -329,11 +321,9 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
      * A bare {@code @ExtendWith(DbUnitExtension.class)} class with only a plain, unannotated
      * {@link IDatabaseTester} field is the 3.5.0 lifecycle-only style: it never claimed a
      * parameter before this method existed, and does not now, so another extension resolving
-     * one of these types - {@link Connection} especially - on the same test is not left
-     * competing with an unconditional claim here. An annotation-driven test can still opt its
-     * bare {@link Connection} parameter back out with
-     * {@link DbUnitConfig#injectConnectionParameter() @DbUnitConfig(injectConnectionParameter = false)}
-     * while keeping the other three types.
+     * one of these types on the same test is not left competing with an unconditional claim
+     * here. A bare {@link Connection} parameter is never claimed, annotation-driven test or
+     * not.
      *
      * @param parameterContext The parameter to resolve.
      * @param extensionContext The extension context for the test method.
@@ -348,24 +338,9 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
     {
         final Class<?> type = parameterContext.getParameter().getType();
         final InjectableParameter injectable = InjectableParameter.forType(type);
-        final boolean typeSupported = injectable != null
-                && (injectable != InjectableParameter.JDBC_CONNECTION
-                        || claimsBareConnectionParameter(extensionContext));
-        return typeSupported
+        return injectable != null
                 && isTestMethodOrBeforeEach(parameterContext, extensionContext)
                 && isAnnotationDriven(extensionContext);
-    }
-
-    /**
-     * Returns whether this extension resolves a bare {@link Connection} parameter for the
-     * current test - {@link DbUnitConfig#injectConnectionParameter()}, {@code true} by default.
-     * Set {@code false} to yield {@code java.sql.Connection} to a co-registered resolver
-     * (Spring, Testcontainers, ...); the {@link IDatabaseConnection} parameter is unaffected.
-     */
-    private boolean claimsBareConnectionParameter(final ExtensionContext context)
-    {
-        final DbUnitConfig config = findAnnotation(context, DbUnitConfig.class);
-        return config == null || config.injectConnectionParameter();
     }
 
     /**
@@ -420,15 +395,9 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
      * {@code beforeTestExecution} runs) rather than resolving a second tester or test case
      * independently.
      *
-     * <p>A {@link PrepAndExpectedTestCase} parameter requires a {@link DbUnitTestCase @DbUnitTestCase}
-     * field: without one, the executor may not have constructed its own instance yet - see
-     * {@link AnnotatedTestExecutor#getPrepAndExpectedTestCase()} - so there is no single
-     * instance to inject.
-     *
      * @param parameterContext The parameter to resolve.
      * @param extensionContext The extension context for the test method.
-     * @return The resolved {@link IDatabaseTester}, {@link PrepAndExpectedTestCase},
-     *         {@link IDatabaseConnection}, or {@link Connection} value.
+     * @return The resolved {@link IDatabaseTester} or {@link IDatabaseConnection} value.
      * @throws ParameterResolutionException If no test instance exists yet, or if resolution
      *             otherwise fails. The first is not reachable through JUnit Jupiter's own
      *             engine for a parameter this class actually claims - a static-scope context
@@ -445,10 +414,10 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
         if (!extensionContext.getTestInstances().isPresent())
         {
             throw new ParameterResolutionException("Cannot inject a dbUnit parameter of type "
-                    + type.getName() + " here; IDatabaseTester, PrepAndExpectedTestCase,"
-                    + " IDatabaseConnection, and Connection parameters are only supported for"
-                    + " @Test and @BeforeEach methods, where a test instance already exists -"
-                    + " not @BeforeAll or other static-scope contexts.");
+                    + type.getName() + " here; IDatabaseTester and IDatabaseConnection"
+                    + " parameters are only supported for @Test and @BeforeEach methods, where"
+                    + " a test instance already exists - not @BeforeAll or other static-scope"
+                    + " contexts.");
         }
         try
         {
@@ -501,48 +470,33 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
         return AnnotatedTestConfiguration.from(testClass, lookup);
     }
 
-    private <A extends Annotation> A findAnnotation(final ExtensionContext context,
-            final Class<A> annotationType)
-    {
-        return new ContextAnnotationLookup(context).find(annotationType);
-    }
-
     /**
      * The parameter types this extension resolves, each paired with how to obtain its value
      * from the resolved {@link AnnotatedTestExecutor}, in resolution order.
      * {@link #supportsParameter(ParameterContext, ExtensionContext)} and
      * {@link #resolveParameter(ParameterContext, ExtensionContext)} both consult this one list,
-     * so a supported type cannot be declared in one and forgotten in the other. The bare
-     * {@link Connection} opt-out ({@link #claimsBareConnectionParameter(ExtensionContext)}) is a
-     * separate gate layered on top, since it turns one entry off per test rather than adding or
-     * removing a type.
+     * so a supported type cannot be declared in one and forgotten in the other.
      */
     private enum InjectableParameter
     {
-        /** A {@link PrepAndExpectedTestCase}, from the {@code @DbUnitTestCase} field. */
-        PREP_AND_EXPECTED_TEST_CASE(PrepAndExpectedTestCase.class)
-        {
-            @Override
-            Object resolve(final AnnotatedTestExecutor executor)
-            {
-                final PrepAndExpectedTestCase testCase = executor.getPrepAndExpectedTestCase();
-                if (testCase == null)
-                {
-                    throw new IllegalStateException("No PrepAndExpectedTestCase available to"
-                            + " inject; declare a @DbUnitTestCase field so there is a single"
-                            + " instance to use.");
-                }
-                return testCase;
-            }
-        },
-
         /** The {@link IDatabaseTester} this executor drives. */
         DATABASE_TESTER(IDatabaseTester.class)
         {
             @Override
             Object resolve(final AnnotatedTestExecutor executor)
             {
-                return executor.getTester();
+                final IDatabaseTester tester = executor.getTester();
+                if (tester == null)
+                {
+                    final String testCaseClassName =
+                            executor.getPrepAndExpectedTestCase().getClass().getName();
+                    throw new IllegalStateException("The @DbUnitTestCase field's test case "
+                            + testCaseClassName + " is not a DefaultPrepAndExpectedTestCase, so"
+                            + " dbUnit has no IDatabaseTester of it to inject. Remove the"
+                            + " IDatabaseTester parameter, or reach the tester where the test"
+                            + " case is built.");
+                }
+                return tester;
             }
         },
 
@@ -552,17 +506,7 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
             @Override
             Object resolve(final AnnotatedTestExecutor executor) throws Exception
             {
-                return requireConnection(executor);
-            }
-        },
-
-        /** The underlying JDBC {@link Connection}, unwrapped from the shared {@link IDatabaseConnection}. */
-        JDBC_CONNECTION(Connection.class)
-        {
-            @Override
-            Object resolve(final AnnotatedTestExecutor executor) throws Exception
-            {
-                return requireConnection(executor).getConnection();
+                return executor.getConnection();
             }
         };
 
@@ -582,24 +526,10 @@ public class DbUnitExtension implements BeforeTestExecutionCallback,
          */
         abstract Object resolve(AnnotatedTestExecutor executor) throws Exception;
 
-        private static IDatabaseConnection requireConnection(final AnnotatedTestExecutor executor)
-                throws Exception
-        {
-            final IDatabaseConnection connection = executor.getConnection();
-            if (connection == null)
-            {
-                throw new IllegalStateException("IDatabaseTester#getConnection() returned"
-                        + " null; cannot inject an IDatabaseConnection or Connection"
-                        + " parameter.");
-            }
-            return connection;
-        }
-
         /**
          * Returns the entry whose type is exactly {@code parameterType}, or {@code null} when
-         * none is. A subtype is not matched: the value injected is whatever the tester or test
-         * case happens to be, not necessarily an instance of the subtype, and a vendor subtype
-         * of {@link Connection} belongs to whichever resolver knows how to produce it.
+         * none is. A subtype is not matched: the value injected is whatever the tester happens
+         * to be, not necessarily an instance of the subtype.
          *
          * @param parameterType The declared parameter type.
          * @return The matching entry, or {@code null}.

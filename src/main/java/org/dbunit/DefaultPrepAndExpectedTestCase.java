@@ -159,10 +159,36 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private boolean closeConnectionAfterTest = true;
 
+    /**
+     * The operation setupData() runs, instead of the databaseTester's own; null, the default,
+     * runs the databaseTester's.
+     *
+     * @since 3.6.0
+     */
+    private DatabaseOperation setUpOperation;
+
+    /**
+     * The operation cleanupData() runs, instead of the databaseTester's own; null, the default,
+     * runs the databaseTester's.
+     *
+     * @since 3.6.0
+     */
+    private DatabaseOperation tearDownOperation;
+
     // per test data
     private IDataSet prepDataSet = new DefaultDataSet();
     private IDataSet expectedDataSet = new DefaultDataSet();
     private VerifyTableDefinition[] verifyTableDefs = {};
+
+    /**
+     * Decides whether this instance may close the connection it shares across a test's
+     * lifecycle. It reads {@link #closeConnectionAfterTest} and {@link #getOwnershipListener()}
+     * each time it is asked, as both can still change after construction.
+     *
+     * @since 3.6.0
+     */
+    private final ConnectionOwnership connectionOwnership = new ConnectionOwnership(
+            () -> closeConnectionAfterTest, this::getOwnershipListener);
 
     /**
      * Connection shared by setupData()/verifyData()/cleanupData() for one
@@ -182,10 +208,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Builds {@link #reusableConnectionHolder}. Its {@link ConnectionOwnership}
      * reads {@link #closeConnectionAfterTest} and {@link #getOwnershipListener()}
-     * fresh at release time; its third input - whether the borrowing lifecycle
-     * ran - is always {@code true} here, since this class only ever releases the
-     * connection from its own cleanupData(), which runs only after setupData()
-     * already acquired it. Since 3.6.0 a listener that is
+     * fresh at release time. Since 3.6.0 a listener that is
      * (or wraps) {@link IOperationListener#NO_OP_OPERATION_LISTENER}, or has a
      * blanket {@link ConnectionPreservingOperationListener} layer, keeps
      * cleanupData() from closing the connection even when
@@ -199,11 +222,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private TestScopedConnection newReusableConnectionHolder()
     {
-        final ConnectionOwnership ownership = new ConnectionOwnership(
-                () -> closeConnectionAfterTest, this::getOwnershipListener, () -> true);
         final LeftOpenConnectionWarning leftOpenConnectionWarning =
-                new LeftOpenConnectionWarning(ownership, () -> databaseTester);
-        return new TestScopedConnection(this::acquireSharedConnection, ownership,
+                new LeftOpenConnectionWarning(connectionOwnership, () -> databaseTester);
+        return new TestScopedConnection(this::acquireSharedConnection, connectionOwnership,
                 new AutoCommitOffWarning().andThen(leftOpenConnectionWarning));
     }
 
@@ -224,6 +245,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         requireDatabaseTester();
 
         final IDatabaseConnection connection = databaseTester.getConnection();
+        if (connection == null)
+        {
+            throw new IllegalStateException("databaseTester.getConnection() returned null; a test"
+                    + " lifecycle needs a connection to run its operations on.");
+        }
         try
         {
             setUpDatabaseConfig(connection.getConfig());
@@ -428,11 +454,16 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@inheritDoc}
      * <p>
      * Honors {@link PrepAndExpectedTestData#verifyingExpectedTables(String[], String[])}: one
-     * default {@link VerifyTableDefinition} per table of the expected dataset this loads, so
-     * each expected data file is parsed once. A subclass that overrides
+     * {@link VerifyTableDefinition} per table of the expected dataset this loads, the one the
+     * bundle defines for the table when it does and a default one otherwise, so each expected
+     * data file is parsed once. A subclass that overrides
      * {@link #configureTest(VerifyTableDefinition[], String[], String[])} may expect the
      * definitions it is given, so for it they are derived by loading the expected data files
-     * first, and passed on. Fails and cleans up as {@code configureTest} does.
+     * first, and passed on. {@link #preTest(PrepAndExpectedTestData)} and
+     * {@link #runTest(PrepAndExpectedTestData, PrepAndExpectedTestCaseSteps)} do the same for a
+     * subclass that overrides the array {@code preTest} or {@code runTest}. Fails and cleans up
+     * as {@code configureTest} does, also when loading the expected data files for such a
+     * subclass fails.
      */
     @Override
     public void configureTest(final PrepAndExpectedTestData testData) throws Exception
@@ -440,7 +471,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         if (testData.isVerifyingEveryExpectedTable())
         {
             configureVerifyingEveryExpectedTable(testData.getPrepDataFiles(),
-                    testData.getExpectedDataFiles());
+                    testData.getExpectedDataFiles(), testData.getVerifyTableDefinitions());
         } else
         {
             PrepAndExpectedTestCase.super.configureTest(testData);
@@ -448,24 +479,29 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
-     * Configures the test to verify every table of the expected data files, each with a default
-     * definition.
+     * Configures the test to verify every table of the expected data files, each with its
+     * definition from {@code definitions} when that has one and a default one otherwise.
      */
     private void configureVerifyingEveryExpectedTable(final String[] prepDataFiles,
-            final String[] expectedDataFiles) throws Exception
+            final String[] expectedDataFiles, final VerifyTableDefinition[] definitions)
+            throws Exception
     {
-        if (isOverriddenBySubclass("configureTest", VerifyTableDefinition[].class,
-                String[].class, String[].class))
+        if (isArrayConfigureTestOverridden())
         {
-            configureTest(deriveVerifyTableDefinitions(expectedDataFiles), prepDataFiles,
-                    expectedDataFiles);
+            configuringTest(() ->
+            {
+                final VerifyTableDefinition[] derived =
+                        deriveVerifyTableDefinitions(expectedDataFiles, definitions);
+                configureTest(derived, prepDataFiles, expectedDataFiles);
+            });
             return;
         }
 
         configuringTest(() ->
         {
             configureTest(new VerifyTableDefinition[0], prepDataFiles, expectedDataFiles);
-            this.verifyTableDefs = makeDefaultVerifyTableDefinitions(expectedDataSet);
+            this.verifyTableDefs =
+                    makeVerifyTableDefinitions(expectedDataSet.getTableNames(), definitions);
         });
     }
 
@@ -545,41 +581,70 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
-     * Makes one default {@link VerifyTableDefinition} per table of the expected data files,
-     * read with the dataFileLoader, in first-seen order. Reads the files only to list their
-     * tables, for a subclass that expects the definitions
+     * Makes one {@link VerifyTableDefinition} per table of the expected data files, read with
+     * the dataFileLoader, in first-seen order. Reads the files only to list their tables, for a
+     * subclass that expects the definitions
      * {@link #configureTest(VerifyTableDefinition[], String[], String[])} is given.
      */
     private VerifyTableDefinition[] deriveVerifyTableDefinitions(
-            final String[] expectedDataFiles) throws DataSetException
+            final String[] expectedDataFiles, final VerifyTableDefinition[] definitions)
+            throws DataSetException
     {
         final Set<String> tableNames = new LinkedHashSet<>();
         for (final String path : expectedDataFiles)
         {
             tableNames.addAll(Arrays.asList(dataFileLoader.load(path).getTableNames()));
         }
-        return makeDefaultVerifyTableDefinitions(tableNames.toArray(new String[0]));
+        return makeVerifyTableDefinitions(tableNames.toArray(new String[0]), definitions);
     }
 
     /**
-     * Makes one default {@link VerifyTableDefinition} per table of the dataset.
+     * Derives the definitions of a bundle that verifies every expected table, for a subclass
+     * that overrides the array {@code preTest} or {@code runTest} and so expects them, as it
+     * does for an overridden array {@code configureTest}. Empties the per-test data when loading
+     * the expected data files fails, as {@link #configuringTest(LifecycleStep)} does, so the
+     * {@code cleanupData()} that follows cleans nothing left over from an earlier test.
      */
-    private VerifyTableDefinition[] makeDefaultVerifyTableDefinitions(
-            final IDataSet dataSet) throws DataSetException
+    private VerifyTableDefinition[] deriveVerifyTableDefinitions(
+            final PrepAndExpectedTestData testData) throws DataSetException
     {
-        return makeDefaultVerifyTableDefinitions(dataSet.getTableNames());
+        try
+        {
+            return deriveVerifyTableDefinitions(testData.getExpectedDataFiles(),
+                    testData.getVerifyTableDefinitions());
+        } catch (final Throwable t)
+        {
+            clearPerTestData();
+            throw t;
+        }
     }
 
-    private VerifyTableDefinition[] makeDefaultVerifyTableDefinitions(
-            final String[] tableNames)
+    /**
+     * Makes one {@link VerifyTableDefinition} per table: the one {@code definitions} holds for
+     * the table, matched by name ignoring case, and a default one for the others.
+     */
+    private VerifyTableDefinition[] makeVerifyTableDefinitions(final String[] tableNames,
+            final VerifyTableDefinition[] definitions)
     {
-        final VerifyTableDefinition[] definitions =
-                new VerifyTableDefinition[tableNames.length];
+        final VerifyTableDefinition[] made = new VerifyTableDefinition[tableNames.length];
         for (int i = 0; i < tableNames.length; i++)
         {
-            definitions[i] = new VerifyTableDefinition(tableNames[i], (String[]) null);
+            made[i] = definitionFor(tableNames[i], definitions);
         }
-        return definitions;
+        return made;
+    }
+
+    private static VerifyTableDefinition definitionFor(final String tableName,
+            final VerifyTableDefinition[] definitions)
+    {
+        for (final VerifyTableDefinition definition : definitions)
+        {
+            if (definition.getTableName().equalsIgnoreCase(tableName))
+            {
+                return definition;
+            }
+        }
+        return new VerifyTableDefinition(tableName, (String[]) null);
     }
 
     /**
@@ -682,7 +747,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @throws Exception On dbUnit errors.
      * @since 3.4.0
      */
-    @Override
     public IDatabaseConnection getReusableConnection() throws Exception
     {
         final IDatabaseConnection connection = reusableConnectionHolder.getConnection();
@@ -905,18 +969,42 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * {@inheritDoc}
+     * <p>
+     * A bundle that verifies every expected table configures the test as
+     * {@link #configureTest(PrepAndExpectedTestData)} does, then sets up the database. A
+     * subclass that overrides {@link #preTest(VerifyTableDefinition[], String[], String[])} is
+     * called instead, as it is for any other bundle, with the definitions derived by loading the
+     * expected data files first.
      */
     @Override
     public void preTest(final PrepAndExpectedTestData testData) throws Exception
     {
         if (testData.isVerifyingEveryExpectedTable())
         {
-            configureTest(testData);
-            preTest();
+            preTestVerifyingEveryExpectedTable(testData);
         } else
         {
             PrepAndExpectedTestCase.super.preTest(testData);
         }
+    }
+
+    /**
+     * Sets up the test for a bundle that verifies every expected table: through the array
+     * {@code preTest} when a subclass overrides it, as for any other bundle, else by
+     * configuring the test from the bundle and setting up the database.
+     */
+    private void preTestVerifyingEveryExpectedTable(final PrepAndExpectedTestData testData)
+            throws Exception
+    {
+        if (isArrayPreTestOverridden())
+        {
+            final VerifyTableDefinition[] derived = deriveVerifyTableDefinitions(testData);
+            preTest(derived, testData.getPrepDataFiles(), testData.getExpectedDataFiles());
+            return;
+        }
+
+        configureTest(testData);
+        preTest();
     }
 
     /**
@@ -933,6 +1021,13 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * {@inheritDoc}
+     * <p>
+     * A bundle that verifies every expected table prepares the test as
+     * {@link #preTest(PrepAndExpectedTestData)} does. A subclass that overrides
+     * {@link #runTest(VerifyTableDefinition[], String[], String[], PrepAndExpectedTestCaseSteps)}
+     * is called instead, as it is for any other bundle, with the definitions derived by loading
+     * the expected data files first. When loading them fails, nothing has run yet, and the
+     * per-test data is emptied.
      */
     @Override
     public Object runTest(final PrepAndExpectedTestData testData,
@@ -940,9 +1035,27 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     {
         if (testData.isVerifyingEveryExpectedTable())
         {
-            return runPreparedTest(() -> preTest(testData), testSteps);
+            return runTestVerifyingEveryExpectedTable(testData, testSteps);
         }
         return PrepAndExpectedTestCase.super.runTest(testData, testSteps);
+    }
+
+    /**
+     * Runs the test for a bundle that verifies every expected table: through the array
+     * {@code runTest} when a subclass overrides it, as for any other bundle, else by preparing
+     * the test from the bundle and running the steps.
+     */
+    private Object runTestVerifyingEveryExpectedTable(final PrepAndExpectedTestData testData,
+            final PrepAndExpectedTestCaseSteps testSteps) throws Exception
+    {
+        if (isArrayRunTestOverridden())
+        {
+            final VerifyTableDefinition[] derived = deriveVerifyTableDefinitions(testData);
+            return runTest(derived, testData.getPrepDataFiles(), testData.getExpectedDataFiles(),
+                    testSteps);
+        }
+
+        return runPreparedTest(() -> preTest(testData), testSteps);
     }
 
     private Object runPreparedTest(final LifecycleStep preTestStep,
@@ -1225,16 +1338,35 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         }
     }
 
+    /**
+     * {@inheritDoc} Returns the operation set with {@link #setSetUpOperation(DatabaseOperation)},
+     * or the databaseTester's own when none is set.
+     */
     @Override
     protected DatabaseOperation getSetUpOperation() throws Exception
     {
+        if (setUpOperation != null)
+        {
+            return setUpOperation;
+        }
+
         requireDatabaseTester();
         return databaseTester.getSetUpOperation();
     }
 
+    /**
+     * {@inheritDoc} Returns the operation set with
+     * {@link #setTearDownOperation(DatabaseOperation)}, or the databaseTester's own when none is
+     * set.
+     */
     @Override
     protected DatabaseOperation getTearDownOperation() throws Exception
     {
+        if (tearDownOperation != null)
+        {
+            return tearDownOperation;
+        }
+
         requireDatabaseTester();
         return databaseTester.getTearDownOperation();
     }
@@ -1506,6 +1638,46 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     {
         return isOverriddenBySubclass("loadTableDataFromDatabase", String.class,
                 IDatabaseConnection.class);
+    }
+
+    /**
+     * Returns whether a subclass overrides
+     * {@link #configureTest(VerifyTableDefinition[], String[], String[])}, in which case a
+     * bundle that verifies every expected table passes it the definitions it expects.
+     *
+     * @return True if a subclass overrides it.
+     */
+    private boolean isArrayConfigureTestOverridden()
+    {
+        return isOverriddenBySubclass("configureTest", VerifyTableDefinition[].class,
+                String[].class, String[].class);
+    }
+
+    /**
+     * Returns whether a subclass overrides
+     * {@link #preTest(VerifyTableDefinition[], String[], String[])}, in which case a bundle that
+     * verifies every expected table passes it the definitions it expects.
+     *
+     * @return True if a subclass overrides it.
+     */
+    private boolean isArrayPreTestOverridden()
+    {
+        return isOverriddenBySubclass("preTest", VerifyTableDefinition[].class, String[].class,
+                String[].class);
+    }
+
+    /**
+     * Returns whether a subclass overrides
+     * {@link #runTest(VerifyTableDefinition[], String[], String[], PrepAndExpectedTestCaseSteps)},
+     * in which case a bundle that verifies every expected table passes it the definitions it
+     * expects.
+     *
+     * @return True if a subclass overrides it.
+     */
+    private boolean isArrayRunTestOverridden()
+    {
+        return isOverriddenBySubclass("runTest", VerifyTableDefinition[].class, String[].class,
+                String[].class, PrepAndExpectedTestCaseSteps.class);
     }
 
     /**
@@ -2236,7 +2408,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *
      * @return The databaseTester.
      */
-    @Override
     public IDatabaseTester getDatabaseTester()
     {
         return databaseTester;
@@ -2254,7 +2425,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @param databaseTester
      *            The databaseTester to set.
      */
-    @Override
     public void setDatabaseTester(final IDatabaseTester databaseTester)
     {
         if (databaseTester == this.databaseTester)
@@ -2306,10 +2476,27 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @return True if it is closed, false if not.
      * @since 3.4.0
      */
-    @Override
     public boolean isCloseConnectionAfterTest()
     {
         return closeConnectionAfterTest;
+    }
+
+    /**
+     * Gets whether cleanupData() leaves the connection this instance shares across a test's
+     * lifecycle open for another owner to close. That is the case when
+     * {@link #isCloseConnectionAfterTest()} is false, and when the databaseTester's operation
+     * listener or this instance's own {@link #getOperationListener()} is
+     * {@link IOperationListener#NO_OP_OPERATION_LISTENER}. Whoever else holds that connection,
+     * such as the executor of the annotation runtime that resolved it for a test method
+     * parameter, must leave it open too.
+     *
+     * @return {@code true} when cleanupData() leaves the connection open, {@code false} when it
+     *         may close it.
+     * @since 3.6.0
+     */
+    public boolean isConnectionLeftOpen()
+    {
+        return connectionOwnership.isLeftOpenByConfiguration();
     }
 
     /**
@@ -2330,11 +2517,54 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *            True to close it, false to leave it open.
      * @since 3.4.0
      */
-    @Override
     public void setCloseConnectionAfterTest(
             final boolean closeConnectionAfterTest)
     {
         this.closeConnectionAfterTest = closeConnectionAfterTest;
+    }
+
+    /**
+     * Set the operation setupData() runs on the prep dataset, instead of the databaseTester's
+     * own set up operation, which the databaseTester keeps unchanged. A caller that configures
+     * one test case without touching the databaseTester other test cases share, such as the
+     * annotation runtime for {@code @DbUnitSetUpOperation}, sets it here. A subclass overriding
+     * {@link #getSetUpOperation()} decides for itself and ignores it; the annotation runtime
+     * fails a test that declares another operation for such a subclass, or for one whose
+     * override of this method drops the operation, when the subclass runs another
+     * {@code DbUnitOperation}. It does not check an operation of the subclass's own, such as a
+     * wrapper.
+     *
+     * @see #setupData()
+     *
+     * @param setUpOperation
+     *            The operation to run; null, the default, runs the databaseTester's own.
+     * @since 3.6.0
+     */
+    public void setSetUpOperation(final DatabaseOperation setUpOperation)
+    {
+        this.setUpOperation = setUpOperation;
+    }
+
+    /**
+     * Set the operation cleanupData() runs over the prep and expected datasets, instead of the
+     * databaseTester's own tear down operation, which the databaseTester keeps unchanged. A
+     * caller that configures one test case without touching the databaseTester other test cases
+     * share, such as the annotation runtime for {@code @DbUnitTearDownOperation}, sets it
+     * here. A subclass overriding {@link #getTearDownOperation()} decides for itself and
+     * ignores it; the annotation runtime fails a test that declares another operation for such
+     * a subclass, or for one whose override of this method drops the operation, when the
+     * subclass runs another {@code DbUnitOperation}. It does not check an operation of the
+     * subclass's own, such as a wrapper.
+     *
+     * @see #cleanupData()
+     *
+     * @param tearDownOperation
+     *            The operation to run; null, the default, runs the databaseTester's own.
+     * @since 3.6.0
+     */
+    public void setTearDownOperation(final DatabaseOperation tearDownOperation)
+    {
+        this.tearDownOperation = tearDownOperation;
     }
 
     /**
@@ -2344,7 +2574,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *
      * @return The dataFileLoader.
      */
-    @Override
     public DataFileLoader getDataFileLoader()
     {
         return dataFileLoader;
@@ -2358,7 +2587,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @param dataFileLoader
      *            The dataFileLoader to set.
      */
-    @Override
     public void setDataFileLoader(final DataFileLoader dataFileLoader)
     {
         this.dataFileLoader = dataFileLoader;
@@ -2446,7 +2674,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @return The failureHandler.
      * @since 3.5.0
      */
-    @Override
     public FailureHandler getFailureHandler()
     {
         return failureHandler;
@@ -2461,7 +2688,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *            The failureHandler to set.
      * @since 3.5.0
      */
-    @Override
     public void setFailureHandler(final FailureHandler failureHandler)
     {
         this.failureHandler = failureHandler;
@@ -2508,7 +2734,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *            The excluded table patterns; null is treated as empty (excludes none).
      * @since 3.6.0
      */
-    @Override
     public void setRowCountCheckOverride(final boolean enabled, final String[] exclude)
     {
         rowCountChecker.setEnabledOverride(enabled, exclude);
@@ -2525,7 +2750,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @see #rowCountChecker
      * @since 3.6.0
      */
-    @Override
     public void clearRowCountCheckOverride()
     {
         rowCountChecker.clearEnabledOverride();
@@ -2540,7 +2764,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @return A copy of the properties, or null if none are set.
      * @since 3.6.0
      */
-    @Override
     public Properties getDatabaseConfigProperties()
     {
         if (databaseConfigProperties == null)
@@ -2569,7 +2792,6 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *            The properties to apply; null or empty applies none.
      * @since 3.6.0
      */
-    @Override
     public void setDatabaseConfigProperties(final Properties databaseConfigProperties)
     {
         restoreDatabaseConfig();

@@ -28,7 +28,6 @@ import java.util.Properties;
 import org.dbunit.annotation.DbUnitConfig;
 import org.dbunit.annotation.DbUnitProperty;
 import org.dbunit.database.DatabaseConfig;
-import org.dbunit.database.DatabaseConfigPropertiesProvider;
 import org.junit.jupiter.api.Test;
 
 class DatabaseConfigPropertiesResolverTest
@@ -37,16 +36,16 @@ class DatabaseConfigPropertiesResolverTest
             new DatabaseConfigPropertiesResolver();
 
     @Test
-    void testResolve_noConfig_returnsEmpty()
+    void testResolve_nothingDeclared_returnsEmpty()
     {
-        assertThat(resolver.resolve(null)).as("No @DbUnitConfig declares no properties.")
+        assertThat(resolver.resolve(new DbUnitProperty[0])).as("No entry declares no properties.")
                 .isEmpty();
     }
 
     @Test
     void testResolve_inlineProperties_collectsEveryNameValuePair()
     {
-        final Properties properties = resolver.resolve(config(WithProperties.class));
+        final Properties properties = resolver.resolve(declaredIn(WithProperties.class));
 
         assertThat(properties)
                 .as("Every name is stored in the long form DatabaseConfig names the property by,"
@@ -59,7 +58,7 @@ class DatabaseConfigPropertiesResolverTest
     @Test
     void testResolve_duplicatePropertyName_throwsNamingIt()
     {
-        assertThatThrownBy(() -> resolver.resolve(config(WithDuplicatePropertyName.class)))
+        assertThatThrownBy(() -> resolver.resolve(declaredIn(WithDuplicatePropertyName.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("more than one")
                 .hasMessageContaining("batchSize");
@@ -68,7 +67,7 @@ class DatabaseConfigPropertiesResolverTest
     @Test
     void testResolve_longAndShortFormOfOnePropertyDeclared_throwsNamingIt()
     {
-        assertThatThrownBy(() -> resolver.resolve(config(WithLongAndShortFormOfOneName.class)))
+        assertThatThrownBy(() -> resolver.resolve(declaredIn(WithLongAndShortFormOfOneName.class)))
                 .as("'batchSize' and its long form name one property, so which value wins would"
                         + " depend on the order a Properties happens to be iterated in.")
                 .isInstanceOf(IllegalStateException.class)
@@ -77,20 +76,9 @@ class DatabaseConfigPropertiesResolverTest
     }
 
     @Test
-    void testResolve_providerSuppliesLongAndShortFormOfOneProperty_throwsNamingTheProvider()
-    {
-        assertThatThrownBy(() -> resolver.resolve(config(WithLongAndShortFormProvider.class)))
-                .as("A provider is held to the same rule as the inline entries.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("more than one")
-                .hasMessageContaining("batchSize")
-                .hasMessageContaining(LongAndShortFormProvider.class.getName());
-    }
-
-    @Test
     void testResolve_inlineUnknownPropertyName_throwsNamingItAndTheSource()
     {
-        assertThatThrownBy(() -> resolver.resolve(config(WithUnknownPropertyName.class)))
+        assertThatThrownBy(() -> resolver.resolve(declaredIn(WithUnknownPropertyName.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("notAProperty")
                 .hasMessageContaining("@DbUnitConfig.properties()");
@@ -99,7 +87,7 @@ class DatabaseConfigPropertiesResolverTest
     @Test
     void testResolve_inlineNameIsOnlyTheEndOfAShortName_throwsNamingIt()
     {
-        assertThatThrownBy(() -> resolver.resolve(config(WithPartialPropertyName.class)))
+        assertThatThrownBy(() -> resolver.resolve(declaredIn(WithPartialPropertyName.class)))
                 .as("'Size' is only the end of the short name batchSize, so it must be"
                         + " rejected as unknown rather than applied to batchSize.")
                 .isInstanceOf(IllegalStateException.class)
@@ -107,46 +95,9 @@ class DatabaseConfigPropertiesResolverTest
                 .hasMessageContaining("is not a known dbUnit DatabaseConfig property name");
     }
 
-    @Test
-    void testResolve_propertiesProvider_usesTheValuesItSupplies()
+    private static DbUnitProperty[] declaredIn(final Class<?> annotated)
     {
-        final Properties properties = resolver.resolve(config(WithPropertiesProvider.class));
-
-        assertThat(properties)
-                .as("A provider's names are stored in the long form too.")
-                .containsEntry(DatabaseConfig.PROPERTY_FETCH_SIZE, "25").hasSize(1);
-    }
-
-    @Test
-    void testResolve_propertiesProviderReturnsNull_throwsNamingTheProvider()
-    {
-        assertThatThrownBy(() -> resolver.resolve(config(WithNullReturningProvider.class)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining(NullReturningProvider.class.getName())
-                .hasMessageContaining("DbUnitConfig.propertiesProvider");
-    }
-
-    @Test
-    void testResolve_propertiesProviderSuppliesUnknownName_throwsNamingItAndTheProvider()
-    {
-        assertThatThrownBy(() -> resolver.resolve(config(WithUnknownNameProvider.class)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("notAProperty")
-                .hasMessageContaining(UnknownNameProvider.class.getName());
-    }
-
-    @Test
-    void testResolve_bothPropertiesAndProviderSet_throws()
-    {
-        assertThatThrownBy(() -> resolver.resolve(config(WithBothPropertiesAndProvider.class)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("properties()")
-                .hasMessageContaining("propertiesProvider()");
-    }
-
-    private static DbUnitConfig config(final Class<?> annotated)
-    {
-        return annotated.getAnnotation(DbUnitConfig.class);
+        return annotated.getAnnotation(DbUnitConfig.class).properties();
     }
 
     @DbUnitConfig(properties = {@DbUnitProperty(name = "batchSize", value = "50"),
@@ -167,23 +118,6 @@ class DatabaseConfigPropertiesResolverTest
     {
     }
 
-    @DbUnitConfig(propertiesProvider = LongAndShortFormProvider.class)
-    private static class WithLongAndShortFormProvider
-    {
-    }
-
-    static class LongAndShortFormProvider implements DatabaseConfigPropertiesProvider
-    {
-        @Override
-        public Properties getDatabaseConfigProperties()
-        {
-            final Properties properties = new Properties();
-            properties.setProperty("batchSize", "10");
-            properties.setProperty(DatabaseConfig.PROPERTY_BATCH_SIZE, "50");
-            return properties;
-        }
-    }
-
     @DbUnitConfig(properties = @DbUnitProperty(name = "Size", value = "10"))
     private static class WithPartialPropertyName
     {
@@ -194,55 +128,4 @@ class DatabaseConfigPropertiesResolverTest
     {
     }
 
-    @DbUnitConfig(propertiesProvider = SuppliesFetchSize.class)
-    private static class WithPropertiesProvider
-    {
-    }
-
-    @DbUnitConfig(propertiesProvider = NullReturningProvider.class)
-    private static class WithNullReturningProvider
-    {
-    }
-
-    @DbUnitConfig(propertiesProvider = UnknownNameProvider.class)
-    private static class WithUnknownNameProvider
-    {
-    }
-
-    @DbUnitConfig(properties = @DbUnitProperty(name = "batchSize", value = "50"),
-            propertiesProvider = SuppliesFetchSize.class)
-    private static class WithBothPropertiesAndProvider
-    {
-    }
-
-    static class SuppliesFetchSize implements DatabaseConfigPropertiesProvider
-    {
-        @Override
-        public Properties getDatabaseConfigProperties()
-        {
-            final Properties properties = new Properties();
-            properties.setProperty("fetchSize", "25");
-            return properties;
-        }
-    }
-
-    static class NullReturningProvider implements DatabaseConfigPropertiesProvider
-    {
-        @Override
-        public Properties getDatabaseConfigProperties()
-        {
-            return null;
-        }
-    }
-
-    static class UnknownNameProvider implements DatabaseConfigPropertiesProvider
-    {
-        @Override
-        public Properties getDatabaseConfigProperties()
-        {
-            final Properties properties = new Properties();
-            properties.setProperty("notAProperty", "x");
-            return properties;
-        }
-    }
 }

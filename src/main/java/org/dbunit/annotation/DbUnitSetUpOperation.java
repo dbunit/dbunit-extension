@@ -31,30 +31,35 @@ import org.dbunit.operation.DbUnitOperation;
 
 /**
  * Specifies the database operation to apply before each test method, alongside
- * {@link DbUnitPrep} for the dataset to apply it to.
+ * {@link DbUnitPrep} for the dataset to apply it to. It names an operation, not a dataset:
+ * the files are {@link DbUnitPrep}'s.
  *
  * <p>A method-level annotation overrides a class-level annotation on a per-test basis; the
  * class annotation is inherited by subclasses. Declaring only {@link DbUnitPrep} is the
- * common case: {@link #operation()} defaults to {@link DbUnitOperation#CLEAN_INSERT} already,
- * so most tests never need this annotation at all.
+ * common case: the test then runs the setup operation the tester has, which is
+ * {@link DbUnitOperation#CLEAN_INSERT} for dbUnit's built-in testers, so most tests never need
+ * this annotation at all. Only this annotation replaces the tester's setup operation, for that
+ * test only; a bare {@code @DbUnitSetUpOperation} replaces it with {@link #value()}'s default,
+ * {@link DbUnitOperation#CLEAN_INSERT}.
  *
- * <p>Data ({@link DbUnitPrep}) and operation ({@link DbUnitSetup}) are deliberately separate
- * annotations rather than one fused annotation, so a class-level operation survives a
+ * <p>Data ({@link DbUnitPrep}) and operation ({@link DbUnitSetUpOperation}) are deliberately
+ * separate annotations rather than one fused annotation, so a class-level operation survives a
  * method-level {@link DbUnitPrep} instead of silently reverting to the default the moment a
  * method declares its own files.
  *
- * <p>On the prep/expected path ({@link DbUnitExpected} declared), this operation is applied to
- * the resolved {@code IDatabaseTester}, which only reaches the actual setup call when the test
- * case reads its own setup operation from that same tester the way
- * {@link org.dbunit.DefaultPrepAndExpectedTestCase} does. A {@link DbUnitTestCase} field
- * injecting a different implementation that manages its own tester internally leaves this
- * annotation silently unapplied there.
+ * <p>This operation is the setup operation of the
+ * {@link org.dbunit.DefaultPrepAndExpectedTestCase} that runs the test, for that test only; the
+ * tester is not written and keeps its own. It acts on the {@link DbUnitPrep} dataset: a test that
+ * declares none sets up no data, and the dataset a tester holds is never read. A
+ * {@link DbUnitTestCase} field injecting an already-built test case is used as it was built, with
+ * its tester's operations: declaring this annotation next to one fails fast with
+ * {@link IllegalStateException}, so set the operation on the instance's tester where it is built.
  *
  * <p>Example — a class-wide {@link DbUnitOperation#REFRESH} operation, with each test method
  * naming its own prep file:
  * <pre>{@code
  * @DbUnitTest
- * @DbUnitSetup(operation = DbUnitOperation.REFRESH)
+ * @DbUnitSetUpOperation(DbUnitOperation.REFRESH)
  * class UserRepositoryTest {
  *     IDatabaseTester databaseTester;
  *
@@ -71,19 +76,19 @@ import org.dbunit.operation.DbUnitOperation;
  * @author Jeff Jensen
  * @since 3.6.0
  * @see DbUnitPrep
- * @see DbUnitTearDown
+ * @see DbUnitTearDownOperation
  * @see DbUnitOperation
  */
 @Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @Inherited
-public @interface DbUnitSetup
+public @interface DbUnitSetUpOperation
 {
     /**
      * The database operation to apply during setup.
      *
      * @return The setup operation; defaults to {@link DbUnitOperation#CLEAN_INSERT}.
      */
-    DbUnitOperation operation() default DbUnitOperation.CLEAN_INSERT;
+    DbUnitOperation value() default DbUnitOperation.CLEAN_INSERT;
 }

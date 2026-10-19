@@ -33,23 +33,23 @@ import org.dbunit.operation.DbUnitOperation;
  * Specifies the database operation to apply after each test method.
  *
  * <p>A method-level annotation overrides a class-level annotation; the class annotation is
- * inherited by subclasses. Unlike {@link DbUnitSetup}, teardown has no dataset counterpart:
- * the dataset already prepared - the union of the prep and expected data, when
+ * inherited by subclasses. Unlike {@link DbUnitSetUpOperation}, teardown has no dataset
+ * counterpart: the dataset already prepared - the union of the prep and expected data, when
  * {@link DbUnitExpected} is present - is what the operation runs against. Declaring an extra
  * table to tear down is done by listing it, empty, in the prep dataset instead.
  *
- * <p>On the prep/expected path ({@link DbUnitExpected} declared), this operation is applied to
- * the resolved {@code IDatabaseTester}, which only reaches the actual teardown call when the
- * test case reads its own teardown operation from that same tester the way
- * {@link org.dbunit.DefaultPrepAndExpectedTestCase} does. A {@link DbUnitTestCase} field
- * injecting a different implementation that manages its own tester internally leaves this
- * annotation silently unapplied there.
+ * <p>This operation is the teardown operation of the
+ * {@link org.dbunit.DefaultPrepAndExpectedTestCase} that runs the test, for that test only; the
+ * tester is not written and keeps its own. A {@link DbUnitTestCase} field injecting an
+ * already-built test case is used as it was built, with its tester's operations: declaring this
+ * annotation next to one fails fast with {@link IllegalStateException}, so set the operation on
+ * the instance's tester where it is built.
  *
  * <p>Example — delete all rows after each test:
  * <pre>{@code
  * @DbUnitTest
  * @DbUnitPrep("/datasets/orders.json")
- * @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+ * @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
  * class OrderRepositoryTest {
  *     IDatabaseTester databaseTester;
  *
@@ -64,19 +64,19 @@ import org.dbunit.operation.DbUnitOperation;
  *
  * @author Jeff Jensen
  * @since 3.6.0
- * @see DbUnitSetup
+ * @see DbUnitSetUpOperation
  * @see DbUnitOperation
  */
 @Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @Inherited
-public @interface DbUnitTearDown
+public @interface DbUnitTearDownOperation
 {
     /**
      * The database operation to apply during teardown.
      *
      * @return The teardown operation; defaults to {@link DbUnitOperation#NONE}.
      */
-    DbUnitOperation operation() default DbUnitOperation.NONE;
+    DbUnitOperation value() default DbUnitOperation.NONE;
 }

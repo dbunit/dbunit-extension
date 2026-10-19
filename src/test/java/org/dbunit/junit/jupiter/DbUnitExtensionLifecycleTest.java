@@ -33,7 +33,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-import org.dbunit.DatabaseTesterFactory;
+import org.dbunit.DefaultPrepAndExpectedTestCase;
 import org.dbunit.IDatabaseTester;
 import org.dbunit.IOperationListener;
 import org.dbunit.PrepAndExpectedTestCase;
@@ -42,10 +42,11 @@ import org.dbunit.VerifyTableDefinition;
 import org.dbunit.annotation.DbUnitConfig;
 import org.dbunit.annotation.DbUnitExpected;
 import org.dbunit.annotation.DbUnitPrep;
-import org.dbunit.annotation.DbUnitSetup;
+import org.dbunit.annotation.DbUnitSetUpOperation;
 import org.dbunit.annotation.DbUnitTestCase;
 import org.dbunit.annotation.DbUnitTester;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.InMemoryDatabaseConnection;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.junit.jupiter.inheritance.ClassLevelExpectedBase;
 import org.dbunit.junit.jupiter.inheritance.ClassLevelPrepBase;
@@ -53,6 +54,8 @@ import org.dbunit.junit.jupiter.inheritance.MethodLevelExpectedBase;
 import org.dbunit.junit.jupiter.inheritance.MethodLevelPrepBase;
 import org.dbunit.operation.DatabaseOperation;
 import org.dbunit.operation.DbUnitOperation;
+import org.dbunit.util.fileloader.DataFileLoader;
+import org.dbunit.util.fileloader.FlatXmlDataFileLoader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -152,8 +155,8 @@ class DbUnitExtensionLifecycleTest
     @Test
     void testBeforeTestExecution_nestedTestClassMethodUsesEnclosingClassLevelAnnotation_appliesOperation()
     {
-        EnclosingWithClassLevelSetupAnnotation.databaseTesterInstance =
-                new CallLoggingTester(new ArrayList<>());
+        EnclosingWithClassLevelSetupAnnotation.databaseTesterInstance = new ConnectedTester();
+        SetUpOperationReadingTestCase.setUpOperationAtPreTest = null;
 
         EngineTestKit.engine("junit-jupiter")
                 .selectors(selectClass(
@@ -162,12 +165,12 @@ class DbUnitExtensionLifecycleTest
                 .testEvents()
                 .assertStatistics(stats -> stats.started(1).succeeded(1));
 
-        assertThat(EnclosingWithClassLevelSetupAnnotation.databaseTesterInstance
-                .setUpOperationAtOnSetup)
-                .as("A @DbUnitSetup declared on the enclosing class must be found and applied"
+        assertThat(SetUpOperationReadingTestCase.setUpOperationAtPreTest)
+                .as("A @DbUnitSetUpOperation declared on the enclosing class must be found and"
+                        + " applied"
                         + " for a @Nested inner class's test method - the same enclosing-class"
                         + " annotation fallback findAnnotation() documents for field discovery -"
-                        + " not silently skipped in favor of dbUnit's own default operation.")
+                        + " not silently skipped in favor of the tester's own operation.")
                 .isEqualTo(DatabaseOperation.REFRESH);
     }
 
@@ -226,7 +229,7 @@ class DbUnitExtensionLifecycleTest
     @Test
     void testBeforeTestExecution_methodPrepOnComposedClassLevelPrep_methodPrepOverridesIt() throws Exception
     {
-        final CallLoggingTester tester = new CallLoggingTester(new ArrayList<>());
+        final ConnectedTester tester = new ConnectedTester();
         MethodPrepOverridesComposedPrepSample.tester = tester;
 
         EngineTestKit.engine("junit-jupiter")
@@ -244,34 +247,35 @@ class DbUnitExtensionLifecycleTest
     }
 
     @Test
-    void testAfterTestExecution_nestedClassExpectedPath_runsVerificationViaEnclosingTestCaseField()
+    void testAfterTestExecution_nestedClassExpectedAnnotation_runsVerificationViaEnclosingTestCaseField()
     {
-        NestedExpectedPathEnclosing.testCase = new RecordingPrepAndExpectedTestCase();
+        NestedExpectedAnnotationEnclosing.testCase = new RecordingPrepAndExpectedTestCase();
 
         EngineTestKit.engine("junit-jupiter")
-                .selectors(selectClass(NestedExpectedPathEnclosing.NestedExpectedSample.class))
+                .selectors(selectClass(
+                        NestedExpectedAnnotationEnclosing.NestedExpectedSample.class))
                 .execute()
                 .testEvents()
                 .assertStatistics(stats -> stats.started(1).succeeded(1));
 
-        assertThat(NestedExpectedPathEnclosing.testCase.postTestCalls)
-                .as("The prep/expected path must run for a @Nested test method whose"
+        assertThat(NestedExpectedAnnotationEnclosing.testCase.postTestCalls)
+                .as("Verification must run for a @Nested test method whose"
                         + " @DbUnitExpected is method-level and whose @DbUnitTestCase and tester"
                         + " fields live on the enclosing test instance.")
                 .containsExactly(true);
     }
 
     @Test
-    void testBeforeTestExecution_expectedPathWithOperationsSetInBeforeEach_keepsThoseOperations()
+    void testBeforeTestExecution_expectedAnnotationWithOperationsSetInBeforeEach_keepsThoseOperations()
     {
         final OperationHoldingTester tester = new OperationHoldingTester();
         final OperationReadingPrepAndExpectedTestCase testCase =
-                new OperationReadingPrepAndExpectedTestCase();
-        BeforeEachOperationsExpectedPathSample.tester = tester;
-        BeforeEachOperationsExpectedPathSample.testCase = testCase;
+                new OperationReadingPrepAndExpectedTestCase(tester);
+        BeforeEachOperationsExpectedAnnotationSample.tester = tester;
+        BeforeEachOperationsExpectedAnnotationSample.testCase = testCase;
 
         EngineTestKit.engine("junit-jupiter")
-                .selectors(selectClass(BeforeEachOperationsExpectedPathSample.class))
+                .selectors(selectClass(BeforeEachOperationsExpectedAnnotationSample.class))
                 .execute()
                 .testEvents()
                 .assertStatistics(stats -> stats.started(1).succeeded(1));
@@ -292,7 +296,7 @@ class DbUnitExtensionLifecycleTest
     void testBeforeTestExecution_classLevelPrepInheritedFromAnotherPackage_resolvesRelativeToTheDeclaringClass()
             throws Exception
     {
-        final CallLoggingTester tester = new CallLoggingTester(new ArrayList<>());
+        final ConnectedTester tester = new ConnectedTester();
         InheritedClassLevelPrepSample.tester = tester;
 
         EngineTestKit.engine("junit-jupiter")
@@ -311,7 +315,7 @@ class DbUnitExtensionLifecycleTest
     void testBeforeTestExecution_methodLevelPrepInheritedFromAnotherPackage_resolvesRelativeToTheDeclaringClass()
             throws Exception
     {
-        final CallLoggingTester tester = new CallLoggingTester(new ArrayList<>());
+        final ConnectedTester tester = new ConnectedTester();
         InheritedMethodLevelPrepSample.tester = tester;
 
         EngineTestKit.engine("junit-jupiter")
@@ -364,104 +368,50 @@ class DbUnitExtensionLifecycleTest
     @Test
     void testAfterTestExecution_expectedAnnotationAndPassingTest_runsVerification()
     {
-        ExpectedPathSample.testCase = new RecordingPrepAndExpectedTestCase();
+        PassingExpectedAnnotationSample.testCase = new RecordingPrepAndExpectedTestCase();
 
         EngineTestKit.engine("junit-jupiter")
-                .selectors(selectClass(ExpectedPathSample.class))
+                .selectors(selectClass(PassingExpectedAnnotationSample.class))
                 .execute()
                 .testEvents()
                 .assertStatistics(stats -> stats.started(1).succeeded(1));
 
-        assertThat(ExpectedPathSample.testCase.postTestCalls)
+        assertThat(PassingExpectedAnnotationSample.testCase.postTestCalls)
                 .as("A passing test must run verification (postTest(true)).")
                 .containsExactly(true);
     }
 
     @Test
-    void testBeforeTestExecution_expectedAnnotationAndOverridingTestCase_syncsDatabaseTesterWithResolvedOne()
+    void testBeforeTestExecution_expectedAnnotationAndInjectedTestCase_runsOnTheTestCasesOwnTester()
     {
-        TesterSyncSample.testCase = new TesterSyncingPrepAndExpectedTestCase();
-        TesterSyncSample.databaseTesterInstance = new CallLoggingTester(new ArrayList<>());
+        final CallLoggingTester ownTester = new CallLoggingTester(new ArrayList<>());
+        OwnTesterSample.testCase = new TesterRecordingPrepAndExpectedTestCase(ownTester);
+        OwnTesterSample.otherTester = new CallLoggingTester(new ArrayList<>());
 
         EngineTestKit.engine("junit-jupiter")
-                .selectors(selectClass(TesterSyncSample.class))
+                .selectors(selectClass(OwnTesterSample.class))
                 .execute()
                 .testEvents()
                 .assertStatistics(stats -> stats.started(1).succeeded(1));
 
-        assertThat(TesterSyncSample.testCase.databaseTesterAtPreTest)
-                .as("A @DbUnitTestCase-injected PrepAndExpectedTestCase overriding"
-                        + " getDatabaseTester()/setDatabaseTester() - not just"
-                        + " DefaultPrepAndExpectedTestCase - must be wired to the exact same"
-                        + " IDatabaseTester instance DbUnitExtension resolves for it (here, the"
-                        + " auto-scanned field), not a different one - otherwise"
-                        + " @DbUnitSetup/@DbUnitTearDown operations set on the resolved tester"
-                        + " would silently not reach what this test case actually runs.")
-                .isSameAs(TesterSyncSample.databaseTesterInstance);
-    }
-
-    @Test
-    void testBeforeTestExecution_sharedTestCaseWithoutTesterAndDifferentFactories_eachTestRunsOnItsOwnFactorysTester()
-    {
-        SharedTestCaseState.testCase = new TesterSyncingPrepAndExpectedTestCase();
-        SharedTestCaseState.testerSeenByFirst = null;
-        SharedTestCaseState.testerSeenBySecond = null;
-
-        EngineTestKit.engine("junit-jupiter")
-                .selectors(selectClass(FirstFactorySample.class),
-                        selectClass(SecondFactorySample.class))
-                .execute()
-                .testEvents()
-                .assertStatistics(stats -> stats.started(2).succeeded(2));
-
-        assertThat(SharedTestCaseState.testerSeenByFirst)
-                .as("The first test class's factory supplies the tester its test case runs on.")
-                .isSameAs(FirstTesterFactory.tester);
-        assertThat(SharedTestCaseState.testerSeenBySecond)
-                .as("A test case shared with an earlier test class, built without a tester, is"
-                        + " given the tester of this test class's own factory, not left holding"
-                        + " the earlier one's.")
-                .isSameAs(SecondTesterFactory.tester);
-        assertThat(SharedTestCaseState.testCase.databaseTester)
-                .as("The tester a test case was only given for one test is taken off it again"
-                        + " when the test ends.")
-                .isNull();
-    }
-
-    @Test
-    void testAfterEach_sharedTestCaseGivenATesterForTheTest_stillHoldsItInAnAfterEachMethod()
-    {
-        SharedTestCaseState.testCase = new TesterSyncingPrepAndExpectedTestCase();
-        SharedTestCaseState.testerSeenByAfterEach = null;
-
-        EngineTestKit.engine("junit-jupiter")
-                .selectors(selectClass(AfterEachReadsTheTestCasesTesterSample.class))
-                .execute()
-                .testEvents()
-                .assertStatistics(stats -> stats.started(1).succeeded(1));
-
-        assertThat(SharedTestCaseState.testerSeenByAfterEach)
-                .as("A test may use the tester of the test case it injected in an @AfterEach"
-                        + " method, so the tester stays on the test case until the whole test"
-                        + " is over.")
-                .isSameAs(FirstTesterFactory.tester);
-        assertThat(SharedTestCaseState.testCase.databaseTester)
-                .as("Once the whole test is over the tester is taken off the test case.")
-                .isNull();
+        assertThat(OwnTesterSample.testCase.databaseTesterAtPreTest)
+                .as("An injected test case is used as it was built: dbUnit does not give it the"
+                        + " tester of another field of the test.")
+                .isSameAs(ownTester);
     }
 
     @Test
     void testAfterTestExecution_expectedAnnotationAndFailingTest_skipsVerificationAndReportsOriginalFailure()
     {
-        FailingExpectedPathSample.testCase = new RecordingPrepAndExpectedTestCase();
+        FailingExpectedAnnotationSample.testCase = new RecordingPrepAndExpectedTestCase();
 
         EngineTestKit.engine("junit-jupiter")
-                .selectors(selectClass(FailingExpectedPathSample.class))
+                .selectors(selectClass(FailingExpectedAnnotationSample.class))
                 .execute()
                 .testEvents()
                 .assertStatistics(stats -> stats.started(1).failed(1));
 
-        assertThat(FailingExpectedPathSample.testCase.postTestCalls)
+        assertThat(FailingExpectedAnnotationSample.testCase.postTestCalls)
                 .as("A failing test must skip verification (postTest(false)).")
                 .containsExactly(false);
     }
@@ -519,6 +469,25 @@ class DbUnitExtensionLifecycleTest
                 .as("The original abort must still be visible, attached as suppressed on the"
                         + " promoted failure.")
                 .anyMatch(t -> t instanceof TestAbortedException);
+    }
+
+    @Test
+    void testBeforeTestExecution_injectedTestCaseGivenItsLoaderByABeforeEachWithAConnection_runsTheTest()
+    {
+        LoaderGivenByABeforeEachWithAConnectionSample.testCase =
+                new DefaultPrepAndExpectedTestCase(null, new ConnectedTester());
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(LoaderGivenByABeforeEachWithAConnectionSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).succeeded(1));
+
+        assertThat(LoaderGivenByABeforeEachWithAConnectionSample.testCase.getDataFileLoader())
+                .as("JUnit resolves the connection parameter of a @BeforeEach method before it runs"
+                        + " the method, and that needs no loader, so the method can still give"
+                        + " the injected test case the loader dbUnit asks for later.")
+                .isNotNull();
     }
 
     // ---- sample fixture classes ----
@@ -612,10 +581,11 @@ class DbUnitExtensionLifecycleTest
     }
 
     @ExtendWith(DbUnitExtension.class)
-    @DbUnitSetup(operation = DbUnitOperation.REFRESH)
+    @DbUnitSetUpOperation(DbUnitOperation.REFRESH)
+    @DbUnitConfig(prepAndExpectedTestCase = SetUpOperationReadingTestCase.class)
     static class EnclosingWithClassLevelSetupAnnotation
     {
-        static CallLoggingTester databaseTesterInstance;
+        static ConnectedTester databaseTesterInstance;
 
         IDatabaseTester databaseTester = databaseTesterInstance;
 
@@ -623,10 +593,10 @@ class DbUnitExtensionLifecycleTest
         class NestedInheritsEnclosingAnnotation
         {
             @Test
-            void testNestedMethodAppliesEnclosingClassLevelDbUnitSetup()
+            void testBeforeTestExecution_nestedMethodInheritsEnclosingClassSetUpOperation_appliesIt()
             {
                 // the assertion is in the outer test method, against
-                // databaseTesterInstance.lastSetUpOperation
+                // SetUpOperationReadingTestCase.setUpOperationAtPreTest
             }
         }
     }
@@ -635,19 +605,19 @@ class DbUnitExtensionLifecycleTest
     static class EnclosingWithNestedTesterOverride
     {
         @DbUnitTester
-        IDatabaseTester outerTester = new CallLoggingTester(new ArrayList<>(), true);
+        IDatabaseTester outerTester = new UnusableTester();
 
         @Nested
         class NestedOverride
         {
             @DbUnitTester
-            IDatabaseTester innerTester = new CallLoggingTester(new ArrayList<>());
+            IDatabaseTester innerTester = new ConnectedTester();
 
             @Test
             void testInnerFieldShadowsOuterField()
             {
-                // the outer tester's onSetup() throws; succeeding proves the inner @DbUnitTester
-                // field - not the outer one - was resolved.
+                // the outer tester fails when asked for a connection; succeeding proves the
+                // inner @DbUnitTester field - not the outer one - was resolved.
             }
         }
     }
@@ -684,7 +654,7 @@ class DbUnitExtensionLifecycleTest
         class NestedOverride
         {
             @DbUnitTester
-            IDatabaseTester innerTester = new CallLoggingTester(new ArrayList<>());
+            IDatabaseTester innerTester = new ConnectedTester();
 
             @Test
             void testInnerTesterFieldIsUsed()
@@ -696,10 +666,10 @@ class DbUnitExtensionLifecycleTest
     }
 
     @DbUnitTest
-    @DbUnitSetup(operation = DbUnitOperation.REFRESH)
+    @DbUnitSetUpOperation(DbUnitOperation.REFRESH)
     static class ComposedAnnotationSample
     {
-        IDatabaseTester databaseTester = new CallLoggingTester(new ArrayList<>());
+        IDatabaseTester databaseTester = new ConnectedTester();
 
         @Test
         void testComposedAnnotationApplies()
@@ -718,7 +688,7 @@ class DbUnitExtensionLifecycleTest
     @AppDatabaseTest
     static class MetaAnnotationSample
     {
-        IDatabaseTester databaseTester = new CallLoggingTester(new ArrayList<>());
+        IDatabaseTester databaseTester = new ConnectedTester();
 
         @Test
         @DbUnitPrep("loader-test.xml")
@@ -738,7 +708,7 @@ class DbUnitExtensionLifecycleTest
     @AppDatabaseTestSeedingTestTable
     static class MethodPrepOverridesComposedPrepSample
     {
-        static CallLoggingTester tester;
+        static ConnectedTester tester;
 
         IDatabaseTester databaseTester = tester;
 
@@ -751,7 +721,7 @@ class DbUnitExtensionLifecycleTest
 
     static class InheritedClassLevelPrepSample extends ClassLevelPrepBase
     {
-        static CallLoggingTester tester;
+        static ConnectedTester tester;
 
         IDatabaseTester databaseTester = tester;
 
@@ -764,7 +734,7 @@ class DbUnitExtensionLifecycleTest
     @DbUnitTest
     static class InheritedMethodLevelPrepSample extends MethodLevelPrepBase
     {
-        static CallLoggingTester tester;
+        static ConnectedTester tester;
 
         IDatabaseTester databaseTester = tester;
     }
@@ -794,7 +764,7 @@ class DbUnitExtensionLifecycleTest
     }
 
     @DbUnitTest
-    static class NestedExpectedPathEnclosing
+    static class NestedExpectedAnnotationEnclosing
     {
         static RecordingPrepAndExpectedTestCase testCase;
 
@@ -807,14 +777,14 @@ class DbUnitExtensionLifecycleTest
         {
             @Test
             @DbUnitExpected("expected.xml")
-            void testExpectedPathResolvesFromEnclosingInstance()
+            void testExpectedAnnotationResolvesFromEnclosingInstance()
             {
             }
         }
     }
 
     @DbUnitTest
-    static class ExpectedPathSample
+    static class PassingExpectedAnnotationSample
     {
         static RecordingPrepAndExpectedTestCase testCase;
 
@@ -824,13 +794,13 @@ class DbUnitExtensionLifecycleTest
 
         @Test
         @DbUnitExpected("expected.xml")
-        void testPassingExpectedPath()
+        void testPassingExpectedAnnotation()
         {
         }
     }
 
     @DbUnitTest
-    static class BeforeEachOperationsExpectedPathSample
+    static class BeforeEachOperationsExpectedAnnotationSample
     {
         static OperationHoldingTester tester;
         static OperationReadingPrepAndExpectedTestCase testCase;
@@ -848,111 +818,30 @@ class DbUnitExtensionLifecycleTest
 
         @Test
         @DbUnitExpected("expected.xml")
-        void testExpectedPath()
+        void testExpectedAnnotation()
         {
         }
     }
 
     @DbUnitTest
-    static class TesterSyncSample
+    static class OwnTesterSample
     {
-        static TesterSyncingPrepAndExpectedTestCase testCase;
-        static IDatabaseTester databaseTesterInstance;
+        static TesterRecordingPrepAndExpectedTestCase testCase;
+        static IDatabaseTester otherTester;
 
         @DbUnitTestCase
         PrepAndExpectedTestCase injected = testCase;
-        IDatabaseTester databaseTester = databaseTesterInstance;
+        IDatabaseTester databaseTester = otherTester;
 
         @Test
         @DbUnitExpected("expected.xml")
-        void testExpectedPath()
+        void testExpectedAnnotation()
         {
-        }
-    }
-
-    /** The test case two sample classes share, as a {@code static @DbUnitTestCase} field would. */
-    static class SharedTestCaseState
-    {
-        static TesterSyncingPrepAndExpectedTestCase testCase;
-        static IDatabaseTester testerSeenByFirst;
-        static IDatabaseTester testerSeenBySecond;
-        static IDatabaseTester testerSeenByAfterEach;
-    }
-
-    public static class FirstTesterFactory implements DatabaseTesterFactory
-    {
-        static final IDatabaseTester tester = new CallLoggingTester(new ArrayList<>());
-
-        @Override
-        public IDatabaseTester getDatabaseTester()
-        {
-            return tester;
-        }
-    }
-
-    public static class SecondTesterFactory implements DatabaseTesterFactory
-    {
-        static final IDatabaseTester tester = new CallLoggingTester(new ArrayList<>());
-
-        @Override
-        public IDatabaseTester getDatabaseTester()
-        {
-            return tester;
         }
     }
 
     @DbUnitTest
-    @DbUnitConfig(databaseTesterFactory = FirstTesterFactory.class)
-    static class FirstFactorySample
-    {
-        @DbUnitTestCase
-        PrepAndExpectedTestCase injected = SharedTestCaseState.testCase;
-
-        @Test
-        void testRecordsTheTesterTheSharedTestCaseHolds()
-        {
-            SharedTestCaseState.testerSeenByFirst =
-                    SharedTestCaseState.testCase.getDatabaseTester();
-        }
-    }
-
-    @DbUnitTest
-    @DbUnitConfig(databaseTesterFactory = FirstTesterFactory.class)
-    static class AfterEachReadsTheTestCasesTesterSample
-    {
-        @DbUnitTestCase
-        PrepAndExpectedTestCase injected = SharedTestCaseState.testCase;
-
-        @Test
-        void testDoesNothing()
-        {
-        }
-
-        @AfterEach
-        void readTheTesterTheSharedTestCaseHolds()
-        {
-            SharedTestCaseState.testerSeenByAfterEach =
-                    SharedTestCaseState.testCase.getDatabaseTester();
-        }
-    }
-
-    @DbUnitTest
-    @DbUnitConfig(databaseTesterFactory = SecondTesterFactory.class)
-    static class SecondFactorySample
-    {
-        @DbUnitTestCase
-        PrepAndExpectedTestCase injected = SharedTestCaseState.testCase;
-
-        @Test
-        void testRecordsTheTesterTheSharedTestCaseHolds()
-        {
-            SharedTestCaseState.testerSeenBySecond =
-                    SharedTestCaseState.testCase.getDatabaseTester();
-        }
-    }
-
-    @DbUnitTest
-    static class FailingExpectedPathSample
+    static class FailingExpectedAnnotationSample
     {
         static RecordingPrepAndExpectedTestCase testCase;
 
@@ -962,7 +851,7 @@ class DbUnitExtensionLifecycleTest
 
         @Test
         @DbUnitExpected("expected.xml")
-        void testFailingExpectedPath()
+        void testFailingExpectedAnnotation()
         {
             fail("intentional test failure to verify verification is skipped");
         }
@@ -999,6 +888,26 @@ class DbUnitExtensionLifecycleTest
         void testAbortsThenCleanupFails()
         {
             Assumptions.assumeTrue(false, "intentional abort");
+        }
+    }
+
+    @DbUnitTest
+    static class LoaderGivenByABeforeEachWithAConnectionSample
+    {
+        static DefaultPrepAndExpectedTestCase testCase;
+
+        @DbUnitTestCase
+        PrepAndExpectedTestCase injected = testCase;
+
+        @BeforeEach
+        void giveTheTestCaseItsLoader(final IDatabaseConnection connection)
+        {
+            testCase.setDataFileLoader(new FlatXmlDataFileLoader());
+        }
+
+        @Test
+        void testRunsOnceTheLoaderIsGiven()
+        {
         }
     }
 
@@ -1112,6 +1021,97 @@ class DbUnitExtensionLifecycleTest
     }
 
     /**
+     * A {@link CallLoggingTester} an annotation-driven test can run on: it hands out an in-memory
+     * connection, and its setup operation records the dataset it runs on in
+     * {@link CallLoggingTester#dataSetAtOnSetup}, as the test case of the extension runs it on
+     * the prep dataset.
+     */
+    private static class ConnectedTester extends CallLoggingTester
+    {
+        private final DatabaseOperation recordingSetUpOperation = new DatabaseOperation()
+        {
+            @Override
+            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+            {
+                dataSetAtOnSetup = dataSet;
+            }
+        };
+
+        ConnectedTester()
+        {
+            super(new ArrayList<>());
+        }
+
+        @Override
+        public IDatabaseConnection getConnection() throws Exception
+        {
+            return InMemoryDatabaseConnection.create();
+        }
+
+        @Override
+        public DatabaseOperation getSetUpOperation()
+        {
+            return recordingSetUpOperation;
+        }
+
+        @Override
+        public DatabaseOperation getTearDownOperation()
+        {
+            return DatabaseOperation.NONE;
+        }
+    }
+
+    /**
+     * A {@link CallLoggingTester} that fails the test when anything asks it for a connection, for
+     * a test that proves another tester than this one was resolved.
+     */
+    private static class UnusableTester extends CallLoggingTester
+    {
+        UnusableTester()
+        {
+            super(new ArrayList<>());
+        }
+
+        @Override
+        public IDatabaseConnection getConnection()
+        {
+            throw new IllegalStateException("This tester must not have been resolved.");
+        }
+    }
+
+    /**
+     * A {@link DefaultPrepAndExpectedTestCase} the extension builds, which records the setup
+     * operation it would run when {@code preTest()} is called, and touches no database.
+     */
+    public static class SetUpOperationReadingTestCase extends DefaultPrepAndExpectedTestCase
+    {
+        static volatile DatabaseOperation setUpOperationAtPreTest;
+
+        public SetUpOperationReadingTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester tester)
+        {
+            super(dataFileLoader, tester);
+        }
+
+        @Override
+        public void configureTest(final VerifyTableDefinition[] verifyTableDefinitions,
+                final String[] prepDataFiles, final String[] expectedDataFiles)
+        {
+        }
+
+        @Override
+        public void preTest() throws Exception
+        {
+            setUpOperationAtPreTest = getSetUpOperation();
+        }
+
+        @Override
+        public void postTest(final boolean verifyData)
+        {
+        }
+    }
+
+    /**
      * A {@link CallLoggingTester} that keeps the setup and teardown operations it is given, as a
      * real tester does, so a test can see which ones are in force.
      */
@@ -1155,10 +1155,15 @@ class DbUnitExtensionLifecycleTest
      * {@code preTest()} and {@code postTest(boolean)} run: setup first, then teardown.
      */
     private static class OperationReadingPrepAndExpectedTestCase
-            extends TesterSyncingPrepAndExpectedTestCase
+            extends RecordingPrepAndExpectedTestCase
     {
         final List<DatabaseOperation> operationsAtPreTest = new ArrayList<>();
         final List<DatabaseOperation> operationsAtPostTest = new ArrayList<>();
+
+        OperationReadingPrepAndExpectedTestCase(final IDatabaseTester tester)
+        {
+            super(tester);
+        }
 
         @Override
         public void preTest()
@@ -1187,11 +1192,21 @@ class DbUnitExtensionLifecycleTest
      * {@link DbUnitExtension}'s verification-skip and suppression behavior without a real
      * database.
      */
-    private static class RecordingPrepAndExpectedTestCase implements PrepAndExpectedTestCase
+    private static class RecordingPrepAndExpectedTestCase extends DefaultPrepAndExpectedTestCase
     {
         final List<Boolean> postTestCalls = Collections.synchronizedList(new ArrayList<>());
         RuntimeException postTestFailure;
         String[] configuredExpectedDataFiles;
+
+        RecordingPrepAndExpectedTestCase()
+        {
+            this(new CallLoggingTester(new ArrayList<>()));
+        }
+
+        RecordingPrepAndExpectedTestCase(final IDatabaseTester tester)
+        {
+            super(new FlatXmlDataFileLoader(), tester);
+        }
 
         @Override
         public void configureTest(final VerifyTableDefinition[] verifyTableDefinitions,
@@ -1203,20 +1218,6 @@ class DbUnitExtensionLifecycleTest
         @Override
         public void preTest()
         {
-        }
-
-        @Override
-        public void preTest(final VerifyTableDefinition[] verifyTables,
-                final String[] prepDataFiles, final String[] expectedDataFiles)
-        {
-        }
-
-        @Override
-        public Object runTest(final VerifyTableDefinition[] verifyTables,
-                final String[] prepDataFiles, final String[] expectedDataFiles,
-                final PrepAndExpectedTestCaseSteps testSteps)
-        {
-            return null;
         }
 
         @Override
@@ -1234,62 +1235,28 @@ class DbUnitExtensionLifecycleTest
                 throw postTestFailure;
             }
         }
-
-        @Override
-        public void verifyData()
-        {
-        }
-
-        @Override
-        public void cleanupData()
-        {
-        }
-
-        @Override
-        public IDataSet getPrepDataset()
-        {
-            return null;
-        }
-
-        @Override
-        public IDataSet getExpectedDataset()
-        {
-            return null;
-        }
     }
 
     /**
-     * Extends {@link RecordingPrepAndExpectedTestCase} to also override
-     * {@code getDatabaseTester()}/{@code setDatabaseTester()}, recording the tester it is given
-     * - proving {@code DbUnitExtension#resolve} keeps this test case's tester in sync with the
-     * one it resolves, for an implementation overriding those two methods, not just
-     * {@code DefaultPrepAndExpectedTestCase}.
+     * Extends {@link RecordingPrepAndExpectedTestCase} to also record the tester it holds when
+     * {@code preTest()} runs - proving {@code DbUnitExtension} leaves this test case's tester as
+     * its owner built it.
      */
-    private static class TesterSyncingPrepAndExpectedTestCase
+    private static class TesterRecordingPrepAndExpectedTestCase
             extends RecordingPrepAndExpectedTestCase
     {
-        IDatabaseTester databaseTester;
-        // The tester it held when preTest() ran: the extension takes a tester it only gave the
-        // test case for the test off it again afterward.
         IDatabaseTester databaseTesterAtPreTest;
+
+        TesterRecordingPrepAndExpectedTestCase(final IDatabaseTester tester)
+        {
+            super(tester);
+        }
 
         @Override
         public void preTest()
         {
-            databaseTesterAtPreTest = databaseTester;
+            databaseTesterAtPreTest = getDatabaseTester();
             super.preTest();
-        }
-
-        @Override
-        public IDatabaseTester getDatabaseTester()
-        {
-            return databaseTester;
-        }
-
-        @Override
-        public void setDatabaseTester(final IDatabaseTester databaseTester)
-        {
-            this.databaseTester = databaseTester;
         }
     }
 }

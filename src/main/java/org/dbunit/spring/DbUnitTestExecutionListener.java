@@ -40,7 +40,7 @@ import org.springframework.util.ClassUtils;
 /**
  * Spring TestContext Framework {@link org.springframework.test.context.TestExecutionListener} for
  * DbUnit: drives the same {@code org.dbunit.annotation} family - {@code @DbUnitPrep},
- * {@code @DbUnitSetup}, {@code @DbUnitExpected}, {@code @DbUnitTearDown}, and
+ * {@code @DbUnitSetUpOperation}, {@code @DbUnitExpected}, {@code @DbUnitTearDownOperation}, and
  * {@code @DbUnitConfig} - that {@link org.dbunit.junit.jupiter.DbUnitExtension} drives for
  * JUnit 5/6, for a test run through Spring's TestContext Framework instead, with JUnit 5's
  * {@code SpringExtension}. See {@code annotations.adoc} for the annotation vocabulary itself,
@@ -55,8 +55,10 @@ import org.springframework.util.ClassUtils;
  *
  * <p>Only a test that opts into the {@code org.dbunit.annotation} family, by the rule
  * {@code DbUnitExtension} applies for its annotation-driven lifecycle: any of
- * {@code @DbUnitConfig}, {@code @DbUnitPrep}, {@code @DbUnitSetup}, {@code @DbUnitExpected},
- * {@code @DbUnitTearDown} or {@code @DbUnitRowCountCheck} on the test method or class, or a
+ * {@code @DbUnitConfig}, {@code @DbUnitPrep}, {@code @DbUnitSetUpOperation},
+ * {@code @DbUnitExpected},
+ * {@code @DbUnitTearDownOperation} or {@code @DbUnitRowCountCheck} on the test method or class, or
+ * a
  * {@code @DbUnitTester}/{@code @DbUnitTestCase} field. For any other test it does nothing, so
  * {@link DbUnitSpringTest @DbUnitSpringTest} on a shared base class or composed annotation
  * neither needs a tester for, nor fails, the tests that use no DbUnit. A plain, unmarked
@@ -114,14 +116,12 @@ import org.springframework.util.ClassUtils;
  *
  * <h2>Not supported: parameter injection</h2>
  *
- * <p>Unlike {@code DbUnitExtension}, this listener never injects an {@code IDatabaseTester},
- * {@code PrepAndExpectedTestCase}, or connection as a test method parameter - Spring's
+ * <p>Unlike {@code DbUnitExtension}, this listener never injects an {@code IDatabaseTester} or
+ * connection as a test method parameter - Spring's
  * {@code TestExecutionListener} has no equivalent of JUnit 5's {@code ParameterResolver}. Declare
  * a {@code @DbUnitTester}/{@code @DbUnitTestCase} field, or autowire the {@code IDatabaseTester}
  * bean, to reach it from the test method; {@code SpringExtension} itself resolves
  * {@code @Autowired} test method parameters, so the bean can be a parameter too.
- * {@code @DbUnitConfig(injectConnectionParameter)} is specific to the JUnit 5 binding and has no
- * effect here.
  *
  * <h2>Rolled-back transactional tests</h2>
  *
@@ -274,8 +274,7 @@ public class DbUnitTestExecutionListener extends AbstractTestExecutionListener
      * {@code @DbUnitExpected} and the teardown operation. Does nothing when
      * {@link #beforeTestMethod(TestContext)} never ran for this method, so it never tears down
      * what another method set up. The executor is removed before its after-test steps run, so it
-     * is gone even when they fail. Once they have run, or failed, a tester the test's injected
-     * {@code @DbUnitTestCase} instance was only given for this test is taken off it again.
+     * is gone even when they fail.
      *
      * <p>Runs in Spring's after-test-method phase, so after JUnit's {@code @AfterEach} methods
      * and after a {@code @Transactional} test's transaction has rolled back or committed: a
@@ -304,17 +303,29 @@ public class DbUnitTestExecutionListener extends AbstractTestExecutionListener
         try
         {
             executor.afterTest(testFailed);
-        } catch (final Throwable verificationFailure)
+        } catch (final Throwable afterTestFailure)
         {
-            if (rolledBack != null)
+            final boolean rolledBackBeforeVerification = rolledBack != null;
+            final boolean failedVerification = isFailedVerification(afterTestFailure, testFailed);
+            if (rolledBackBeforeVerification && failedVerification)
             {
-                verificationFailure.addSuppressed(new DatabaseUnitRuntimeException(ROLLBACK_HINT));
+                afterTestFailure.addSuppressed(new DatabaseUnitRuntimeException(ROLLBACK_HINT));
             }
-            throw verificationFailure;
-        } finally
-        {
-            executor.unbindTesterFromInjectedTestCase();
+            throw afterTestFailure;
         }
+    }
+
+    /**
+     * Returns whether a failure of the after-test steps is the failure of the
+     * {@code @DbUnitExpected} comparison, the only one a rolled-back transaction explains: an
+     * {@link AssertionError} of a test that did not fail itself, since verification is skipped
+     * for one that did. A failure of the teardown operation, of a connection or of the row count
+     * check is none, and neither is any failure of the after-test steps of a failed test.
+     */
+    private static boolean isFailedVerification(final Throwable afterTestFailure,
+            final boolean testFailed)
+    {
+        return !testFailed && afterTestFailure instanceof AssertionError;
     }
 
     /**

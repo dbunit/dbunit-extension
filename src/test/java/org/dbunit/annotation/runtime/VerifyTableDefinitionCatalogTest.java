@@ -27,7 +27,6 @@ import java.lang.ref.WeakReference;
 import java.util.Collections;
 
 import org.dbunit.VerifyTableDefinition;
-import org.dbunit.VerifyTableDefinitionsProvider;
 import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.junit.jupiter.api.Test;
 
@@ -154,29 +153,6 @@ class VerifyTableDefinitionCatalogTest
     }
 
     @Test
-    void testRead_classImplementingProvider_usesProviderInsteadOfConstants()
-    {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(ProviderCatalog.class);
-
-        assertThat(catalog.select()).as("A VerifyTableDefinitionsProvider must be used"
-                + " instead of reading the class's constant fields.")
-                .extracting(VerifyTableDefinition::getTableName)
-                .containsExactly("FROM_PROVIDER");
-    }
-
-    @Test
-    void testRead_providerReturnsNull_throwsIllegalStateException()
-    {
-        assertThatThrownBy(() -> new VerifyTableDefinitionCatalog(NullReturningProviderCatalog.class))
-                .as("A VerifyTableDefinitionsProvider returning null must be rejected with a"
-                        + " clear message, not a raw NullPointerException.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining(VerifyTableDefinitionsProvider.class.getSimpleName())
-                .hasMessageContaining(NullReturningProviderCatalog.class.getName());
-    }
-
-    @Test
     void testRead_nullValuedConstant_throwsIllegalStateException()
     {
         assertThatThrownBy(() -> new VerifyTableDefinitionCatalog(NullConstantCatalog.class))
@@ -277,16 +253,18 @@ class VerifyTableDefinitionCatalogTest
     }
 
     @Test
-    void testSelect_nameAbsentFromCatalog_listsTheTablesWithTheirOwnSpelling()
+    void testSelect_nameAbsentFromCatalog_returnsADefaultDefinitionForIt()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(CatalogLowerCaseAccount.class);
+        final VerifyTableDefinitionCatalog catalog = new VerifyTableDefinitionCatalog(
+                ConstantsOnlyCatalog.class);
 
-        assertThatThrownBy(() -> catalog.select("NOT_IN_CATALOG"))
-                .as("The available table names are listed as the catalog spells them, not in"
-                        + " the form it compares them by.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("[account]");
+        final VerifyTableDefinition[] selected = catalog.select("NOT_IN_CATALOG");
+
+        assertThat(selected).as("A table the catalog does not define is verified with default"
+                + " rules, as without a catalog.").hasSize(1);
+        assertThat(selected[0].getTableName()).isEqualTo("NOT_IN_CATALOG");
+        assertThat(selected[0].getColumnExclusionFilters())
+                .as("A default definition excludes nothing.").isNull();
     }
 
     @Test
@@ -309,22 +287,6 @@ class VerifyTableDefinitionCatalogTest
         assertThat(catalog.select())
                 .as("No names given must return every definition in the catalog.")
                 .containsExactlyInAnyOrder(CatalogA.ACCOUNT, CatalogB.CUSTOMER);
-    }
-
-    @Test
-    void testSelect_nameAbsentFromCatalog_throwsListingCatalogClassAndAvailableNames()
-    {
-        final VerifyTableDefinitionCatalog catalog = new VerifyTableDefinitionCatalog(
-                ConstantsOnlyCatalog.class);
-
-        assertThatThrownBy(() -> catalog.select("NOT_IN_CATALOG"))
-                .as("An unknown table name must throw, naming the catalog and the"
-                        + " available table names.")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("NOT_IN_CATALOG")
-                .hasMessageContaining(ConstantsOnlyCatalog.class.getName())
-                .hasMessageContaining("ACCOUNT")
-                .hasMessageContaining("CUSTOMER");
     }
 
     @Test
@@ -406,32 +368,9 @@ class VerifyTableDefinitionCatalogTest
         public static final String WRONG_TYPE = "not a VerifyTableDefinition";
     }
 
-    static class ProviderCatalog implements VerifyTableDefinitionsProvider
-    {
-        @SuppressWarnings("unused")
-        public static final VerifyTableDefinition IGNORED_CONSTANT =
-                new VerifyTableDefinition("IGNORED", (String[]) null);
-
-        @Override
-        public VerifyTableDefinition[] getVerifyTableDefinitions()
-        {
-            return new VerifyTableDefinition[] {
-                    new VerifyTableDefinition("FROM_PROVIDER", (String[]) null)};
-        }
-    }
-
     static class NullConstantCatalog
     {
         public static final VerifyTableDefinition ACCOUNT = null;
-    }
-
-    static class NullReturningProviderCatalog implements VerifyTableDefinitionsProvider
-    {
-        @Override
-        public VerifyTableDefinition[] getVerifyTableDefinitions()
-        {
-            return null;
-        }
     }
 
     static class ComparerCatalog

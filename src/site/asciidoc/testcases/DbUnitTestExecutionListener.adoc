@@ -6,7 +6,7 @@ Jeff Jensen
 link:../apidocs/org/dbunit/spring/DbUnitTestExecutionListener.html[DbUnitTestExecutionListener]
 is a Spring TestContext Framework `TestExecutionListener` that drives the
 same declarative `org.dbunit.annotation` family —
-`@DbUnitPrep`, `@DbUnitSetup`, `@DbUnitExpected`, `@DbUnitTearDown`, and
+`@DbUnitPrep`, `@DbUnitSetUpOperation`, `@DbUnitExpected`, `@DbUnitTearDownOperation`, and
 `@DbUnitConfig` — that link:DbUnitExtension.html[DbUnitExtension] drives for
 JUnit 5/6 (Jupiter), but for a test run through Spring's TestContext
 Framework instead, with JUnit 5's `SpringExtension`. See
@@ -85,8 +85,8 @@ link:../dependencies.html[Dependencies] report of this dbUnit release lists for
 [#discovery]
 == Field, Bean, or Factory Discovery
 
-The listener resolves the `IDatabaseTester` (and, for the prep/expected
-path, the `PrepAndExpectedTestCase`) in this order, first match wins:
+The listener resolves the `IDatabaseTester` (and the `PrepAndExpectedTestCase`, when a field
+supplies one) in this order, first match wins:
 
 . A field annotated `@DbUnitTestCase`, whose type implements
   `PrepAndExpectedTestCase` — that instance is driven directly.
@@ -183,8 +183,8 @@ link:annotations.html[DbUnit Annotations].
 The listener acts only on a test that opts into that vocabulary, by the rule
 `DbUnitExtension` applies to decide that a test is annotation-driven:
 
-* any of `@DbUnitConfig`, `@DbUnitPrep`, `@DbUnitSetup`, `@DbUnitExpected`,
-  `@DbUnitTearDown` or `@DbUnitRowCountCheck` on the test method or the test
+* any of `@DbUnitConfig`, `@DbUnitPrep`, `@DbUnitSetUpOperation`, `@DbUnitExpected`,
+  `@DbUnitTearDownOperation` or `@DbUnitRowCountCheck` on the test method or the test
   class, directly or through a composed annotation, or
 * a `@DbUnitTester` or `@DbUnitTestCase` field in the test class or a class
   enclosing it.
@@ -231,18 +231,18 @@ link:annotations.html#rowcountcheck[`@DbUnitRowCountCheck`].
 
 An `IDatabaseTester` bean is a singleton of the `ApplicationContext`, and Spring
 caches a context and shares it among every test class with the same
-configuration, so one tester serves all of them. For each test the listener
-sets the dataset and operations on the tester, and it wraps the tester's
-operation listener while the test runs; afterwards it puts the dataset, the
-operations and the operation listener back as it found them, so a class that
-later uses the bean without the listener sees none of the previous test's
-`@DbUnitProperty` values or callbacks.
+configuration, so one tester serves all of them. The listener only reads the tester: it
+sets nothing on it and leaves its operation listener alone, so a class that later uses the bean
+without the listener sees nothing of a previous test. The `@DbUnitProperty` values go to the
+connection the test case uses and are put back when the test ends.
 
-None of that is synchronized. A tester shared this way — as a bean in a cached
-context, through a `static` `@DbUnitTester` field, or as an instance field under
-`@TestInstance(Lifecycle.PER_CLASS)` — is not safe for tests that run at the
-same time, for example under `junit.jupiter.execution.parallel.enabled=true`.
-Run such tests sequentially, or give each its own tester.
+A tester shared this way — as a bean in a cached context, through a `static`
+`@DbUnitTester` field, or as an instance field under `@TestInstance(Lifecycle.PER_CLASS)` — is
+safe for tests that run at the same time, for example under
+`junit.jupiter.execution.parallel.enabled=true`, as long as it hands out a connection of its own
+on each call. A tester over one fixed connection shares that connection among them, and
+a `@DbUnitTestCase` instance shared that way holds the datasets and the connection of one test
+at a time. Run such tests sequentially, or give each its own tester or test case.
 
 [#ordering]
 == Listener Ordering and Transactional Tests
@@ -255,12 +255,12 @@ ends a `@Transactional` test's transaction in those same phases. Spring runs
 the before-callbacks in ascending order and the after-callbacks in reverse, so
 around a `@Transactional` test the steps run in this order:
 
-. DbUnit's prep (`@DbUnitPrep`, `@DbUnitSetup`) runs and commits.
+. DbUnit's prep (`@DbUnitPrep`, `@DbUnitSetUpOperation`) runs and commits.
 . `@BeforeTransaction` methods run; the test-managed transaction starts.
 . The test method runs.
 . The transaction ends, rolled back by default or committed with `@Commit`;
   `@AfterTransaction` methods run.
-. DbUnit verifies `@DbUnitExpected` and tears down with `@DbUnitTearDown`.
+. DbUnit verifies `@DbUnitExpected` and tears down with `@DbUnitTearDownOperation`.
 . `@DirtiesContext` closes the application context, if the test asks for it.
 
 What follows from that:
@@ -268,7 +268,7 @@ What follows from that:
 * *DbUnit's work is never part of the test-managed transaction.* Prep and
   teardown commit directly against the database, whatever the transaction
   does, so they are not rolled back with it: a test relying on `@Transactional`
-  rollback for per-method isolation still needs `@DbUnitTearDown` (for example
+  rollback for per-method isolation still needs `@DbUnitTearDownOperation` (for example
   `DELETE_ALL`) to remove what DbUnit's prep inserted. The tester uses its own
   connection and no test-managed transaction is active at these steps, so even
   a tester built on a `TransactionAwareDataSourceProxy` gets an ordinary
@@ -292,10 +292,15 @@ What follows from that:
   the `@AfterEach` methods and after `@Sql` scripts with
   `executionPhase = AFTER_TEST_METHOD`. A `@DbUnitTester` field must already be
   set when prep starts: initialize it in its declaration or the constructor, or
-  have Spring `@Autowired` it, rather than assigning it in `@BeforeEach`. For
-  the same reason, a `@BeforeEach` method cannot adjust the tester's dataset
-  for the listener's setup; declare the dataset and operations with the
-  annotations instead.
+  have Spring `@Autowired` it, rather than assigning it in `@BeforeEach`. The same
+  holds for a `@DbUnitTestCase` field, and for the tester and the data file loader of
+  the test case it holds: a `@BeforeEach` method cannot give the test case its loader,
+  as it can under `DbUnitExtension`. For
+  the same reason, a `@BeforeEach` method cannot adjust the tester's setup
+  operation for the listener's setup, which has already run; declare the
+  operations with the annotations instead. The dataset is never the tester's,
+  as under `DbUnitExtension`: name it with `@DbUnitPrep`, and a test that
+  names none sets up no data.
 
 == Tests That Expect an Exception
 
@@ -312,15 +317,11 @@ is verified like any other passing test.
 == Differences From DbUnitExtension
 
 *No parameter injection.* Spring's `TestExecutionListener` has no equivalent
-of JUnit 5's `ParameterResolver`, so this listener never supplies the tester,
-the test case, or a connection as a test method parameter the way
-`DbUnitExtension` does. Reach the tester or connection through a
+of JUnit 5's `ParameterResolver`, so this listener never supplies the tester
+or a connection as a test method parameter the way `DbUnitExtension` does. Reach the tester or connection through a
 `@DbUnitTester`/`@DbUnitTestCase` field, or by autowiring the `IDatabaseTester`
 bean, as a field or as a parameter: `SpringExtension` itself resolves
 `@Autowired` test method parameters.
-`@DbUnitConfig(injectConnectionParameter = ...)` is specific to the JUnit 5
-binding and has no effect here — nothing competes for a `Connection` parameter
-in the first place.
 
 *An added resolution tier.* The `ApplicationContext` bean lookup described
 above has no JUnit 5 equivalent, since a plain JUnit 5 test has no bean

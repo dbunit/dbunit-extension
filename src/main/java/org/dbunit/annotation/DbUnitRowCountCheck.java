@@ -62,19 +62,16 @@ import org.dbunit.database.DatabaseConfig;
  * {@link #exclude()}; it never replaces them.
  *
  * <p>A method-level annotation overrides a class-level one <em>wholesale</em>, {@link #exclude()}
- * included - the same rule as every other annotation in this family. A method that wants one
+ * included - the same rule as every other annotation in this family except {@link DbUnitConfig},
+ * which merges attribute by attribute. A method that wants one
  * extra exclusion beyond the class-level ones has to repeat them; this is deliberate, since
  * merging would make "why is this table still excluded?" answerable only by reading two
  * declarations.
  *
- * <p>On the prep/expected path ({@link DbUnitExpected} declared), this annotation only
- * overrides the resolved check when the test case resolves to a
- * {@link DefaultPrepAndExpectedTestCase} - the only {@link PrepAndExpectedTestCase}
- * implementation exposing a setter for it; a {@link DbUnitTestCase} field injecting a
- * different implementation fails fast with {@link IllegalStateException} instead, since a
- * silent no-op here would otherwise leave the check never running for this test at all. On
- * the setup/teardown path (no {@link DbUnitExpected}), this restriction does not apply - the
- * check runs directly against the connection regardless of test case type.
+ * <p>This annotation overrides the check the {@link DefaultPrepAndExpectedTestCase} that runs the
+ * test resolves from its connection. A {@link DbUnitTestCase} field injecting any other
+ * {@link PrepAndExpectedTestCase} is rejected with {@link IllegalStateException} instead, since
+ * a silent no-op here would otherwise leave the check never running for this test at all.
  *
  * @author Jeff Jensen
  * @since 3.6.0
