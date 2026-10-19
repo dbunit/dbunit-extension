@@ -547,6 +547,9 @@ class AnnotatedTestConfigurationTest
                                 + " failure, not be misreported as having no accessible no-arg"
                                 + " constructor.")
                         .isInstanceOf(IllegalStateException.class)
+                        .hasMessageStartingWith("DbUnitVerifyTable.defaultComparer names a"
+                                + " ValueComparer that dbUnit cannot instantiate.")
+                        .hasMessageContaining("threw from its no-arg constructor")
                         .hasMessageNotContaining("no accessible no-arg constructor")
                         .hasCauseInstanceOf(RuntimeException.class)
                         .hasRootCauseMessage("boom");
@@ -561,12 +564,34 @@ class AnnotatedTestConfigurationTest
         assertThatThrownBy(() -> AnnotatedTestConfiguration
                 .from(WithBadComparer.class, null, null, null, expected, null, null))
                         .as("A ValueComparer with no accessible no-arg constructor must be"
-                                + " rejected, pointing at a catalog as the fix.")
+                                + " rejected, naming both ways out: a catalog class, and a"
+                                + " subclass with a no-arg constructor.")
                         .isInstanceOf(IllegalStateException.class)
-                        .hasMessageContaining(
-                                IsActualWithinToleranceOfExpectedTimestampValueComparer.class
-                                        .getName())
-                        .hasMessageContaining("catalog");
+                        .hasMessageStartingWith("DbUnitVerifyTable.defaultComparer names a"
+                                + " ValueComparer that dbUnit cannot instantiate.")
+                        .hasMessageContaining("ValueComparer class "
+                                + IsActualWithinToleranceOfExpectedTimestampValueComparer.class
+                                        .getName()
+                                + " has no accessible no-arg constructor")
+                        .hasMessageContaining("catalog class")
+                        .hasMessageContaining("subclass with a public no-arg constructor");
+    }
+
+    @Test
+    void testFrom_toleranceComparerSubclassWithNoArgConstructor_usesItAsTheColumnComparer()
+    {
+        final DbUnitExpected expected =
+                WithToleranceComparerSubclass.class.getAnnotation(DbUnitExpected.class);
+
+        final AnnotatedTestConfiguration config = AnnotatedTestConfiguration.from(
+                WithToleranceComparerSubclass.class, null, null, null, expected, null, null);
+
+        assertThat(config.getVerifyTableDefinitions()[0].getColumnValueComparers())
+                .as("A subclass of a configured comparer that fixes its constructor arguments"
+                        + " must be usable inline, without a catalog class.")
+                .hasSize(1)
+                .hasEntrySatisfying("POSTED_TS", comparer -> assertThat(comparer)
+                        .isInstanceOf(WithinOneMinuteNewer.class));
     }
 
     @Test
@@ -995,6 +1020,23 @@ class AnnotatedTestConfigurationTest
             verify = @DbUnitVerifyTable(value = "ACCOUNT", sortOnFilteredColumnsOnly = true))
     static class WithSortOnFilteredColumnsOnly
     {
+    }
+
+    @DbUnitExpected(value = "expected.xml",
+            verify = @DbUnitVerifyTable(value = "ACCOUNT",
+                    columnComparers = @DbUnitColumnComparer(column = "POSTED_TS",
+                            comparer = WithinOneMinuteNewer.class)))
+    static class WithToleranceComparerSubclass
+    {
+    }
+
+    public static class WithinOneMinuteNewer
+            extends IsActualWithinToleranceOfExpectedTimestampValueComparer
+    {
+        public WithinOneMinuteNewer()
+        {
+            super(0, 60_000);
+        }
     }
 
     @DbUnitExpected(value = "expected.xml",
