@@ -362,7 +362,7 @@ class TestCaseLifecycle
         }
 
         final String getter = "get" + property;
-        final boolean overridesGetter = DefaultMethodOverrideCheck
+        final boolean overridesGetter = new DefaultMethodOverrideCheck()
                 .declaresBelow(testCase.getClass(), DefaultPrepAndExpectedTestCase.class, getter);
         final String overridden;
         final String remedy;
