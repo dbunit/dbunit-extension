@@ -23,6 +23,7 @@ package org.dbunit;
 
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.ext.mysql.MySqlDataTypeFactory;
+import org.dbunit.ext.mysql.MySqlMetadataHandler;
 
 /**
  * @author John Hurst (adapted from Manuel Laflamme: OracleEnvironment)
@@ -36,11 +37,22 @@ public class MySqlEnvironment extends DatabaseEnvironment
         super(profile);
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Also registers {@link MySqlMetadataHandler}, as
+     * {@link org.dbunit.ext.mysql.MySqlConnection} does, so the ITs run with
+     * the handler the MySQL page recommends, which passes a schema to the
+     * driver as the catalog, an empty one as the database the connection
+     * works in.
+     */
     @Override
     protected void setupDatabaseConfig(DatabaseConfig config)
     {
         config.setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
                 new MySqlDataTypeFactory());
+        config.setProperty(DatabaseConfig.PROPERTY_METADATA_HANDLER,
+                new MySqlMetadataHandler());
     }
 
     /**
