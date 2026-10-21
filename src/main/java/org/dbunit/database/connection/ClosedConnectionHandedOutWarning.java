@@ -62,7 +62,9 @@ import org.slf4j.LoggerFactory;
  * or {@code onTearDown()} retrieves. One instance for each lifecycle owner, which warns at most
  * once: a classic test, or a test case, which an annotation-driven test gets afresh for each test
  * unless one is injected. So it warns in every test that is handed a closed connection, each of
- * which then fails on it, and each failing test's own output says why.
+ * which then fails on it, and each failing test's own output says why, while
+ * {@link ClosedFixedConnectionWarning} warns once for a tester, in the first test that finds its
+ * connection closed.
  *
  * @author Jeff Jensen
  * @since 3.6.0
