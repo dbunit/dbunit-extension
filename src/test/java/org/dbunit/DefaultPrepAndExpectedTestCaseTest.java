@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -573,6 +574,37 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testRunTest_whenTestStepsAndCleanupThrowTheSameFailure_throwsItUnchanged()
+            throws Exception
+    {
+        final RuntimeException sharedFailure = new RuntimeException("one failure for both");
+        final DefaultPrepAndExpectedTestCase throwingTc =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    public void cleanupData() throws Exception
+                    {
+                        throw sharedFailure;
+                    }
+                };
+        final PrepAndExpectedTestCaseSteps steps = () -> {
+            throw sharedFailure;
+        };
+
+        final Throwable thrown = catchThrowable(() -> throwingTc.runTest(
+                new VerifyTableDefinition[] {}, new String[] {}, new String[] {}, steps));
+
+        assertThat(thrown)
+                .as("A failure that both the test steps and the clean up throw must be thrown as"
+                        + " it is, not replaced by the IllegalArgumentException that adding a"
+                        + " throwable to its own suppressed ones throws.")
+                .isSameAs(sharedFailure);
+        assertThat(thrown.getSuppressed())
+                .as("A failure is not suppressed by itself.")
+                .isEmpty();
+    }
+
+    @Test
     void testPostTest_withVerifyDataDefaultTrue_verifiesDataAndClosesConnectionOnce()
             throws Exception
     {
@@ -710,6 +742,39 @@ class DefaultPrepAndExpectedTestCaseTest
                 .isSameAs(verifyFailure);
         assertThat(thrown.getSuppressed())
                 .as("No exception is suppressed when cleanup succeeds.")
+                .isEmpty();
+    }
+
+    @Test
+    void testPostTest_whenVerifyAndCleanupThrowTheSameFailure_throwsItUnchanged()
+            throws Exception
+    {
+        final RuntimeException sharedFailure = new RuntimeException("one failure for both");
+        final DefaultPrepAndExpectedTestCase throwingTc =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    public void verifyData() throws Exception
+                    {
+                        throw sharedFailure;
+                    }
+
+                    @Override
+                    public void cleanupData() throws Exception
+                    {
+                        throw sharedFailure;
+                    }
+                };
+
+        final Throwable thrown = catchThrowable(() -> throwingTc.postTest(true));
+
+        assertThat(thrown)
+                .as("A failure that both the verification and the clean up throw must be thrown"
+                        + " as it is, not replaced by the IllegalArgumentException that adding a"
+                        + " throwable to its own suppressed ones throws.")
+                .isSameAs(sharedFailure);
+        assertThat(thrown.getSuppressed())
+                .as("A failure is not suppressed by itself.")
                 .isEmpty();
     }
 
@@ -1411,6 +1476,43 @@ class DefaultPrepAndExpectedTestCaseTest
         // connection a shared CachingConnectionProvider is still using (#801)
         connection.setExpectedCloseCalls(0);
         connection.verify();
+    }
+
+    @Test
+    void testCleanupData_tearDownAndCloseThrowTheSameFailure_throwsItUnchanged() throws Exception
+    {
+        // an SQLException, the failure a close can throw, stored by the connection and thrown
+        // again by every later call on it
+        final SQLException sharedFailure = new SQLException("one failure for both");
+        final IDatabaseConnection brokenConnection = Mockito.mock(IDatabaseConnection.class);
+        final Connection brokenJdbcConnection = Mockito.mock(Connection.class);
+        Mockito.when(brokenConnection.getConnection()).thenReturn(brokenJdbcConnection);
+        Mockito.when(brokenConnection.getConfig()).thenReturn(new DatabaseConfig());
+        Mockito.lenient().when(brokenJdbcConnection.getAutoCommit()).thenReturn(true);
+        Mockito.doThrow(sharedFailure).when(brokenConnection).close();
+        final IDatabaseTester brokenTester = new DefaultDatabaseTester(brokenConnection);
+        brokenTester.setTearDownOperation(new DatabaseOperation()
+        {
+            @Override
+            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+                    throws SQLException
+            {
+                throw sharedFailure;
+            }
+        });
+        final DefaultPrepAndExpectedTestCase brokenTc =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, brokenTester);
+
+        final Throwable thrown = catchThrowable(() -> brokenTc.cleanupData());
+
+        assertThat(thrown)
+                .as("A failure that both the tear down operation and closing the connection throw"
+                        + " must be thrown as it is, not replaced by the IllegalArgumentException"
+                        + " that adding a throwable to its own suppressed ones throws.")
+                .isSameAs(sharedFailure);
+        assertThat(thrown.getSuppressed())
+                .as("A failure is not suppressed by itself.")
+                .isEmpty();
     }
 
     @Test

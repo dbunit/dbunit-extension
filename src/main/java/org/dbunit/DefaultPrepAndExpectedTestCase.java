@@ -538,8 +538,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * Close the reusable connection, attaching any close failure to the
      * given primary throwable via
      * {@link Throwable#addSuppressed(Throwable)} rather than letting it
-     * replace and hide the primary. Mirrors the exception safety of
-     * {@link #runTest} and {@code DatabaseTestCase.tearDown(Throwable)}.
+     * replace and hide the primary, unless the close failure is the primary
+     * itself, which a throwable cannot suppress. Mirrors the exception safety
+     * of {@link #runTest} and {@code DatabaseTestCase.tearDown(Throwable)}.
      * <p>
      * Only ever called from a lifecycle step that has already failed, so it
      * also forgets the shared connection even when {@link #closeConnectionAfterTest}
@@ -561,7 +562,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             closeReusableConnection();
         } catch (final SQLException closeFailure)
         {
-            primary.addSuppressed(closeFailure);
+            if (closeFailure != primary)
+            {
+                primary.addSuppressed(closeFailure);
+            }
         }
         connection = null;
     }
@@ -687,8 +691,12 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             } catch (final Throwable cleanupFailure)
             {
                 // never let a cleanup failure replace and hide the real test
-                // failure; keep e as the thrown exception, cleanupFailure alongside
-                e.addSuppressed(cleanupFailure);
+                // failure; keep e as the thrown exception, cleanupFailure alongside,
+                // unless it is e itself, which a throwable cannot suppress
+                if (cleanupFailure != e)
+                {
+                    e.addSuppressed(cleanupFailure);
+                }
             }
             throw e;
         }
@@ -745,13 +753,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             // those not using an in-memory db or transaction rollback),
             // otherwise would mask probable cause of subsequent test
             // failures; the verify failure rides along as suppressed on the
-            // cleanup exception so it is not lost entirely
+            // cleanup exception so it is not lost entirely, unless it is the
+            // cleanup exception itself, which a throwable cannot suppress
             try
             {
                 cleanupData();
             } catch (final Throwable cleanupFailure)
             {
-                if (verifyFailure != null)
+                if (verifyFailure != null && cleanupFailure != verifyFailure)
                 {
                     cleanupFailure.addSuppressed(verifyFailure);
                 }

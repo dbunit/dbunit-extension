@@ -128,6 +128,12 @@
       <action dev="jacobjdev" type="fix" issue="1015" system="github" due-to="jacobjdev">
           Fix DefaultPrepAndExpectedTestCase.cleanupData() leaving the shared connection open when the tear down operation throws an Error, such as an AssertionError, instead of an Exception. The connection is now released as it is for an Exception, and the Error propagates unchanged.
       </action>
+      <action dev="jacobjdev" type="fix" issue="1052" system="github" due-to="jacobjdev">
+          Fix DefaultPrepAndExpectedTestCase.postTest() and runTest() throwing an IllegalArgumentException, "Self-suppression not permitted", in place of the real failure when the clean up throws the very instance that the verification or the test steps threw, as a listener or a connection that rethrows a stored exception does. That failure is now thrown as it is.
+      </action>
+      <action dev="jacobjdev" type="fix" issue="1052" system="github" due-to="jacobjdev">
+          Fix DefaultPrepAndExpectedTestCase.cleanupData() throwing an IllegalArgumentException, "Self-suppression not permitted", in place of the real failure when closing the connection throws the very instance that failed, as a connection that rethrows a stored exception does. That failure is now thrown as it is.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
