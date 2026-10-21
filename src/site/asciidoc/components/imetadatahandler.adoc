@@ -53,7 +53,8 @@ automatically when `PROPERTY_METADATA_HANDLER` is left unset.
 |link:../databases/db2.html[`Db2MetadataHandler`] |DB2, fixing a catalog/schema
 column-matching bug.
 |link:../databases/mysql.html[`MySqlMetadataHandler`] |MySQL/MariaDB, fixing
-catalog/schema comparison so qualified-table-name lookups don't spuriously miss.
+catalog/schema comparison so qualified-table-name lookups don't spuriously miss, and reading
+an empty schema as the database a connection works in.
 |link:../databases/mysql.html[`MultiSchemaMySqlMetadataHandler`] |A MySQL connection
 (e.g. as `root`) that must see tables across every catalog it can access, without MySQL's
 system catalogs, whatever the driver's `nullDatabaseMeansCurrent` setting.
