@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import org.dbunit.assertion.FailureHandler;
@@ -39,6 +40,8 @@ import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.IResultSetTableFactory;
 import org.dbunit.database.QuotedColumnsTableMetaData;
 import org.dbunit.database.connection.AutoCommitOffWarning;
+import org.dbunit.database.connection.ClosedConnectionHandedOutWarning;
+import org.dbunit.database.connection.ClosedFixedConnectionWarning;
 import org.dbunit.database.connection.ConnectionOwnership;
 import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.connection.TestScopedConnection;
@@ -103,6 +106,23 @@ import org.slf4j.LoggerFactory;
  * such as LazyConnectionDataSourceProxy, that a
  * test acquired inside a Spring transaction gets no warning, as the transaction
  * manager closes it when the transaction ends.
+ * <p>
+ * Closing the connection is as much a mistake for a databaseTester that hands
+ * out the same connection again. A {@link DefaultDatabaseTester} over one fixed
+ * connection has no way to replace it once closed, so every later test that
+ * uses the databaseTester finds it closed, and one over a
+ * {@link org.dbunit.database.CachingConnectionProvider} gets a new connection
+ * for each test. This class logs a warning when it gets a connection that is
+ * already closed, and when it is about to close the still open connection of a
+ * DefaultDatabaseTester for a second test, as a databaseTester built for one
+ * test is right to have its connection closed. The no-op listener on the
+ * databaseTester or {@link #setCloseConnectionAfterTest(boolean)} set to false
+ * prevents it. A
+ * {@link org.dbunit.database.DatabaseDataSourceConnection} is not a fixed
+ * connection in this sense: closing it closes its JDBC connection, which a
+ * pooling DataSource takes back into its pool, and its next getConnection()
+ * checks out another, so a databaseTester over one keeps the default listener,
+ * closes its connection after each test, and gets no warning.
  * <p>
  * This class tells the databaseTester's own {@link IOperationListener} about
  * the shared connection through {@link IOperationListener#connectionRetrieved}
@@ -199,23 +219,31 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                     this::getOwnershipListener);
 
     /**
+     * Warns, once the databaseTester serves a second test, that the connection
+     * it may hand out again is going to be closed. Told when each lifecycle of
+     * this instance ends, at the end of {@link #cleanupData()}, so that an
+     * instance reused across tests counts each test once.
+     *
+     * @since 3.6.0
+     */
+    private final ClosedFixedConnectionWarning closedFixedConnectionWarning =
+            new ClosedFixedConnectionWarning(connectionOwnership,
+                    this::getDatabaseTester);
+
+    /**
      * Connection shared by setupData()/verifyData()/cleanupData() for one
      * test's lifecycle instead of each acquiring (and often closing) its own:
      * acquired lazily on first use through {@link #getReusableConnection()},
      * closed once by cleanupData() unless {@link #connectionOwnership} leaves
      * it open for another owner, and acquired again when it was closed in
-     * between. {@link AutoCommitOffWarning} and
-     * {@link LeftOpenConnectionWarning} check each connection it acquires.
+     * between. The warnings of {@link #newConnectionWarnings()} check each
+     * connection it acquires.
      *
      * @since 3.6.0
      */
     private final TestScopedConnection reusableConnectionHolder =
             new TestScopedConnection(this::acquireConnection,
-                    connectionOwnership,
-                    new AutoCommitOffWarning(this::getDatabaseTester)
-                            .andThen(new LeftOpenConnectionWarning(
-                                    connectionOwnership,
-                                    this::getDatabaseTester)));
+                    connectionOwnership, newConnectionWarnings());
 
     /**
      * isCaseSensitiveTableNames as resolved by configureTest(), cached so
@@ -427,6 +455,27 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             }
             throw e;
         }
+    }
+
+    /**
+     * Makes the warnings about a newly acquired connection. Each reads the
+     * databaseTester when it runs, as the databaseTester can change between
+     * tests.
+     *
+     * @return The warnings, run in turn on each connection acquired.
+     */
+    private Consumer<IDatabaseConnection> newConnectionWarnings()
+    {
+        final AutoCommitOffWarning autoCommitOffWarning =
+                new AutoCommitOffWarning(this::getDatabaseTester);
+        final ClosedConnectionHandedOutWarning closedConnectionHandedOutWarning =
+                new ClosedConnectionHandedOutWarning(this::getDatabaseTester);
+        final LeftOpenConnectionWarning leftOpenConnectionWarning =
+                new LeftOpenConnectionWarning(connectionOwnership,
+                        this::getDatabaseTester);
+        return autoCommitOffWarning.andThen(closedConnectionHandedOutWarning)
+                .andThen(leftOpenConnectionWarning)
+                .andThen(closedFixedConnectionWarning);
     }
 
     /**
@@ -780,10 +829,25 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@link IOperationListener#NO_OP_OPERATION_LISTENER}. See #800. A failure
      * of the tear down operation, an {@link Error} such as an
      * {@link AssertionError} included, releases the connection the same way
-     * and propagates unchanged.
+     * and propagates unchanged. Either way this test's lifecycle ends here.
      */
     @Override
     public void cleanupData() throws Exception
+    {
+        try
+        {
+            cleanUpAndRelease();
+        } finally
+        {
+            closedFixedConnectionWarning.lifecycleEnded();
+        }
+    }
+
+    /**
+     * Runs the tear down operation and releases the shared connection, also
+     * when the operation fails.
+     */
+    private void cleanUpAndRelease() throws Exception
     {
         if (hasNothingConfigured())
         {
@@ -865,7 +929,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@link #cleanupData()}, which tears down the prep and expected tables once
      * and releases the shared connection. Calling it after a full
      * {@link #runTest} or {@link #postTest} cycle cleans up a second time, as
-     * both already ran cleanupData().
+     * both already ran cleanupData(). With a tear down operation other than
+     * NONE, that second clean up acquires the connection again, which
+     * {@link ClosedFixedConnectionWarning} counts as the databaseTester's next
+     * test, so that warning can come in the first test.
      * <p>
      * Like {@link #postTest()}, it calls neither
      * {@link IDatabaseTester#onTearDown()} of the databaseTester nor
