@@ -23,9 +23,13 @@ import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.dbunit.database.CachingConnectionProvider;
 import org.dbunit.database.DatabaseConfig;
+import org.dbunit.database.DatabaseConnection;
+import org.dbunit.database.DatabaseDataSourceConnection;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.MockDatabaseConnection;
 import org.dbunit.database.connection.AutoCommitOffWarning;
+import org.dbunit.database.connection.ClosedConnectionHandedOutWarning;
+import org.dbunit.database.connection.ClosedFixedConnectionWarning;
 import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.statement.IBatchStatement;
 import org.dbunit.database.statement.MockBatchStatement;
@@ -41,6 +45,7 @@ import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.operation.DatabaseOperation;
 import org.dbunit.util.fileloader.DataFileLoader;
 import org.dbunit.util.fileloader.FlatXmlDataFileLoader;
+import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -2208,6 +2213,373 @@ class DefaultPrepAndExpectedTestCaseTest
         } finally
         {
             stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_defaultDatabaseTesterUsedForOneTest_logsNoClosedFixedConnectionWarning()
+            throws Exception
+    {
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+            tc.preTest();
+            tc.postTest();
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A tester built for one test is right to have its connection closed, so"
+                            + " nothing is warned about until a second test uses the tester.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testRunTest_defaultDatabaseTesterAndConfigureTestFails_logsNoClosedFixedConnectionWarning()
+            throws Exception
+    {
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            final Throwable thrown = catchThrowable(() -> tc.runTest(
+                    new VerifyTableDefinition[] {}, new String[] {MISSING_DATA_FILE_NAME},
+                    new String[] {}, () -> null));
+
+            assertThat(thrown).as("The missing prep file fails the test.").isNotNull();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The clean up after the failed configureTest() belongs to the same test,"
+                            + " so the tester has not served a second one.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_sameTestCaseServingSeveralTestsWithTheSameTester_logsExactlyOneWarning()
+            throws Exception
+    {
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            for (int test = 0; test < 3; test++)
+            {
+                tc.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                        new String[] {});
+                tc.preTest();
+                tc.postTest();
+            }
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A test case reused across tests, such as one in a static field, serves"
+                            + " each test with the same tester, so its second test is the"
+                            + " tester's second use and is warned about once.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_defaultDatabaseTesterServingSeveralTests_logsExactlyOneWarning()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase secondTc =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester);
+        final DefaultPrepAndExpectedTestCase thirdTc =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            for (final DefaultPrepAndExpectedTestCase testCase : Arrays.asList(tc, secondTc,
+                    thirdTc))
+            {
+                testCase.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                        new String[] {});
+                testCase.preTest();
+                testCase.postTest();
+            }
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A DefaultDatabaseTester hands out the connection it holds again and"
+                            + " cleanupData() closes it with the default closeConnectionAfterTest,"
+                            + " so the tester must be warned about exactly once, when the second"
+                            + " test uses it: not for the first test, not once per test case and"
+                            + " not once per getReusableConnection() call.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_defaultDatabaseTesterOverDataSourceConnectionServingSeveralTests_logsNoClosedFixedConnectionWarning()
+            throws Exception
+    {
+        final JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:closed_fixed_data_source_connection");
+        final IDatabaseTester dataSourceTester =
+                new DefaultDatabaseTester(new DatabaseDataSourceConnection(dataSource));
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            for (int test = 0; test < 3; test++)
+            {
+                final DefaultPrepAndExpectedTestCase testCase =
+                        new DefaultPrepAndExpectedTestCase(dataFileLoader, dataSourceTester);
+                testCase.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                        new String[] {});
+                testCase.preTest();
+                testCase.postTest();
+            }
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A DefaultDatabaseTester over a DatabaseDataSourceConnection has its"
+                            + " connection closed after each test and checks out another for the"
+                            + " next one, so closing it is right and no test finds it closed.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_defaultDatabaseTesterWithNoOpListener_logsNoClosedFixedConnectionWarning()
+            throws Exception
+    {
+        databaseTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+            tc.preTest();
+            tc.postTest();
+
+            assertThat(appender.list)
+                    .as("The no-op listener leaves the connection open, so nothing the next test"
+                            + " needs is closed.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_defaultDatabaseTesterAndCloseAfterTestFalse_logsNoClosedFixedConnectionWarning()
+            throws Exception
+    {
+        tc.setCloseConnectionAfterTest(false);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+            tc.preTest();
+            tc.postTest();
+
+            assertThat(appender.list)
+                    .as("closeConnectionAfterTest false leaves the connection open for its owner,"
+                            + " so nothing the next test needs is closed.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testRunTest_defaultDatabaseTesterOverOneConnectionWithDefaultListenerServingTwoTests_logsOnlyClosedConnectionHandedOutWarning()
+            throws Exception
+    {
+        final DataSource dataSource =
+                newH2DataSource("jdbc:h2:mem:closed_fixed_one_connection;DB_CLOSE_DELAY=-1");
+        final IDatabaseTester tester =
+                new DefaultDatabaseTester(new DatabaseConnection(dataSource.getConnection()));
+        final ListAppender<ILoggingEvent> closedFixedAppender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        final ListAppender<ILoggingEvent> handedOutAppender =
+                startCapturingLogOf(ClosedConnectionHandedOutWarning.class);
+        try
+        {
+            runOneTestWithTestCaseOf(tester);
+            catchThrowable(() -> runOneTestWithTestCaseOf(tester));
+
+            assertThat(handedOutAppender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The second test gets the closed connection, and one warning names it.")
+                    .hasSize(1);
+            assertThat(closedFixedAppender.list)
+                    .filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The connection is already closed when the second test gets it, so the"
+                            + " warning about a connection that is going to be closed adds no"
+                            + " second message.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, closedFixedAppender);
+            stopCapturingLogOf(ClosedConnectionHandedOutWarning.class, handedOutAppender);
+            try (Connection connection = dataSource.getConnection();
+                    Statement statement = connection.createStatement())
+            {
+                statement.execute("SHUTDOWN");
+            }
+        }
+    }
+
+    @Test
+    void testRunTest_customTesterThatOpensANewConnectionOnEachCallServingSeveralTests_logsNoWarning()
+            throws Exception
+    {
+        final DataSource dataSource =
+                newH2DataSource("jdbc:h2:mem:closed_fixed_custom_tester;DB_CLOSE_DELAY=-1");
+        final IDatabaseTester tester = new AbstractDatabaseTester()
+        {
+            @Override
+            public IDatabaseConnection getConnection() throws Exception
+            {
+                return new DatabaseConnection(dataSource.getConnection());
+            }
+
+            /** Reports no listener, as a tester written before 3.6.0 does. */
+            @Override
+            public IOperationListener getOperationListener()
+            {
+                return null;
+            }
+        };
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedFixedConnectionWarning.class);
+        try
+        {
+            for (int test = 0; test < 3; test++)
+            {
+                runOneTestWithTestCaseOf(tester);
+            }
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A tester that opens a new connection on every call has its connection"
+                            + " closed rightly, so nothing is to be warned about.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedFixedConnectionWarning.class, appender);
+            try (Connection connection = dataSource.getConnection();
+                    Statement statement = connection.createStatement())
+            {
+                statement.execute("SHUTDOWN");
+            }
+        }
+    }
+
+    private static void runOneTestWithTestCaseOf(final IDatabaseTester tester) throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase =
+                new DefaultPrepAndExpectedTestCase(new FlatXmlDataFileLoader(), tester);
+        testCase.runTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {},
+                () -> null);
+    }
+
+    @Test
+    void testGetReusableConnection_customTesterHandsOutItsFixedConnectionClosed_warnsOnce()
+            throws Exception
+    {
+        final IDatabaseConnection fixedConnection = databaseTester.getConnection();
+        tc.setDatabaseTester(new AbstractDatabaseTester()
+        {
+            @Override
+            public IDatabaseConnection getConnection()
+            {
+                return fixedConnection;
+            }
+        });
+        Mockito.when(mockConnection.isClosed()).thenReturn(true);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedConnectionHandedOutWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A tester that hands the test case a connection that is already closed is"
+                            + " warned about, whatever kind of tester it is.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(ClosedConnectionHandedOutWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testGetReusableConnection_customTesterHandsOutItsFixedConnectionOpen_doesNotWarn()
+            throws Exception
+    {
+        final IDatabaseConnection fixedConnection = databaseTester.getConnection();
+        tc.setDatabaseTester(new AbstractDatabaseTester()
+        {
+            @Override
+            public IDatabaseConnection getConnection()
+            {
+                return fixedConnection;
+            }
+        });
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedConnectionHandedOutWarning.class);
+        try
+        {
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+
+            assertThat(appender.list)
+                    .as("A connection that is open is nothing to warn about.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(ClosedConnectionHandedOutWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testConfigureTest_reusedTestCaseWhoseFailedConfigureTestClosedTheFixedConnection_warnsInTheNextTest()
+            throws Exception
+    {
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(ClosedConnectionHandedOutWarning.class);
+        try
+        {
+            final Throwable firstFailure = catchThrowable(() -> tc.configureTest(
+                    new VerifyTableDefinition[] {}, new String[] {MISSING_DATA_FILE_NAME},
+                    new String[] {}));
+            // the failed configureTest() closed the fixed connection, and no cleanupData()
+            // ended the lifecycle
+            Mockito.when(mockConnection.isClosed()).thenReturn(true);
+
+            assertThat(firstFailure).as("The missing prep file fails the first test.")
+                    .isNotNull();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The first test is handed the connection open.").isEmpty();
+
+            tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The test that is handed the connection the earlier test closed is told"
+                            + " so, whether or not the earlier lifecycle ended with"
+                            + " cleanupData().")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(ClosedConnectionHandedOutWarning.class, appender);
         }
     }
 

@@ -92,6 +92,14 @@ closes when the transaction ends. A pool of one connection runs dry without a wa
 data sources that each keep their own connection of one database open on purpose get one,
 although nothing leaks.
 
+*One fixed connection.* A `DefaultDatabaseTester` built over one connection hands out that
+connection on every call and cannot replace it once it is closed. When such a tester serves
+more than one test, give it `IOperationListener.NO_OP_OPERATION_LISTENER` and close the
+connection when the run ends. `DefaultPrepAndExpectedTestCase` logs a warning when a tester
+hands it a connection that is already closed, and when it is about to close, for a second test,
+the still open connection of a `DefaultDatabaseTester`, such as one that a
+`CachingConnectionProvider` replaces with a new connection for each test.
+
 *Thread safety.* Access to the cached connection is synchronized, so
 concurrent callers cannot create or replace it at the same time. The
 returned `IDatabaseConnection` — and the underlying JDBC `Connection` it

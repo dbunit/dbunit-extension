@@ -31,7 +31,9 @@ import org.dbunit.IDatabaseTester;
 /**
  * Counts how many times each {@link IDatabaseTester} was used, by identity, whatever its
  * {@code equals()} says, and without keeping any tester alive: a tester that nothing else
- * references is forgotten.
+ * references is forgotten. It lets something be said only about a tester that serves more than
+ * one test, as {@link ClosedFixedConnectionWarning} does, because a tester built for a single
+ * test never shows up a second time.
  *
  * <p>Thread safe, as the tests that use one tester may run in parallel.
  *
