@@ -9,6 +9,10 @@ link:IDatabaseTester.html[IDatabaseTester] setup/teardown lifecycle
 automatically, so a test class doesn't need its own `@BeforeEach`/`@AfterEach`
 pair calling `onSetup()`/`onTearDown()`.
 
+The extension supports JUnit Jupiter 5.7 or later. dbUnit itself is built and tested
+against JUnit 6, and the unit tests of the extension also run against JUnit Jupiter 5.7 on
+every build.
+
 Register it with `@ExtendWith(DbUnitExtension.class)`. The test class still
 holds its own `IDatabaseTester` field — this is the same composition style as
 link:IDatabaseTester.html[the IDatabaseTester guide], just with the lifecycle

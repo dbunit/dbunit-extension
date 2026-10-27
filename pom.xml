@@ -53,7 +53,15 @@
     <gsbaseVersion>2.0.1</gsbaseVersion>
     <jacksonDatabindVersion>2.22.1</jacksonDatabindVersion>
     <jclOverSlf4jVersion>2.0.18</jclOverSlf4jVersion>
+    <!-- The version the build compiles and tests against, not the oldest one the extension
+         supports: the oldest, 5.7.0, is compiled against and its extension tests are run, by
+         the oldest-supported-versions job of build-any-branch-with-all-dbs.yml, which overrides
+         this property, with the oldest-supported-versions profile for the tests. -->
     <junitVersion>6.1.3</junitVersion>
+    <!-- The version of the JUnit Platform artifacts, which equals junitVersion from JUnit 6 on.
+         Up to JUnit 5 the platform has its own number, 1.7.0 for JUnit Jupiter 5.7.0, so a build
+         against an older JUnit Jupiter sets both properties. -->
+    <junitPlatformVersion>${junitVersion}</junitPlatformVersion>
     <logbackClassicVersion>1.6.1</logbackClassicVersion>
     <mockitoVersion>5.23.0</mockitoVersion>
     <poiVersion>5.5.1</poiVersion>
@@ -436,7 +444,7 @@
       <dependency>
         <groupId>org.junit.platform</groupId>
         <artifactId>junit-platform-testkit</artifactId>
-        <version>${junitVersion}</version>
+        <version>${junitPlatformVersion}</version>
       </dependency>
       <dependency>
         <groupId>org.assertj</groupId>
@@ -1852,6 +1860,18 @@
   </reporting>
 
   <profiles>
+    <!-- The oldest version of JUnit Jupiter that DbUnitExtension.adoc promises, for the
+         oldest-supported-versions job of build-any-branch-with-all-dbs.yml, which runs the tests
+         of the extension against it. A profile that is activated by name switches off the
+         profiles that are active by default, so name those too:
+         -Poldest-supported-versions,hsqldb-2-7,oracle-default. -->
+    <profile>
+      <id>oldest-supported-versions</id>
+      <properties>
+        <junitVersion>5.7.0</junitVersion>
+        <junitPlatformVersion>1.7.0</junitPlatformVersion>
+      </properties>
+    </profile>
     <profile>
       <id>oracle-default</id>
       <activation>

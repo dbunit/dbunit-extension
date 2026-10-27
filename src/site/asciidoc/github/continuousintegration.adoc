@@ -10,7 +10,8 @@ link:https://github.com/dbunit/dbunit-extension/actions/workflows/build-any-bran
 this workflow's runs]. Triggers on push and pull request, *except* when every changed
 path is documentation (`src/site/**`, `**/*.adoc`, `**/*.md`) — a pure documentation
 change never triggers it. Compiles, runs unit tests, then runs the full multi-database
-integration-test matrix.
+integration-test matrix, next to a build against
+<<oldest-supported-versions,the oldest supported versions>>.
 
 `publish-docs.yml`::
 link:https://github.com/dbunit/dbunit-extension/actions/workflows/publish-docs.yml[Monitor
@@ -20,6 +21,28 @@ workflow) completes, and manually via `workflow_dispatch`. *It only runs against
 `main`* — there is no `pull_request` trigger — so no feature branch ever gets a
 published-site preview from CI. The only pre-merge check for a documentation change is
 rendering the site locally: `mvnw clean install site` (see link:../building.html[Building]).
+
+[#oldest-supported-versions]
+== Building Against the Oldest Supported Versions
+
+The build compiles and tests against JUnit Jupiter 6, but the
+link:../testcases/DbUnitExtension.html[DbUnitExtension] page promises JUnit Jupiter 5.7 or
+later. A call of a newer JUnit API, or reliance on behavior that changed since, would pass that
+build and fail a user, so the `oldest-supported-versions` job of
+`build-any-branch-with-all-dbs.yml` compiles the main sources against JUnit Jupiter 5.7.0 and
+runs the unit tests of the extension against it. Before JUnit 6 the JUnit Platform artifacts
+have versions of their own, 1.7.0 for JUnit Jupiter 5.7.0, so the build sets both. The same
+steps run locally with:
+
+[source,bash]
+----
+./mvnw clean compile -DjunitVersion=5.7.0 -DjunitPlatformVersion=1.7.0
+./mvnw clean test -Poldest-supported-versions,hsqldb-2-7,oracle-default "-Dtest=org.dbunit.junit.**.*Test"
+----
+
+Naming the `oldest-supported-versions` profile switches off the profiles that are active by
+default, so the command names those too. When the supported version changes, change the page,
+the profile, and the job together.
 
 [#what-ci-does-not-cover]
 == What CI Does Not Cover
