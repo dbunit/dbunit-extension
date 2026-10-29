@@ -37,6 +37,9 @@ reading it back produces a table with no columns instead. Formats that
 declare columns independently of row content, such as CSV's per-table header
 row, do not have this limitation.
 
+Since 3.5.4 a number with a fraction is read as an exact decimal, so a value
+with more digits than a `double` holds keeps them all.
+
 Table names are always case-sensitive — unlike some other formats, there is no
 case-insensitive table lookup fallback.
 
