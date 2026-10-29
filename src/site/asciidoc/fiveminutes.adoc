@@ -169,10 +169,27 @@ declaratively instead of calling `runTest()`. `createSchema()` and the
 `DRIVER_CLASS`/`CONNECTION_URL`/`ACCOUNT_PREP`/`ACCOUNT_EXPECTED` constants
 stay exactly as in step 4 above; the rest of the class is rewritten below to
 use `@DbUnitTest`, `@DbUnitTester`, and the lifecycle annotations in place of
-the manual `PrepAndExpectedTestCase` wiring:
+the manual `PrepAndExpectedTestCase` wiring, with the imports it now needs:
 
 [source,java]
 ----
+package com.example;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+
+import org.dbunit.IDatabaseTester;
+import org.dbunit.JdbcDatabaseTester;
+import org.dbunit.annotation.DbUnitExpected;
+import org.dbunit.annotation.DbUnitPrep;
+import org.dbunit.annotation.DbUnitTearDownOperation;
+import org.dbunit.annotation.DbUnitTester;
+import org.dbunit.junit.jupiter.DbUnitTest;
+import org.dbunit.operation.DbUnitOperation;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
 @DbUnitTest
 class AccountWithdrawalTest
 {
