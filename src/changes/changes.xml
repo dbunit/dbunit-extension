@@ -78,6 +78,9 @@
       <action dev="jeffjensen" type="fix" issue="1025" system="github" due-to="jeffjensen">
           Fix JsonDataSet silently keeping the last value of a column that a row names more than once, in any case, which YamlDataSet already rejects: JsonProducer now throws a DataSetException that names the table, the row and the column, and still throws an AmbiguousTableNameException for a table named twice.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1031" system="github" due-to="jeffjensen">
+          Fix IntegerDataType, BigIntegerDataType and LongDataType throwing a TypeCastException for a Boolean, so an unquoted true or false of a JSON or YAML dataset, or a boolean cell of an Excel dataset, failed in a TINYINT, SMALLINT, INTEGER or BIGINT column, where the text true of a flat XML dataset became 1 in a TINYINT, SMALLINT or INTEGER column. A Boolean now becomes 1 or 0 in every one of them, as the text true or false does, which a BIGINT column takes now too, and as NumberDataType does for a NUMERIC or DECIMAL column.
+      </action>
       <action dev="jeffjensen" type="fix" issue="1032" system="github" due-to="jeffjensen">
           Fix YamlDataSet reading an unquoted [NULL], [now-1d] or {a: 1} as the list or the mapping that YAML builds from it, which no column type can use: a ReplacementDataSet could not match the list, so the placeholder [NULL] became the text [null] in a text column, and a date column failed with a message that showed the value as the user wrote it. YamlProducer now throws a DataSetException that names the table, the row and the column and says to quote the value, as '[NULL]'. The YAML and Dataset Values pages say to quote such a value.
       </action>
@@ -95,6 +98,9 @@
       </action>
       <action dev="jeffjensen" type="fix" issue="1036" system="github" due-to="jeffjensen">
           Fix JsonDataSet.write() and YamlDataSet.write() throwing an UnsupportedOperationException for a streaming or forward-only dataset, such as a StreamingDataSet over a flat XML file or a database export through ForwardOnlyResultSetTableFactory, which FlatXmlDataSet.write() can write, and replacing the rows of a table name that occurs more than once in the dataset by the later occurrence. The JSON and YAML pages say that the writers hold the whole document in memory.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1038" system="github" due-to="jeffjensen">
+          Fix the text true or false, in any case, failing to type cast for a NUMERIC or DECIMAL column, although the integer columns read it as 1 or 0, so that active="true" in a flat XML, CSV or Excel dataset failed on the NUMBER(1) boolean column of Oracle. NumberDataType now reads the text as 1 or 0, as it already did a Boolean from a JSON or YAML dataset. The Dataset Values page says so.
       </action>
       <action dev="jeffjensen" type="fix" issue="1041" system="github" due-to="jeffjensen">
           Fix YamlDataSet failing to read a YAML document longer than 3,145,728 code points, SnakeYAML's default limit, including a document that YamlDataSet.write() wrote: an export of about 120,000 small rows could not be read back, where JsonDataSet reads any size. YamlProducer now lifts the limit, as a dataset is a fixture of the test's own project. SnakeYAML's limit of 50 aliases for a list or a mapping stays.
@@ -122,6 +128,9 @@
       </action>
       <action dev="jeffjensen" type="fix" issue="1049" system="github" due-to="jeffjensen">
         Fix DefaultPrepAndExpectedTestCase passing a table whose include list names a column that the table does not have: with one misspelled name, NMAE for NAME, no column was compared, only the row count, so the table passed whatever its values were, and with several names the misspelled column was left out silently. The verification now fails for such an include name, and for the column name of a column comparer of a VerifyTableDefinition that names no column or a column that the include or exclude names leave out, with a message that gives the name, the table and its columns. A test whose include list holds a misspelled name starts to fail, which is the point, and a map of column comparers shared by several tables must now hold only columns that each of the tables has. Setting the new DatabaseConfig feature FEATURE_FAIL_ON_UNKNOWN_VERIFY_COLUMN_NAME (failOnUnknownVerifyColumnName) to false logs a warning for such a name instead of failing. The check is skipped when the table's columns cannot be read.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1053" system="github" due-to="jeffjensen">
+          Fix TimestampDataType failing with a TypeCastException for a timestamp in the ISO 8601 or YAML 1.1 form, such as 2024-03-01T10:15:30 or 2024-03-01T10:15:30Z, in every format but YAML, where it was shifted by the JVM's time zone. TimestampDataType now reads a T, a t, a tab or more than one space in place of the one space between date and time, and a dot with no digits after the seconds, in the JVM's time zone, as it reads the form with the space, and an offset behind the time, Z or +hh, +hh:mm or +hhmm, as that instant. DateDataType reads such a text too, so a DATE column keeps loading a YAML timestamp.
       </action>
       <action dev="jeffjensen" type="fix" issue="1054" system="github" due-to="jeffjensen">
           Fix YamlDataSet.write() writing a NUMERIC or DECIMAL value without a fraction, such as the id of a NUMERIC(30,0) column, with the tag !!float, which YamlDataSet reads as a double, so a value of more than about 15 digits changed when the document was read and an export did not verify against the table it came from. A decimal without a fraction is now written as an integer, which reads back with every digit. A document that an earlier release wrote holds the tag, and the reader keeps the type that an explicit tag names, so write such a document again.
