@@ -741,14 +741,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *
      * @param config The configuration to apply them to.
      * @throws IllegalStateException If a property value is invalid for its target
-     *             {@link DatabaseConfig} entry.
+     *             {@link DatabaseConfig} entry, or the class it names fails to instantiate.
      */
     private void applyDatabaseConfigProperties(final DatabaseConfig config)
     {
         try
         {
             databaseConfigOverrides.applyTo(config);
-        } catch (final DatabaseUnitException e)
+        } catch (final Exception e)
         {
             throw new IllegalStateException("Failed to apply a databaseConfigProperties value.",
                     e);
@@ -3118,21 +3118,28 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *
      * @param databaseConfigProperties
      *            The properties to apply; null or empty applies none.
+     * @throws IllegalArgumentException
+     *             If a name is not the long or the short form of a {@link DatabaseConfig}
+     *             property, or a value does not suit the type of its property, as
+     *             {@link DatabaseConfigOverrides#DatabaseConfigOverrides(Properties)} describes.
+     *             The properties set before stay as they were then.
      * @since 3.6.0
      */
     public void setDatabaseConfigProperties(final Properties databaseConfigProperties)
     {
-        restoreDatabaseConfig();
         if (databaseConfigProperties == null)
         {
+            restoreDatabaseConfig();
             this.databaseConfigProperties = null;
             this.databaseConfigOverrides = new DatabaseConfigOverrides(new Properties());
         } else
         {
             final Properties copy = new Properties();
             copy.putAll(databaseConfigProperties);
+            final DatabaseConfigOverrides overrides = new DatabaseConfigOverrides(copy);
+            restoreDatabaseConfig();
             this.databaseConfigProperties = copy;
-            this.databaseConfigOverrides = new DatabaseConfigOverrides(copy);
+            this.databaseConfigOverrides = overrides;
         }
     }
 }
