@@ -66,6 +66,9 @@
       <action dev="jeffjensen" type="fix" issue="1052" system="github" due-to="jeffjensen">
         Fix DefaultPrepAndExpectedTestCase.cleanupData() throwing an IllegalArgumentException, "Self-suppression not permitted", in place of the real failure when closing the connection throws the very instance that failed, as a connection that rethrows a stored exception does. That failure is now thrown as it is.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1049" system="github" due-to="jeffjensen">
+        Fix DefaultPrepAndExpectedTestCase passing a table whose include list names a column that the table does not have: with one misspelled name, NMAE for NAME, no column was compared, only the row count, so the table passed whatever its values were, and with several names the misspelled column was left out silently. The verification now fails for such an include name, and for the column name of a column comparer of a VerifyTableDefinition that names no column or a column that the include or exclude names leave out, with a message that gives the name, the table and its columns. A test whose include list holds a misspelled name starts to fail, which is the point, and a map of column comparers shared by several tables must now hold only columns that each of the tables has. Setting the new DatabaseConfig feature FEATURE_FAIL_ON_UNKNOWN_VERIFY_COLUMN_NAME (failOnUnknownVerifyColumnName) to false logs a warning for such a name instead of failing. The check is skipped when the table's columns cannot be read.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
