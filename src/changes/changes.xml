@@ -14,6 +14,12 @@
 
   <body>
     <release version="3.6.0-SNAPSHOT" date="TBD" description="A row count check for incomplete teardown, multi-data-source testing, JSON and YAML data file loaders, a regular expression comparer, and DefaultPrepAndExpectedTestCase connection, verification and dataset fixes">
+      <action dev="jeffjensen" type="add" issue="753" system="github" due-to="jeffjensen">
+          Add IDatabaseTester.getOperationListener(), so listener wiring wraps the tester's existing IOperationListener instead of discarding it. AbstractDatabaseTester always reports one, never null; a tester that does not override this default method reports none, and its listener is kept exactly as configured.
+      </action>
+      <action dev="jeffjensen" type="add" issue="753" system="github" due-to="jeffjensen">
+        Add org.dbunit.database.connection, the connection lifecycle of a DefaultPrepAndExpectedTestCase test. A test keeps one connection, replaced only when its JDBC connection reports closed or fails to report, and it closes the connection as 3.5.x did, ending no transaction it did not begin: a close that Derby or DB2 refuse over an open transaction fails with a message that says why. The test may close the connection unless the tester's listener is the no-op listener, which means someone else owns it. A warning is logged once for a tester whose connection has autocommit off, once for a tester that may hand out its connection again although the connection is going to be closed, and for each test that is handed a connection that is already closed. The autocommit-off warning is now logged by org.dbunit.database.connection.AutoCommitOffWarning, not by the DefaultPrepAndExpectedTestCase logger.
+      </action>
       <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency advanced-security/maven-dependency-submission-action from 5 to 6 (#970).</action>
       <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency actions/setup-java from 5.7.0 to 6.0.0 (#970).</action>
       <action dev="jeffjensen" type="fix" issue="976" system="github" due-to="jeffjensen">
