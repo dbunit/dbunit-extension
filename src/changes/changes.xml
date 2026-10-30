@@ -72,6 +72,18 @@
       <action dev="jeffjensen" type="fix" issue="1052" system="github" due-to="jeffjensen">
         Fix DefaultPrepAndExpectedTestCase.cleanupData() throwing an IllegalArgumentException, "Self-suppression not permitted", in place of the real failure when closing the connection throws the very instance that failed, as a connection that rethrows a stored exception does. That failure is now thrown as it is.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1044" system="github" due-to="jeffjensen">
+          Fix JsonDataSet failing to read a string value longer than 20,000,000 characters, the default limit of Jackson 2.15 and later, including the Base64 text of a BLOB of about 15 MB that JsonDataSet.write() wrote, which failed with a DataSetException caused by a StreamConstraintsException. JsonProducer and IsActualEqualToExpectedJsonValueComparer now lift the limit, as a dataset is a fixture of the test's own project. Jackson's limits on the depth of nesting and the length of a number stay.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1046" system="github" due-to="jeffjensen">
+          Fix IsActualEqualToExpectedJsonValueComparer comparing as equal an actual or expected value that has content after its first JSON value, such as {"a":1} xyz or a second document, to the value before it, and comparing a number with a fraction as a double, so values that differ past about 17 significant digits compared as equal. The comparer now fails with a DatabaseUnitException for such content, as for any invalid value, and compares a number exactly, and the Value Comparers page says what counts as equal.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1047" system="github" due-to="jeffjensen">
+          Fix IsActualEqualToExpectedJsonValueComparer failing for a value that the database driver hands over as bytes, such as an H2 JSON column, whose Base64 text it parsed as JSON; it now reads the bytes as UTF-8 text.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1047" system="github" due-to="jeffjensen">
+          Fix H2DataTypeFactory not recognizing the H2 JSON type, so DatabaseDataSet left a JSON column out of the database dataset with a warning and a dataset could neither load nor verify it; the new H2JsonType reads the value as the text of the document and writes it as the UTF-8 bytes of the text, which H2 stores as the document.
+      </action>
       <action dev="jeffjensen" type="fix" issue="1049" system="github" due-to="jeffjensen">
         Fix DefaultPrepAndExpectedTestCase passing a table whose include list names a column that the table does not have: with one misspelled name, NMAE for NAME, no column was compared, only the row count, so the table passed whatever its values were, and with several names the misspelled column was left out silently. The verification now fails for such an include name, and for the column name of a column comparer of a VerifyTableDefinition that names no column or a column that the include or exclude names leave out, with a message that gives the name, the table and its columns. A test whose include list holds a misspelled name starts to fail, which is the point, and a map of column comparers shared by several tables must now hold only columns that each of the tables has. Setting the new DatabaseConfig feature FEATURE_FAIL_ON_UNKNOWN_VERIFY_COLUMN_NAME (failOnUnknownVerifyColumnName) to false logs a warning for such a name instead of failing. The check is skipped when the table's columns cannot be read.
       </action>
