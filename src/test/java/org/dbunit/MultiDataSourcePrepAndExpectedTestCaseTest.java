@@ -23,6 +23,7 @@ package org.dbunit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -491,8 +492,76 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
         assertThat(thrown).as("preTest(...) must rethrow the real setup failure itself, not a"
                 + " wrapper.").isSameAs(setupFailure);
         assertThat(thrown.getSuppressed())
-                .as("A rollback failure must be attached as suppressed on the setup failure.")
-                .containsExactly(rollbackFailure);
+                .as("The setup failure must carry a label naming its data source and the"
+                        + " preTest phase, then each rollback failure, labelled with the data"
+                        + " source it came from.")
+                .extracting(Throwable::getMessage, Throwable::getCause)
+                .containsExactly(tuple("orders failed in preTest.", null),
+                        tuple("catalog failed in cleanupData.", rollbackFailure));
+    }
+
+    @Test
+    void testPreTest_laterDataSourceSetupThrows_labelsTheSetupFailureWithItsDataSource()
+    {
+        final RecordingTestCase catalog = new RecordingTestCase("catalog", new ArrayList<>());
+        final RecordingTestCase orders = new RecordingTestCase("orders", new ArrayList<>());
+        final RuntimeException setupFailure = new RuntimeException("orders setup failed");
+        orders.failOnPreTest(setupFailure);
+        final MultiDataSourcePrepAndExpectedTestCase testCase = MultiDataSourcePrepAndExpectedTestCase
+                .builder().add("catalog", catalog).add("orders", orders).build();
+
+        final Throwable thrown = catchThrowable(
+                () -> testCase.preTest(map("catalog", someData(), "orders", someData())));
+
+        assertThat(thrown).as("preTest(...) must rethrow the real setup failure itself, not a"
+                + " wrapper.").isSameAs(setupFailure);
+        assertThat(thrown.getSuppressed())
+                .as("The setup failure must carry exactly one label, naming the data source that"
+                        + " failed and the preTest phase, with no cause.")
+                .extracting(Throwable::getMessage, Throwable::getCause)
+                .containsExactly(tuple("orders failed in preTest.", null));
+    }
+
+    @Test
+    void testPreTest_firstDataSourceSetupThrows_labelsTheSetupFailureWithItsDataSource()
+    {
+        final RecordingTestCase catalog = new RecordingTestCase("catalog", new ArrayList<>());
+        final RuntimeException setupFailure = new RuntimeException("catalog setup failed");
+        catalog.failOnPreTest(setupFailure);
+        final RecordingTestCase orders = new RecordingTestCase("orders", new ArrayList<>());
+        final MultiDataSourcePrepAndExpectedTestCase testCase = MultiDataSourcePrepAndExpectedTestCase
+                .builder().add("catalog", catalog).add("orders", orders).build();
+
+        final Throwable thrown = catchThrowable(
+                () -> testCase.preTest(map("catalog", someData(), "orders", someData())));
+
+        assertThat(thrown).as("preTest(...) must rethrow the real setup failure itself, not a"
+                + " wrapper.").isSameAs(setupFailure);
+        assertThat(thrown.getSuppressed())
+                .as("The first data source's setup failure must be labelled too, with nothing"
+                        + " else to roll back.")
+                .extracting(Throwable::getMessage, Throwable::getCause)
+                .containsExactly(tuple("catalog failed in preTest.", null));
+    }
+
+    @Test
+    void testPreTest_setupFailureIsAnError_staysTheSameErrorWithTheLabelSuppressed()
+    {
+        final RecordingTestCase orders = new RecordingTestCase("orders", new ArrayList<>());
+        final AssertionError setupFailure = new AssertionError("orders setup failed");
+        orders.failOnPreTest(setupFailure);
+        final MultiDataSourcePrepAndExpectedTestCase testCase = MultiDataSourcePrepAndExpectedTestCase
+                .builder().add("orders", orders).build();
+
+        final Throwable thrown = catchThrowable(
+                () -> testCase.preTest(map("orders", someData())));
+
+        assertThat(thrown).as("An Error from a delegate's preTest must stay that same Error.")
+                .isSameAs(setupFailure);
+        assertThat(thrown.getSuppressed())
+                .as("An Error takes the label as a suppressed exception like any failure.")
+                .extracting(Throwable::getMessage)
+                .containsExactly("orders failed in preTest.");
     }
 
     @Test
@@ -519,7 +588,8 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
                         + " failure and must be skipped rather than self-suppressed, but"
                         + " catalog's distinct rollback failure must still be attached - proving"
                         + " the self-suppression guard does not stop the rollback loop early.")
-                .containsExactly(catalogRollbackFailure);
+                .extracting(Throwable::getCause)
+                .containsExactly(null, catalogRollbackFailure);
     }
 
     @Test
@@ -577,8 +647,10 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
         assertThat(thrown).isSameAs(stepFailure);
         assertThat(thrown.getSuppressed())
                 .as("Every involved data source must be torn down, with each teardown failure"
-                        + " suppressed onto the step exception.")
-                .containsExactly(catalogTeardownFailure);
+                        + " suppressed onto the step exception and labelled with the data source"
+                        + " it came from.")
+                .extracting(Throwable::getMessage, Throwable::getCause)
+                .containsExactly(tuple("catalog failed in cleanupData.", catalogTeardownFailure));
         assertThat(orders.lastPostTestVerifyData)
                 .as("Teardown after a step failure must call postTest(false) - not verify - on"
                         + " every involved data source.")
