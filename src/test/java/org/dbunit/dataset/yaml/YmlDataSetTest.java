@@ -38,6 +38,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 import org.dbunit.Assertion;
+import org.dbunit.DefaultTimeZone;
 import org.dbunit.dataset.AbstractDataSetTest;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DataSetBuilder;
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.Test;
  * @author Björn Beskow
  * @version $Revision$ $Date$
  */
+@DefaultTimeZone("Europe/Berlin")
 class YmlDataSetTest extends AbstractDataSetTest
 {
 
