@@ -56,6 +56,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * <p>The expected JSON format is a top-level object whose keys are table names and whose values
  * are arrays of row objects. Each row object maps column names to cell values. Missing keys within
  * a row are treated as {@code null} for that column. Empty tables are represented by empty arrays.
+ * A cell that is a JSON object or array reaches the column type as its compact JSON text.
  * The producer rejects a table named twice with an {@link AmbiguousTableNameException}, and a
  * column named twice in one row, whatever the case of its two spellings, with a
  * {@link DataSetException}.
@@ -246,9 +247,44 @@ public class JsonProducer implements IDataSetProducer
                         + ": a column is named once in a row");
             }
             parser.nextToken();
-            row.put(columnName, mapper.readValue(parser, Object.class));
+            row.put(columnName, cellAt(parser, mapper));
         }
         return row;
+    }
+
+    /**
+     * Returns the value of the cell the parser is at, for the column type. A number with a
+     * fraction or an exponent, such as {@code 12.50} or {@code 1.5e3}, is the text of the
+     * document, which the column type parses as it does for flat XML and YAML, so a text column
+     * gets it as written and a numeric column gets every digit. Any other value is read as
+     * {@link #cellOf(Object, ObjectMapper)} says.
+     */
+    private static Object cellAt(final JsonParser parser, final ObjectMapper mapper)
+            throws IOException
+    {
+        if (parser.currentToken() == JsonToken.VALUE_NUMBER_FLOAT)
+        {
+            return parser.getText();
+        }
+        final Object value = mapper.readValue(parser, Object.class);
+        return cellOf(value, mapper);
+    }
+
+    /**
+     * Returns the value a cell hands to the column type. A JSON object or array, which Jackson
+     * reads as a {@link Map} or a {@link List}, becomes its compact JSON text, which a
+     * {@code json} or {@code jsonb} column or a text column takes as it is, where the
+     * {@code toString()} text of the {@link Map} or {@link List} is no JSON. Any other value is
+     * the Java value that Jackson read.
+     */
+    private static Object cellOf(final Object value, final ObjectMapper mapper) throws IOException
+    {
+        final boolean nested = value instanceof Map || value instanceof List;
+        if (nested)
+        {
+            return mapper.writeValueAsString(value);
+        }
+        return value;
     }
 
     private ITableMetaData buildMetaData(final String tableName, final List<Map<String, Object>> rows)
