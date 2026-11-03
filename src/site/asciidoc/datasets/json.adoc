@@ -39,8 +39,21 @@ reading it back produces a table with no columns instead. Formats that
 declare columns independently of row content, such as CSV's per-table header
 row, do not have this limitation.
 
-Since 3.5.4 a number with a fraction is read as an exact decimal, so a value
-with more digits than a `double` holds keeps them all.
+Since 3.5.4 a number with a fraction or an exponent, such as `12.50` or `1.5e3`,
+reaches the column type as the text of the document, as a YAML one does: a text
+column gets it as written, and a numeric column gets every digit, also of a value
+with more digits than a `double` holds.
+
+Since 3.5.4 a cell that is a JSON object or array, such as
+`{"type": "click", "n": 1}`, reaches the column type as its compact JSON text,
+`{"type":"click","n":1}` for that one. Unlike a number that is a cell of its own, a number
+inside the object or array is written as its value, not as the document spells it:
+`{"exp": 1.5e3, "z": -0.0}` reaches the column as `{"exp":1.5E+3,"z":0.0}`. A text column
+and a PostgreSQL `json` or `jsonb` column take that text as it is, and the
+link:../datacomparisons/valuecomparer.html[IsActualEqualToExpectedJsonValueComparer]
+compares it as JSON. To give a column type its own text form, such as the
+PostgreSQL array literal `{1,2,3}` of an array column, or to keep the spelling of the
+numbers in an object, write the value as a JSON string instead of a JSON array or object.
 
 Table names are always case-sensitive — unlike some other formats, there is no
 case-insensitive table lookup fallback.
