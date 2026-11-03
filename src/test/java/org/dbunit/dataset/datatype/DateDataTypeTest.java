@@ -34,6 +34,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
+import org.dbunit.DefaultTimeZone;
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +48,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
  * @version $Revision$
  */
 @ExtendWith(MockitoExtension.class)
+@DefaultTimeZone("Europe/Berlin")
 class DateDataTypeTest extends AbstractDataTypeTest
 {
     private final static DataType THIS_TYPE = DataType.DATE;

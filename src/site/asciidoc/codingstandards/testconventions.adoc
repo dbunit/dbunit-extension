@@ -118,6 +118,20 @@ behavior is exercised consistently in CI regardless of the runner's own locale. 
 launched directly from an IDE skips this unless you configure the run configuration to
 match. See link:../building.html[Building]'s Quality Gates section for the mechanics.
 
+`NonUtcDefaultTimeZoneTest` fails when the unit test JVM runs in a zone whose raw offset is 0
+(UTC, and London, Dublin and Lisbon even in summer). Tests of time zone arithmetic, such as
+`TimestampDataTypeTest`, still pass in such a zone but cannot show a bug in that arithmetic, so
+the failure tells you to choose a zone as described above.
+
+A test whose result depends on a particular zone sets that zone for itself and restores the
+original afterward, so it does not rely on the zone Surefire sets. Annotate its class, or the
+test method, with `@DefaultTimeZone("Europe/Berlin")` or the zone its expectations use, as
+`TimestampDataTypeTest`, `DateDataTypeTest` and `TimeDataTypeTest` do; the annotation's
+extension switches the JVM's default zone for each test and restores it afterward. It does not
+reach state fixed at class load or a JDBC driver that caches the zone, so it is for unit tests.
+A test that needs several zones sets each one itself, as `XlsTableTimezoneOffsetTest` does for
+four zones.
+
 [#java-style]
 == Java Style
 

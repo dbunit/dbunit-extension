@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 
+import org.dbunit.DefaultTimeZone;
 import org.dbunit.database.AmbiguousTableNameException;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.ITableMetaData;
@@ -52,6 +53,7 @@ import org.yaml.snakeyaml.error.YAMLException;
  * Unit tests of {@link YamlProducer}, driving it with a consumer that records the events it
  * receives.
  */
+@DefaultTimeZone("Europe/Berlin")
 class YamlProducerTest
 {
     private static final String ONE_TABLE_ONE_ROW = "TEST_TABLE:\n  - COLUMN0: row0\n";

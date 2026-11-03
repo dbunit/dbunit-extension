@@ -48,6 +48,7 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.TimeZone;
 
+import org.dbunit.DefaultTimeZone;
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,6 +63,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
  * @version $Revision$
  */
 @ExtendWith(MockitoExtension.class)
+@DefaultTimeZone("Europe/Berlin")
 class TimestampDataTypeTest extends AbstractDataTypeTest
 {
     private final static DataType THIS_TYPE = DataType.TIMESTAMP;
