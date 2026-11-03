@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 
 import org.dbunit.Assertion;
 import org.dbunit.dataset.Column;
@@ -172,6 +173,68 @@ public class JsonWriterTest
         assertThat(actualDataSet.getTableNames()).as("table names.")
                 .containsExactly(expectedDataSet.getTableNames());
         Assertion.assertEquals(expectedDataSet, actualDataSet);
+    }
+
+    @Test
+    void testWrite_withNoValueCells_writesNullInFirstRowAndLeavesKeyOutOfLaterRows()
+            throws Exception
+    {
+        final String col0 = "COL0";
+        final String col1 = "COL1";
+        final String col2 = "COL2";
+        final Column[] columns = new Column[] {new Column(col0, DataType.UNKNOWN),
+                new Column(col1, DataType.UNKNOWN), new Column(col2, DataType.UNKNOWN)};
+
+        final DefaultTable table = new DefaultTable("TEST_TABLE", columns);
+        table.addRow();
+        table.setValue(0, col0, "c0r0");
+        table.setValue(0, col1, ITable.NO_VALUE);
+        table.setValue(0, col2, "c2r0");
+        table.addRow();
+        table.setValue(1, col0, "c0r1");
+        table.setValue(1, col1, "c1r1");
+        table.setValue(1, col2, ITable.NO_VALUE);
+
+        final StringWriter stringWriter = new StringWriter();
+        new JsonWriter(stringWriter).write(new DefaultDataSet(table));
+
+        final ObjectMapper mapper = new ObjectMapper();
+        final JsonNode root = mapper.readTree(stringWriter.toString());
+        final JsonNode rows = root.get("TEST_TABLE");
+        assertThat(rows.get(0).has("COL1")).as("row 0 has COL1.").isTrue();
+        assertThat(rows.get(0).get("COL1").isNull())
+                .as("A cell with no value is written as null in the first row, which carries"
+                        + " every column.")
+                .isTrue();
+        assertThat(rows.get(1).has("COL2"))
+                .as("A cell with no value is left out of a later row, as a null is.").isFalse();
+        assertThat(rows.get(1).get("COL1").asText()).as("row 1 COL1.").isEqualTo("c1r1");
+    }
+
+    @Test
+    void testWrite_dateTimeAndTimestampValues_writesThemAsJdbcEscapeText() throws Exception
+    {
+        final Column[] columns = {new Column("D", DataType.DATE),
+                new Column("TS", DataType.TIMESTAMP), new Column("T", DataType.TIME),
+                new Column("LDT", DataType.TIMESTAMP)};
+        final DefaultTable table = new DefaultTable("TEST_TABLE", columns);
+        table.addRow(new Object[] {java.sql.Date.valueOf("2024-03-01"),
+                java.sql.Timestamp.valueOf("2024-03-01 10:15:30"),
+                java.sql.Time.valueOf("10:15:30"), LocalDateTime.of(2024, 3, 1, 10, 15, 30)});
+
+        final StringWriter stringWriter = new StringWriter();
+        new JsonWriter(stringWriter).write(new DefaultDataSet(table));
+
+        final JsonNode row = new ObjectMapper().readTree(stringWriter.toString())
+                .get("TEST_TABLE").get(0);
+        final Object[] actual = {row.get("D").asText(), row.get("TS").asText(),
+                row.get("T").asText(), row.get("LDT").asText()};
+        assertThat(actual)
+                .as("A date, a timestamp, a time and a java.time date and time are written as the"
+                        + " text a column type parses, not as a number of milliseconds.")
+                .containsExactly("2024-03-01", "2024-03-01 10:15:30.0", "10:15:30",
+                        "2024-03-01 10:15:30.0");
+        assertThat(row.get("D").isTextual()).as("The date is a JSON string.").isTrue();
     }
 
     @Test
