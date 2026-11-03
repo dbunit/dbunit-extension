@@ -39,14 +39,19 @@ import org.dbunit.dataset.RequiredLibrary;
  *
  * <p>Contrary to the flat XML layout, columns are calculated by parsing the entire dataset, not
  * just the first row. Each table is a top-level key in the JSON object, and its value is an array
- * of row objects. The writer leaves a column with a {@code null} value out of a row, except
- * in the first row of a table, which carries every column of the table, so a column that is
- * null in every row survives a read-back.
+ * of row objects. The writer leaves a column with a {@code null} value, or with no value, out
+ * of a row, except in the first row of a table, which carries every column of the table, so
+ * a column that is null in every row survives a read-back.
  *
  * <p>A cell that is a JSON object or array reaches the column type as its compact JSON text,
  * such as {@code {"type":"click"}}, which a text column or a {@code json} or {@code jsonb}
  * column takes as it is. To give a column type its own text form, write the value as a JSON
  * string.
+ *
+ * <p>The writer writes a date, a time or a timestamp as the JDBC escape text that the column
+ * types parse, such as {@code 2024-03-01}, so that a dataset reads back the same day and
+ * time in any time zone. A dataset written before 3.5.4, with the number of milliseconds
+ * since the epoch, still reads for any date after January 1970.
  *
  * <p>Example:
  *
