@@ -62,6 +62,9 @@
       <action dev="jeffjensen" type="fix" issue="1036" system="github" due-to="jeffjensen">
           Fix JsonDataSet.write() and YamlDataSet.write() throwing an UnsupportedOperationException for a streaming or forward-only dataset, such as a StreamingDataSet over a flat XML file or a database export through ForwardOnlyResultSetTableFactory, which FlatXmlDataSet.write() can write, and replacing the rows of a table name that occurs more than once in the dataset by the later occurrence. The JSON and YAML pages say that the writers hold the whole document in memory.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1037" system="github" due-to="jeffjensen">
+          Fix XlsTable sharing its unsynchronized DecimalFormat instances, and an unsynchronized cache of them, among the threads that read one XlsDataSet, such as tests that run in parallel and share a dataset. The formats are now cached in a ConcurrentHashMap and used under their own lock.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
