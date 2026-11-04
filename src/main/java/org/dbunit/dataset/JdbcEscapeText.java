@@ -35,6 +35,9 @@ import java.time.temporal.TemporalAccessor;
  * milliseconds since the epoch, or an instant in UTC, reads back as another day or time in
  * another time zone.
  *
+ * <p>This type is internal to dbUnit; it is public only for use across dbUnit's packages and may
+ * change in a minor release.
+ *
  * @author Jeff Jensen
  * @since 3.6.0
  */

@@ -66,6 +66,9 @@ import org.slf4j.LoggerFactory;
  * {@link ClosedFixedConnectionWarning} warns once for a tester, in the first test that finds its
  * connection closed.
  *
+ * <p>This type is internal to dbUnit's bindings; it is public only for use across
+ * dbUnit's packages and may change in a minor release.
+ *
  * @author Jeff Jensen
  * @since 3.6.0
  */

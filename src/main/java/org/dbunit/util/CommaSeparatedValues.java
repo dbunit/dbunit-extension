@@ -25,6 +25,9 @@ package org.dbunit.util;
  * a string-valued place such as a build tool property or a system property. One parser for
  * every such place, so the same string means the same list wherever it is written.
  *
+ * <p>This type is internal to dbUnit; it is public only for use across dbUnit's packages and may
+ * change in a minor release.
+ *
  * @author Jeff Jensen
  * @since 3.6.0
  */
