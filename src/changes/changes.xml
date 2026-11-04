@@ -65,6 +65,9 @@
       <action dev="jeffjensen" type="fix" issue="1037" system="github" due-to="jeffjensen">
           Fix XlsTable sharing its unsynchronized DecimalFormat instances, and an unsynchronized cache of them, among the threads that read one XlsDataSet, such as tests that run in parallel and share a dataset. The formats are now cached in a ConcurrentHashMap and used under their own lock.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1038" system="github" due-to="jeffjensen">
+          Fix the text true or false, in any case, failing to type cast for a NUMERIC or DECIMAL column, although the integer columns read it as 1 or 0, so that active="true" in a flat XML, CSV or Excel dataset failed on the NUMBER(1) boolean column of Oracle. NumberDataType now reads the text as 1 or 0, as it already did a Boolean from a JSON or YAML dataset.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
