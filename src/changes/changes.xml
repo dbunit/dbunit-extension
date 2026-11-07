@@ -68,6 +68,9 @@
       <action dev="jeffjensen" type="fix" issue="1038" system="github" due-to="jeffjensen">
           Fix the text true or false, in any case, failing to type cast for a NUMERIC or DECIMAL column, although the integer columns read it as 1 or 0, so that active="true" in a flat XML, CSV or Excel dataset failed on the NUMBER(1) boolean column of Oracle. NumberDataType now reads the text as 1 or 0, as it already did a Boolean from a JSON or YAML dataset. The Dataset Values page says so.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1041" system="github" due-to="jeffjensen">
+          Fix YamlDataSet failing to read a YAML document longer than 3,145,728 code points, SnakeYAML's default limit, including a document that YamlDataSet.write() wrote: an export of about 120,000 small rows could not be read back, where JsonDataSet reads any size. YamlProducer now lifts the limit, as a dataset is a fixture of the test's own project. SnakeYAML's limit of 50 aliases for a list or a mapping stays.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
