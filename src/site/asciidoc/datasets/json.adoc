@@ -98,6 +98,14 @@ Write a dataset:
 JsonDataSet.write(dataSet, new FileOutputStream("dataset.json"));
 ----
 
+A JSON document is read whatever the length of its values: dbUnit lifts the limit that Jackson
+2.15 and later set on the length of a string, such as the Base64 text of a large BLOB that
+`JsonDataSet.write()` wrote, because a dataset is a fixture of the test's own project. The limit
+is 20,000,000 characters since Jackson 2.15.1 and 5,000,000 in 2.15.0. Jackson's other limits
+stay, as a dataset does not reach them: 1,000 levels of nesting, 1,000 digits in a number and,
+since Jackson 2.16, 50,000 characters in a property name, which is a column name in a dataset. A
+Jackson older than 2.15 sets none of these limits.
+
 == Dependency
 
 dbUnit depends on https://github.com/FasterXML/jackson[Jackson] to read/write JSON
