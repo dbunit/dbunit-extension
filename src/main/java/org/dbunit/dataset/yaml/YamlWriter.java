@@ -32,6 +32,10 @@ import org.dbunit.dataset.RowOutOfBoundsException;
 import org.dbunit.dataset.JdbcEscapeText;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.Tag;
+import org.yaml.snakeyaml.representer.Represent;
+import org.yaml.snakeyaml.representer.Representer;
 
 import java.io.Writer;
 import java.util.ArrayList;
@@ -58,6 +62,15 @@ import java.util.Set;
  * that a date reads back as the same day, and a timestamp as the same date and time, in any
  * time zone. It writes a value of any type other than a string, a number, a boolean, an array, a
  * collection or a map, such as a {@link java.util.UUID}, as its {@code toString()} text.
+ *
+ * <p>The writer writes text that holds a control character, such as a form feed, a NUL or an
+ * escape character, as a double-quoted value with YAML escapes, so that it reads back as the
+ * same text. SnakeYAML's default would write such text as a {@code !!binary} value, which the
+ * reader returns as bytes, and a text column would store the Base64 text of the value. A byte
+ * array, a BLOB value, is not text, and the writer still writes it as {@code !!binary}.
+ * The writer also writes text with a NEL (U+0085), a control character that YAML 1.1 reads as a
+ * line break, as a double-quoted value, where SnakeYAML would write it as a block value, which
+ * reads the NEL back as a line feed.
  *
  * @author Björn Beskow
  * @version $Revision$ $Date$
@@ -90,6 +103,9 @@ class YamlWriter
     {
         LinkedHashMap<String, List<LinkedHashMap<String, Object>>> dataSetAsMap = dataSetAsMap(dataSet);
         DumperOptions options = new DumperOptions();
+        // Text must stay text on read-back: the default style writes a string with a control
+        // character as !!binary, which the reader returns as bytes.
+        options.setNonPrintableStyle(DumperOptions.NonPrintableStyle.ESCAPE);
         if (_useFlowStyle)
         {
             options.setDefaultFlowStyle(DumperOptions.FlowStyle.FLOW);
@@ -100,8 +116,48 @@ class YamlWriter
             options.setIndent(4);
             options.setIndicatorIndent(2);
         }
-        _yaml = new Yaml(options);
+        _yaml = NextLineQuotingRepresenter.newYaml(options);
         _yaml.dump(dataSetAsMap, _out);
+    }
+
+    /**
+     * Represents a string that holds a NEL (U+0085) as a double-quoted value, which escapes the
+     * NEL, and leaves every other string to SnakeYAML. SnakeYAML writes a string with a NEL as a
+     * block value, as it does a string with a line feed, and YAML 1.1 reads a NEL in a block
+     * value as a line break, which it returns as a line feed. It also builds the {@link Yaml}, so
+     * that loading {@link YamlWriter} does not itself need SnakeYAML and its constructor can say
+     * what is missing.
+     */
+    private static class NextLineQuotingRepresenter extends Representer
+    {
+        private static final char NEXT_LINE = '\u0085';
+
+        /**
+         * Returns a {@link Yaml} that writes with {@code options} and this representer.
+         */
+        static Yaml newYaml(DumperOptions options)
+        {
+            return new Yaml(new NextLineQuotingRepresenter(options), options);
+        }
+
+        NextLineQuotingRepresenter(DumperOptions options)
+        {
+            super(options);
+            final Represent defaultStringRepresent = this.representers.get(String.class);
+            this.representers.put(String.class,
+                    data -> representString(data, defaultStringRepresent));
+        }
+
+        private Node representString(Object data, Represent defaultStringRepresent)
+        {
+            final String text = data.toString();
+            final boolean holdsANextLine = text.indexOf(NEXT_LINE) >= 0;
+            if (holdsANextLine)
+            {
+                return representScalar(Tag.STR, text, DumperOptions.ScalarStyle.DOUBLE_QUOTED);
+            }
+            return defaultStringRepresent.representData(data);
+        }
     }
 
     private LinkedHashMap<String, List<LinkedHashMap<String, Object>>> dataSetAsMap(IDataSet dataSet) throws DataSetException
