@@ -37,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Calendar;
 import java.util.TimeZone;
 
 import org.dbunit.Assertion;
@@ -537,6 +538,27 @@ class JsonDataSetTest extends AbstractDataSetTest
         final char[] characters = new char[length];
         Arrays.fill(characters, 'x');
         return new String(characters);
+    }
+
+    @Test
+    void testWrite_calendarValue_readsBackAsTheSameTimestamp() throws Exception
+    {
+        final java.sql.Timestamp recordedAt = java.sql.Timestamp.valueOf("2024-03-01 10:15:30");
+        final Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Tokyo"));
+        calendar.setTime(recordedAt);
+        final Column[] columns = {new Column("RECORDED_AT", DataType.TIMESTAMP)};
+        final DefaultTable table = new DefaultTable("EVENT", columns);
+        table.addRow(new Object[] {calendar});
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        JsonDataSet.write(new DefaultDataSet(table), out);
+        final IDataSet readBack = new JsonDataSet(new ByteArrayInputStream(out.toByteArray()));
+
+        final Object value = readBack.getTable("EVENT").getValue(0, "RECORDED_AT");
+        assertThat(DataType.TIMESTAMP.typeCast(value))
+                .as("A calendar is written as the timestamp of its instant, which the column type"
+                        + " reads back, and not as the toString() of the calendar.")
+                .isEqualTo(recordedAt);
     }
 
     @ParameterizedTest

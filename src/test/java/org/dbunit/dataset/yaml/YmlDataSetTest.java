@@ -360,6 +360,27 @@ class YmlDataSetTest extends AbstractDataSetTest
     }
 
     @Test
+    void testWrite_calendarValue_readsBackAsTheSameTimestamp() throws Exception
+    {
+        final java.sql.Timestamp recordedAt = java.sql.Timestamp.valueOf("2024-03-01 10:15:30");
+        final java.util.Calendar calendar = java.util.Calendar.getInstance();
+        calendar.setTime(recordedAt);
+        final Column[] columns = {new Column("RECORDED_AT", DataType.TIMESTAMP)};
+        final DefaultTable table = new DefaultTable("EVENT", columns);
+        table.addRow(new Object[] {calendar});
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        YamlDataSet.write(new DefaultDataSet(table), out);
+        final IDataSet readBack = new YamlDataSet(new ByteArrayInputStream(out.toByteArray()));
+
+        final Object value = readBack.getTable("EVENT").getValue(0, "RECORDED_AT");
+        assertThat(DataType.TIMESTAMP.typeCast(value))
+                .as("A calendar is written as the timestamp of its instant, which the column type"
+                        + " reads back, and not as the toString() of the calendar.")
+                .isEqualTo(recordedAt);
+    }
+
+    @Test
     void testWrite_withNonAsciiValue_roundTripsAsUtf8() throws Exception
     {
         final String nonAsciiValue = "café";

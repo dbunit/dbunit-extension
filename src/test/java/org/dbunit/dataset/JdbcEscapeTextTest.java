@@ -33,6 +33,8 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.Calendar;
+import java.util.GregorianCalendar;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
@@ -97,6 +99,29 @@ class JdbcEscapeTextTest
                             + " written as the date and time of the instant in the zone of the"
                             + " JVM, %s here.", zoneId)
                     .containsOnly(expected);
+        } finally
+        {
+            TimeZone.setDefault(original);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Europe/Berlin,2024-03-01 10:15:30.0", "America/Chicago,2024-03-01 03:15:30.0"})
+    void testOf_calendar_returnsTheTimestampText(final String zoneId, final String expected)
+    {
+        final TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone(zoneId));
+        try
+        {
+            final Calendar calendar =
+                    GregorianCalendar.from(INSTANT.atZone(ZoneId.of("Asia/Tokyo")));
+
+            final Object actual = JdbcEscapeText.of(calendar);
+
+            assertThat(actual)
+                    .as("A calendar is written as the date and time of its instant in the zone of"
+                            + " the JVM, %s here, whatever the zone of the calendar.", zoneId)
+                    .isEqualTo(expected);
         } finally
         {
             TimeZone.setDefault(original);

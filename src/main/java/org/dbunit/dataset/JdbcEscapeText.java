@@ -27,6 +27,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.temporal.TemporalAccessor;
+import java.util.Calendar;
 
 /**
  * Turns the date, time and timestamp values of a dataset into the JDBC escape text that the
@@ -51,7 +52,7 @@ public class JdbcEscapeText
      * Returns a date, a time or a timestamp as the text a column type parses, the JDBC escape
      * format of {@link java.sql.Timestamp#toString()} and its siblings: a {@code java.sql} or
      * {@code java.time} date, time or date and time as it is, a {@code java.time} time to the
-     * second, and an instant, such as a {@link java.util.Date} or an
+     * second, and an instant, such as a {@link java.util.Date}, a {@link Calendar} or an
      * {@link java.time.OffsetDateTime}, in the time zone of the JVM. A date then reads back as
      * the same day, and a timestamp as the same date and time, in any time zone, as from a flat
      * XML file. Returns any other {@code java.time} value as its {@code toString()}, and any
@@ -72,6 +73,11 @@ public class JdbcEscapeText
         if (value instanceof java.util.Date)
         {
             final long millis = ((java.util.Date) value).getTime();
+            return new java.sql.Timestamp(millis).toString();
+        }
+        if (value instanceof Calendar)
+        {
+            final long millis = ((Calendar) value).getTimeInMillis();
             return new java.sql.Timestamp(millis).toString();
         }
         if (value instanceof LocalDate)
