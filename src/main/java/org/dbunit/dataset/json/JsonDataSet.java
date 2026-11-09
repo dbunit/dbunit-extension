@@ -53,6 +53,10 @@ import org.dbunit.dataset.RequiredLibrary;
  * time in any time zone. A dataset written before 3.6.0, with the number of milliseconds
  * since the epoch, still reads for any date after January 1970.
  *
+ * <p>The reader reads a string value of any length, such as the Base64 text of a large BLOB that
+ * the writer wrote. It lifts the limit that Jackson 2.15 and later set on the length of a string
+ * value, 20,000,000 characters since 2.15.1 and 5,000,000 in 2.15.0.
+ *
  * <p>Example:
  *
  * <pre>
