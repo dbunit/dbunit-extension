@@ -6,19 +6,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.StringReader;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.assertion.comparer.value.ValueComparers;
+import org.dbunit.database.CachedResultSetTableFactory;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.IResultSetTable;
+import org.dbunit.database.IResultSetTableFactory;
 import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.dataset.Column;
+import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
+import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.xml.FlatXmlDataSetBuilder;
 import org.dbunit.util.fileloader.FlatXmlDataFileLoader;
@@ -26,6 +37,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import ch.qos.logback.classic.Level;
@@ -72,6 +85,10 @@ class DefaultPrepAndExpectedTestCaseFreshColumnsTest
                     "CREATE TABLE U (ID INT PRIMARY KEY, IV INTERVAL DAY, G GEOMETRY)");
             statement.execute("CREATE TABLE S (ID INT PRIMARY KEY)");
             statement.execute("CREATE TABLE T (ID INT PRIMARY KEY, NAME VARCHAR(20))");
+            statement.execute(
+                    "CREATE TABLE Q1 (ID INT PRIMARY KEY, \"VALUE\" INT, OTHER VARCHAR(10))");
+            statement.execute("CREATE TABLE Q2 (ID INT PRIMARY KEY,"
+                    + " \"mixedCase\" VARCHAR(10), OTHER VARCHAR(10))");
         }
         final IDatabaseTester databaseTester = new DefaultDatabaseTester(connection);
         testCase = new DefaultPrepAndExpectedTestCase(new FlatXmlDataFileLoader(),
@@ -85,7 +102,7 @@ class DefaultPrepAndExpectedTestCaseFreshColumnsTest
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false})
+    @ValueSource(booleans = {false, true})
     void testVerifyData_includeOfColumnOfUnknownType_passesAndComparesTheColumn(
             final boolean sortOnFilteredColumnsOnly) throws Exception
     {
@@ -116,7 +133,7 @@ class DefaultPrepAndExpectedTestCaseFreshColumnsTest
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false})
+    @ValueSource(booleans = {false, true})
     void testVerifyData_columnComparerOfColumnOfUnknownType_isUsed(
             final boolean sortOnFilteredColumnsOnly) throws Exception
     {
@@ -132,8 +149,27 @@ class DefaultPrepAndExpectedTestCaseFreshColumnsTest
                         .doesNotThrowAnyException();
     }
 
+    @Test
+    void testVerifyData_sortOnFilteredColumnsOnlyOnTableWithPrimaryKey_projectionKeepsTheKeyForTheOrder()
+            throws Exception
+    {
+        final RecordingKeysResultSetTableFactory recording =
+                new RecordingKeysResultSetTableFactory();
+        connection.getConfig().setProperty(
+                DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY, recording);
+        final VerifyTableDefinition definition = definition("U",
+                new String[] {"G"}, new String[] {}, null, true);
+
+        verify(PREP_U, EXPECTED_U_TWO_ROWS_IN_REVERSE, definition, INSERT_U_TWO_ROWS);
+
+        assertThat(recording.getRequestedPrimaryKeyNames())
+                .as("The select of the compared columns must be ordered by the table's primary"
+                        + " key as the select of the whole table is.")
+                .containsExactly(Arrays.asList("ID"));
+    }
+
     @ParameterizedTest
-    @ValueSource(booleans = {false})
+    @ValueSource(booleans = {false, true})
     void testVerifyData_includeOfColumnTheStepAdds_passesAndComparesTheColumn(
             final boolean sortOnFilteredColumnsOnly) throws Exception
     {
@@ -149,7 +185,7 @@ class DefaultPrepAndExpectedTestCaseFreshColumnsTest
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false})
+    @ValueSource(booleans = {false, true})
     void testVerifyData_columnComparerOfColumnTheStepAdds_isUsed(
             final boolean sortOnFilteredColumnsOnly) throws Exception
     {
@@ -307,6 +343,110 @@ class DefaultPrepAndExpectedTestCaseFreshColumnsTest
                 .hasMessageContaining("ALWAYS_FAILS");
     }
 
+    static Stream<Arguments> quotedColumnTables()
+    {
+        return Stream.of(
+                Arguments.of("Q1", "VALUE",
+                        "INSERT INTO Q1 (ID, \"VALUE\", OTHER) VALUES (1, 7, 'a')",
+                        "INSERT INTO Q1 (ID, \"VALUE\", OTHER) VALUES (1, 8, 'a')",
+                        "<dataset><Q1 ID='1' VALUE='7' OTHER='a'/></dataset>"),
+                Arguments.of("Q2", "mixedCase",
+                        "INSERT INTO Q2 (ID, \"mixedCase\", OTHER) VALUES (1, 'x', 'a')",
+                        "INSERT INTO Q2 (ID, \"mixedCase\", OTHER) VALUES (1, 'y', 'a')",
+                        "<dataset><Q2 ID='1' mixedCase='x' OTHER='a'/></dataset>"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("quotedColumnTables")
+    void testVerifyData_sortOnFilteredColumnsOnlyWithNoFilterOnQuotedColumn_passesSelectingEveryColumn(
+            final String tableName, final String columnName, final String insertSql,
+            final String changedInsertSql, final String expectedXml) throws Exception
+    {
+        final RecordingKeysResultSetTableFactory recording =
+                new RecordingKeysResultSetTableFactory();
+        connection.getConfig().setProperty(
+                DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY, recording);
+        final VerifyTableDefinition definition =
+                definition(tableName, new String[] {}, new String[] {}, null, true);
+
+        verify("<dataset><" + tableName + "/></dataset>", expectedXml, definition, insertSql);
+
+        assertThat(recording.getRequestedPrimaryKeyNames())
+                .as("Nothing is filtered out, so naming the columns would save nothing and must"
+                        + " not be done: every column is selected as the default mode does.")
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @MethodSource("quotedColumnTables")
+    void testVerifyData_sortOnFilteredColumnsOnlyWithNoFilterOnQuotedColumnWithChangedValue_fails(
+            final String tableName, final String columnName, final String insertSql,
+            final String changedInsertSql, final String expectedXml) throws Exception
+    {
+        final VerifyTableDefinition definition =
+                definition(tableName, new String[] {}, new String[] {}, null, true);
+
+        assertThatThrownBy(() -> verify("<dataset><" + tableName + "/></dataset>", expectedXml,
+                definition, changedInsertSql))
+                        .as("The quoted column is compared, so its changed value fails.")
+                        .isInstanceOf(AssertionError.class)
+                        .hasMessageContaining(columnName);
+    }
+
+    @ParameterizedTest
+    @MethodSource("quotedColumnTables")
+    void testVerifyData_sortOnFilteredColumnsOnlyWithExcludeOnQuotedColumn_passesSelectingTheQuotedColumn(
+            final String tableName, final String columnName, final String insertSql,
+            final String changedInsertSql, final String expectedXml) throws Exception
+    {
+        final RecordingKeysResultSetTableFactory recording =
+                new RecordingKeysResultSetTableFactory();
+        connection.getConfig().setProperty(
+                DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY, recording);
+        final VerifyTableDefinition definition = definition(tableName,
+                new String[] {"OTHER"}, new String[] {}, null, true);
+
+        verify("<dataset><" + tableName + "/></dataset>", expectedXml, definition, insertSql);
+
+        assertThat(recording.getRequestedPrimaryKeyNames())
+                .as("A column is filtered out, so the compared columns are selected by name,"
+                        + " the reserved word or mixed case one quoted as stored.")
+                .containsExactly(Arrays.asList("ID"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("quotedColumnTables")
+    void testVerifyData_sortOnFilteredColumnsOnlyWithExcludeOnQuotedColumnWithChangedValue_fails(
+            final String tableName, final String columnName, final String insertSql,
+            final String changedInsertSql, final String expectedXml) throws Exception
+    {
+        final VerifyTableDefinition definition = definition(tableName,
+                new String[] {"OTHER"}, new String[] {}, null, true);
+
+        assertThatThrownBy(() -> verify("<dataset><" + tableName + "/></dataset>", expectedXml,
+                definition, changedInsertSql))
+                        .as("The quoted column is selected and compared, so its changed value"
+                                + " fails.")
+                        .isInstanceOf(AssertionError.class)
+                        .hasMessageContaining(columnName);
+    }
+
+    @ParameterizedTest
+    @MethodSource("quotedColumnTables")
+    void testVerifyData_sortOnFilteredColumnsOnlyWithExcludeAndEscapePattern_passesWithThePattern(
+            final String tableName, final String columnName, final String insertSql,
+            final String changedInsertSql, final String expectedXml) throws Exception
+    {
+        connection.getConfig().setProperty(DatabaseConfig.PROPERTY_ESCAPE_PATTERN, "\"?\"");
+        final VerifyTableDefinition definition = definition(tableName,
+                new String[] {"OTHER"}, new String[] {}, null, true);
+
+        assertThatCode(() -> verify("<dataset><" + tableName + "/></dataset>", expectedXml,
+                definition, insertSql))
+                        .as("The escape pattern escapes the column names as it always has.")
+                        .doesNotThrowAnyException();
+    }
+
     private static VerifyTableDefinition definition(final String tableName,
             final String[] excludeColumns, final String[] includeColumns,
             final Map<String, ValueComparer> comparers,
@@ -338,6 +478,45 @@ class DefaultPrepAndExpectedTestCaseFreshColumnsTest
     private static IDataSet dataSet(final String xml) throws Exception
     {
         return new FlatXmlDataSetBuilder().build(new StringReader(xml));
+    }
+
+    private static final class RecordingKeysResultSetTableFactory implements IResultSetTableFactory
+    {
+        private final IResultSetTableFactory delegate = new CachedResultSetTableFactory();
+        private final List<List<String>> requestedPrimaryKeyNames = new ArrayList<>();
+
+        List<List<String>> getRequestedPrimaryKeyNames()
+        {
+            return requestedPrimaryKeyNames;
+        }
+
+        @Override
+        public IResultSetTable createTable(final String tableName, final String selectStatement,
+                final IDatabaseConnection connection) throws SQLException, DataSetException
+        {
+            return delegate.createTable(tableName, selectStatement, connection);
+        }
+
+        @Override
+        public IResultSetTable createTable(final ITableMetaData metaData,
+                final IDatabaseConnection connection) throws SQLException, DataSetException
+        {
+            final List<String> primaryKeyNames = new ArrayList<>();
+            for (final Column primaryKey : metaData.getPrimaryKeys())
+            {
+                primaryKeyNames.add(primaryKey.getColumnName());
+            }
+            requestedPrimaryKeyNames.add(primaryKeyNames);
+            return delegate.createTable(metaData, connection);
+        }
+
+        @Override
+        public IResultSetTable createTable(final String tableName,
+                final PreparedStatement preparedStatement, final IDatabaseConnection connection)
+                throws SQLException, DataSetException
+        {
+            return delegate.createTable(tableName, preparedStatement, connection);
+        }
     }
 
     private static class AlwaysFailingComparer implements ValueComparer
