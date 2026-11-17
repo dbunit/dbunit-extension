@@ -2037,6 +2037,96 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testVerifyData_collectingHandlerAndFilteredSortPasses_logsTheRemedyOnce()
+            throws Exception
+    {
+        final ITable actualTable = makeIdAndCol1Table(2, "Apple", 1, "Banana");
+        final ITable expectedTable = makeCol1Table("Apple", "Banana");
+        final DiffCollectingFailureHandler collectingHandler = new DiffCollectingFailureHandler();
+        tc.setFailureHandler(collectingHandler);
+
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(DefaultPrepAndExpectedTestCase.class);
+        try
+        {
+            tc.verifyData(expectedTable, actualTable, new String[] {"ID"}, null, null, null,
+                    false);
+
+            assertThat(collectingHandler.getDiffList())
+                    .as("The misaligned rows are collected, not thrown.").isNotEmpty();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .as("A handler that collects throws nothing to attach the remedy to, so it"
+                            + " is logged, once, naming the table and the setting.")
+                    .singleElement().asString().contains("TEST_TABLE")
+                    .contains("setSortOnFilteredColumnsOnly(true)");
+        } finally
+        {
+            stopCapturingLogOf(DefaultPrepAndExpectedTestCase.class, appender);
+        }
+    }
+
+    @Test
+    void testVerifyData_collectingHandlerAndSameBoundInEveryRowOfALeadingId_logsAComparerColumnsLastHint()
+            throws Exception
+    {
+        final ITable actualTable = makeLeadingIdActualTable();
+        final ITable expectedTable = makeLeadingIdExpectedTable("1", "1");
+        final Map<String, ValueComparer> comparers = new ColumnValueComparerMapBuilder()
+                .add("ID", ValueComparers.isActualGreaterThanOrEqualToExpected).build();
+        final DiffCollectingFailureHandler collectingHandler = new DiffCollectingFailureHandler();
+        tc.setFailureHandler(collectingHandler);
+
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(DefaultPrepAndExpectedTestCase.class);
+        try
+        {
+            tc.verifyData(expectedTable, actualTable, new String[0], new String[0], null,
+                    comparers, false);
+
+            assertThat(collectingHandler.getDiffList())
+                    .as("The rows paired by the expected ids are collected, not thrown.")
+                    .isNotEmpty();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .as("The hint that sorting the comparer columns last passes is logged, once.")
+                    .singleElement().asString().contains("table 'ACCOUNT'")
+                    .contains("comparers of ID can order")
+                    .contains("isSortableByExpectedValue() returns false");
+        } finally
+        {
+            stopCapturingLogOf(DefaultPrepAndExpectedTestCase.class, appender);
+        }
+    }
+
+    @Test
+    void testVerifyData_collectingHandlerAndAGenuineDifference_logsNoHint() throws Exception
+    {
+        final ITable actualTable = makeIdAndCol1Table(1, "Apple", 2, "Cherry");
+        final ITable expectedTable = makeCol1Table("Apple", "Banana");
+        final DiffCollectingFailureHandler collectingHandler = new DiffCollectingFailureHandler();
+        tc.setFailureHandler(collectingHandler);
+
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(DefaultPrepAndExpectedTestCase.class);
+        try
+        {
+            tc.verifyData(expectedTable, actualTable, new String[] {"ID"}, null, null, null,
+                    false);
+
+            assertThat(collectingHandler.getDiffList()).as("The difference is collected.")
+                    .hasSize(1);
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("The comparison does not pass sorted by the compared columns either, so"
+                            + " no sort setting explains it and no hint is logged.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(DefaultPrepAndExpectedTestCase.class, appender);
+        }
+    }
+
+    @Test
     void testVerifyData_patternComparerOnALeadingGeneratedIdAndIdsOutOfDataOrder_alignsTheRowsByTheOtherColumns()
             throws Exception
     {
@@ -2064,8 +2154,8 @@ class DefaultPrepAndExpectedTestCaseTest
 
         assertThatCode(() -> tc.verifyData(expectedTable, actualTable, new String[0],
                 new String[0], null, comparers, true))
-                        .as("Sorting on the filtered columns only keeps the column that has a"
-                                + " comparer of its own last in the sort key too.")
+                        .as("Sorting on the filtered columns only keeps the column whose"
+                                + " comparer cannot order the rows last in the sort key too.")
                         .doesNotThrowAnyException();
     }
 
@@ -2105,7 +2195,7 @@ class DefaultPrepAndExpectedTestCaseTest
                 .isInstanceOf(DatabaseUnitException.class)
                 .isNotInstanceOf(TypeCastException.class)
                 .hasMessageContaining("table ACCOUNT")
-                .hasMessageContaining("have a value comparer (ID)")
+                .hasMessageContaining("cannot order them (ID)")
                 .hasMessageContaining("Give the rows that tie the same value in those columns")
                 .hasCauseInstanceOf(TypeCastException.class);
     }
@@ -2149,7 +2239,7 @@ class DefaultPrepAndExpectedTestCaseTest
                         + " fails with the message that names the table and the column.")
                 .isInstanceOf(DatabaseUnitException.class)
                 .hasMessageContaining("table ACCOUNT")
-                .hasMessageContaining("have a value comparer (ID)");
+                .hasMessageContaining("cannot order them (ID)");
     }
 
     @Test
@@ -2191,9 +2281,121 @@ class DefaultPrepAndExpectedTestCaseTest
                 new String[0], new String[0], null, comparers, false));
 
         assertThat(thrown)
-                .as("A comparer on NAME moves NAME last, so both tables sort by ID: the actual"
-                        + " rows are 7/b and 8/a, which are not the expected 7/a and 8/b.")
+                .as("An equality comparer on NAME keeps NAME in its place, so both tables"
+                        + " sort by ID: the actual rows are 7/b and 8/a, which are not the"
+                        + " expected 7/a and 8/b.")
                 .isInstanceOf(DbComparisonFailure.class);
+    }
+
+    @Test
+    void testVerifyData_sameBoundInEveryRowOfALeadingGreaterThanOrEqualId_failsWithAComparerColumnsLastHint()
+            throws Exception
+    {
+        final ITable actualTable = makeLeadingIdActualTable();
+        final ITable expectedTable = makeLeadingIdExpectedTable("1", "1");
+        final Map<String, ValueComparer> comparers = new ColumnValueComparerMapBuilder()
+                .add("ID", ValueComparers.isActualGreaterThanOrEqualToExpected).build();
+
+        final Throwable thrown = catchThrowable(() -> tc.verifyData(expectedTable, actualTable,
+                new String[0], new String[0], null, comparers, false));
+
+        assertThat(thrown)
+                .as("Every expected row holds the bound 1, so the expected rows are ordered by"
+                        + " NAME and the actual rows by their ids, which pairs a with b.")
+                .isInstanceOf(DbComparisonFailure.class);
+        assertThat(thrown.getSuppressed())
+                .as("Sorted with ID last the comparison passes, so the failure says that the"
+                        + " expected ids do not order the rows and how to fix it.")
+                .singleElement().isInstanceOf(DatabaseUnitRuntimeException.class)
+                .extracting(Throwable::getMessage).asString()
+                .contains("table 'ACCOUNT'")
+                .contains("comparers of ID can order")
+                .contains("isSortableByExpectedValue() returns false")
+                .contains("ValueComparers.unsortable()").contains("sortable = false");
+    }
+
+    @Test
+    void testVerifyData_sameBoundInEveryRowOfALeadingIdWithAnUnsortableComparer_passes()
+            throws Exception
+    {
+        final ITable actualTable = makeLeadingIdActualTable();
+        final ITable expectedTable = makeLeadingIdExpectedTable("1", "1");
+        final ValueComparer unsortableBound =
+                ValueComparers.unsortable(ValueComparers.isActualGreaterThanOrEqualToExpected);
+        final Map<String, ValueComparer> comparers =
+                new ColumnValueComparerMapBuilder().add("ID", unsortableBound).build();
+
+        final Throwable thrown = catchThrowable(() -> tc.verifyData(expectedTable, actualTable,
+                new String[0], new String[0], null, comparers, false));
+
+        assertThat(thrown)
+                .as("Wrapped with ValueComparers.unsortable(), the ID column is sorted last, so"
+                        + " the rows line up by NAME and every actual id meets the bound 1.")
+                .isNull();
+    }
+
+    @Test
+    void testVerifyData_sameBoundInEveryRowAndAGenuineDifference_failsWithoutAHint()
+            throws Exception
+    {
+        final ITable actualTable = makeLeadingIdActualTable();
+        final DefaultTable expectedTable = new DefaultTable("ACCOUNT",
+                new Column[] {new Column("ID", DataType.UNKNOWN),
+                        new Column("NAME", DataType.UNKNOWN)});
+        expectedTable.addRow(new Object[] {"1", "a"});
+        expectedTable.addRow(new Object[] {"1", "c"});
+        final Map<String, ValueComparer> comparers = new ColumnValueComparerMapBuilder()
+                .add("ID", ValueComparers.isActualGreaterThanOrEqualToExpected).build();
+
+        final Throwable thrown = catchThrowable(() -> tc.verifyData(expectedTable, actualTable,
+                new String[0], new String[0], null, comparers, false));
+
+        assertThat(thrown).as("No actual row has the NAME c.")
+                .isInstanceOf(DbComparisonFailure.class);
+        assertThat(thrown.getSuppressed())
+                .as("The comparison also fails with ID sorted last, so no sort explains it.")
+                .isEmpty();
+    }
+
+    @Test
+    void testVerifyData_patternComparerFailing_failsWithoutAComparerColumnsLastHint()
+            throws Exception
+    {
+        final ITable actualTable = makeLeadingIdActualTable();
+        final ITable expectedTable = makeLeadingIdExpectedTable("9", "9");
+        final Map<String, ValueComparer> comparers = new ColumnValueComparerMapBuilder()
+                .add("ID", new RegularExpressionValueComparer()).build();
+
+        final Throwable thrown = catchThrowable(() -> tc.verifyData(expectedTable, actualTable,
+                new String[0], new String[0], null, comparers, false));
+
+        assertThat(thrown).as("No actual id matches the pattern 9.")
+                .isInstanceOf(DbComparisonFailure.class);
+        assertThat(thrown.getSuppressed())
+                .as("The pattern column is already sorted last, so there is nothing to hint.")
+                .isEmpty();
+    }
+
+    @Test
+    void testVerifyData_greaterThanOrEqualComparerOnALeadingIdAndAnExcludedColumnOutOfIdOrder_sortsByTheIds()
+            throws Exception
+    {
+        final ITable actualTable = makeLeadingIdNoteAndNameActualTable();
+        final DefaultTable expectedTable = new DefaultTable("ACCOUNT",
+                new Column[] {new Column("ID", DataType.UNKNOWN),
+                        new Column("NAME", DataType.UNKNOWN)});
+        expectedTable.addRow(new Object[] {"7", "b"});
+        expectedTable.addRow(new Object[] {"8", "a"});
+        final Map<String, ValueComparer> comparers = new ColumnValueComparerMapBuilder()
+                .add("ID", ValueComparers.isActualGreaterThanOrEqualToExpected).build();
+
+        assertThatCode(() -> tc.verifyData(expectedTable, actualTable,
+                new String[] {"NOTE"}, new String[0], null, comparers, false))
+                        .as("The expected ids are in the order of the actual ids, so ID keeps"
+                                + " its place first in the sort and lines each row up with its"
+                                + " counterpart; sorted last, the rows would be ordered by NOTE"
+                                + " on the actual side and by NAME on the expected side.")
+                        .doesNotThrowAnyException();
     }
 
     @Test
@@ -4388,6 +4590,21 @@ class DefaultPrepAndExpectedTestCaseTest
         final DefaultTable table = new DefaultTable("ACCOUNT", columns);
         table.addRow(new Object[] {firstIdPattern, "a"});
         table.addRow(new Object[] {secondIdPattern, "b"});
+        return table;
+    }
+
+    /**
+     * An actual table of a leading {@code ID} column, a {@code NOTE} column that an expected
+     * table leaves out, and a {@code NAME} column, whose notes are in the order of the ids and
+     * whose names are in the opposite order.
+     */
+    private static DefaultTable makeLeadingIdNoteAndNameActualTable() throws DataSetException
+    {
+        final Column[] columns = {new Column("ID", DataType.BIGINT),
+                new Column("NOTE", DataType.VARCHAR), new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {7L, "y", "b"});
+        table.addRow(new Object[] {8L, "z", "a"});
         return table;
     }
 

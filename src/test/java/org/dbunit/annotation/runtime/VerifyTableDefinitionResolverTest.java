@@ -32,11 +32,14 @@ import org.dbunit.VerifyTableDefinition;
 import org.dbunit.annotation.DbUnitColumnComparer;
 import org.dbunit.annotation.DbUnitExpected;
 import org.dbunit.annotation.DbUnitVerifyTable;
+import org.dbunit.assertion.comparer.value.IsActualGreaterThanOrEqualToExpectedValueComparer;
 import org.dbunit.assertion.comparer.value.IsActualWithinToleranceOfExpectedTimestampValueComparer;
 import org.dbunit.assertion.comparer.value.NeverFailsValueComparer;
+import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.assertion.comparer.value.ValueComparerTemplateBase;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.util.fileloader.DataFileLoader;
 import org.junit.jupiter.api.Test;
 
@@ -362,6 +365,39 @@ class VerifyTableDefinitionResolverTest
     }
 
     @Test
+    void testResolveDeclared_columnComparerNotSortable_comparesAsTheNamedClassAndIsNotSortable()
+            throws Exception
+    {
+        final DbUnitExpected expected =
+                DeclaresUnsortableColumnComparer.class.getAnnotation(DbUnitExpected.class);
+
+        final VerifyTableDefinition definition =
+                resolveDeclared(expected, new String[] {"expected.xml"}).get()[0];
+
+        final ValueComparer comparer = definition.getColumnValueComparers().get("ID");
+        assertThat(comparer.isSortableByExpectedValue())
+                .as("sortable = false sorts the column after the others.").isFalse();
+        assertThat(comparer.compare(null, null, 0, "ID", DataType.INTEGER, 1, 5))
+                .as("It still compares as the named class does: 5 is at least 1.").isNull();
+        assertThat(comparer.compare(null, null, 0, "ID", DataType.INTEGER, 9, 5))
+                .as("It still compares as the named class does: 5 is below 9.").isNotNull();
+    }
+
+    @Test
+    void testResolveDeclared_columnComparerSortableByDefault_usesTheNamedClassAsItIs()
+    {
+        final DbUnitExpected expected =
+                DeclaresSortableColumnComparer.class.getAnnotation(DbUnitExpected.class);
+
+        final VerifyTableDefinition definition =
+                resolveDeclared(expected, new String[] {"expected.xml"}).get()[0];
+
+        assertThat(definition.getColumnValueComparers().get("ID"))
+                .as("By default the instance of the named class is used, sortable as it says.")
+                .isInstanceOf(IsActualGreaterThanOrEqualToExpectedValueComparer.class);
+    }
+
+    @Test
     void testResolveDeclared_columnComparerWithoutNoArgConstructor_namesTheColumnComparerAttribute()
     {
         final DbUnitExpected expected = DeclaresColumnComparerWithoutNoArgConstructor.class
@@ -494,6 +530,21 @@ class VerifyTableDefinitionResolverTest
     @DbUnitExpected(value = "expected.xml", verify = @DbUnitVerifyTable(value = "ACCOUNT",
             defaultComparer = ValueComparerTemplateBase.class))
     private static class DeclaresAbstractComparer
+    {
+    }
+
+    @DbUnitExpected(value = "expected.xml", verify = @DbUnitVerifyTable(value = "ACCOUNT",
+            columnComparers = @DbUnitColumnComparer(column = "ID",
+                    comparer = IsActualGreaterThanOrEqualToExpectedValueComparer.class,
+                    sortable = false)))
+    private static class DeclaresUnsortableColumnComparer
+    {
+    }
+
+    @DbUnitExpected(value = "expected.xml", verify = @DbUnitVerifyTable(value = "ACCOUNT",
+            columnComparers = @DbUnitColumnComparer(column = "ID",
+                    comparer = IsActualGreaterThanOrEqualToExpectedValueComparer.class)))
+    private static class DeclaresSortableColumnComparer
     {
     }
 

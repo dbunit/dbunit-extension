@@ -34,6 +34,7 @@ import org.dbunit.annotation.DbUnitConfig;
 import org.dbunit.annotation.DbUnitExpected;
 import org.dbunit.annotation.DbUnitVerifyTable;
 import org.dbunit.assertion.comparer.value.ValueComparer;
+import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.util.fileloader.DataFileLoader;
@@ -188,8 +189,15 @@ class VerifyTableDefinitionResolver
                         + c.column() + "', whose name matches the column without regard to"
                         + " case; declare at most one per column.");
             }
-            columnComparers.put(c.column(),
-                    instantiateComparer(c.comparer(), "DbUnitColumnComparer.comparer"));
+            final ValueComparer comparer =
+                    instantiateComparer(c.comparer(), "DbUnitColumnComparer.comparer");
+            if (c.sortable())
+            {
+                columnComparers.put(c.column(), comparer);
+            } else
+            {
+                columnComparers.put(c.column(), ValueComparers.unsortable(comparer));
+            }
         }
         return new VerifyTableDefinition(v.value(), v.exclude(), include, defaultComparer,
                 columnComparers, v.sortOnFilteredColumnsOnly());

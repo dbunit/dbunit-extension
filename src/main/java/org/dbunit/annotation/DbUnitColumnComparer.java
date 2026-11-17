@@ -91,4 +91,17 @@ public @interface DbUnitColumnComparer
      * @return The comparer class.
      */
     Class<? extends ValueComparer> comparer();
+
+    /**
+     * Whether the expected values of this column may order the rows when the expected and the
+     * actual rows are lined up. {@code false} sorts the column after the other columns, as
+     * {@link org.dbunit.assertion.comparer.value.ValueComparers#unsortable(ValueComparer)} does
+     * for a programmatic map: use it for a comparer that compares by order, such as
+     * {@code IsActualGreaterThanOrEqualToExpectedValueComparer}, when every expected row holds
+     * the same bound. The default, {@code true}, leaves it to
+     * {@link ValueComparer#isSortableByExpectedValue()} of the comparer.
+     *
+     * @return False to sort the column after the others.
+     */
+    boolean sortable() default true;
 }

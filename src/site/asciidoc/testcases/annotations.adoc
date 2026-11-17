@@ -556,6 +556,13 @@ verification too, as its comparer would not be used, and so does one whose colum
 or `exclude` names leave out, for example `exclude = "name"` with a comparer for `NAME`, or an
 `include` that omits it. Both log a warning instead when that feature is `false`.
 
+`@DbUnitColumnComparer(sortable = false)` sorts its column after the other columns when the
+expected and the actual rows are lined up, whatever the comparer says. Use it for a comparer that
+compares by order, such as `IsActualGreaterThanOrEqualToExpectedValueComparer`, when every
+expected row holds the same bound, for example the first id of a sequence: sorted by that column,
+the expected rows would not line up with the actual ones (see
+link:../components/verifytabledefinition.html#sortmode[Sort Mode]).
+
 [#catalog]
 == The Shared VerifyTableDefinition Catalog
 
