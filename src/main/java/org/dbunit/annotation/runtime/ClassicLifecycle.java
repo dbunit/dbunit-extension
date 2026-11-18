@@ -104,6 +104,17 @@ class ClassicLifecycle
     }
 
     /**
+     * Returns whether the row count check took a baseline for this test, which it does only when
+     * it is enabled.
+     *
+     * @return True once {@link #before()} captured a baseline that is not yet verified.
+     */
+    boolean hasRowCountBaseline()
+    {
+        return rowCountCheck.hasBaseline();
+    }
+
+    /**
      * Decides the row count check baseline and runs {@code onSetup()}.
      *
      * @throws Exception If any step fails.

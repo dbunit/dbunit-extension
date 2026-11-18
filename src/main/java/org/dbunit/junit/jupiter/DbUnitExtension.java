@@ -25,6 +25,8 @@ import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.dbunit.IDatabaseTester;
 import org.dbunit.PrepAndExpectedTestCase;
@@ -154,6 +156,22 @@ public class DbUnitExtension implements BeforeAllCallback, BeforeEachCallback,
 
     private static final String PARAMETER_RESOLVER_KEY = "parameterResolver";
 
+    /**
+     * The Spring test transaction check of each test class, built from the class's loader on
+     * first use, so the reflective lookup of Spring's {@code TestTransaction}, and without Spring
+     * its failure and DEBUG record, happen once for a test class and not for every test. Held
+     * with the class, so it keeps no class loader alive.
+     */
+    private static final ClassValue<SpringTestTransactionCheck> SPRING_TEST_TRANSACTION_CHECKS =
+            new ClassValue<SpringTestTransactionCheck>()
+            {
+                @Override
+                protected SpringTestTransactionCheck computeValue(final Class<?> testClass)
+                {
+                    return new SpringTestTransactionCheck(testClass.getClassLoader());
+                }
+            };
+
     private final LifecycleMethodAnnotationCheck lifecycleMethodCheck =
             new LifecycleMethodAnnotationCheck(JupiterLifecycleMethods::of,
                     (method, annotationType) -> AnnotationSupport.isAnnotated(method,
@@ -162,6 +180,8 @@ public class DbUnitExtension implements BeforeAllCallback, BeforeEachCallback,
     private final AnnotatedTestOptIn optIn = new AnnotatedTestOptIn(testerFields);
     private final TesterResolver testerResolver =
             new TesterResolver(new TestInstanceTesterResolver(testerFields));
+    private final Set<Class<?>> classesWarnedAboutASpringTestTransaction =
+            ConcurrentHashMap.newKeySet();
 
     /** Creates the extension. */
     public DbUnitExtension()
@@ -216,7 +236,102 @@ public class DbUnitExtension implements BeforeAllCallback, BeforeEachCallback,
     @Override
     public void beforeTestExecution(final ExtensionContext context) throws Exception
     {
-        resolveExecutor(context).beforeTest();
+        warnOnceIfInASpringTestTransaction(context);
+        final AnnotatedTestExecutor executor = resolveExecutor(context);
+        executor.beforeTest();
+        failIfTheRowCountCheckCountsInASpringTestTransaction(context, executor);
+    }
+
+    /**
+     * Fails the test before its method runs when the row count check took its baseline inside a
+     * Spring test-managed transaction, on that transaction's connection: the check would count
+     * the writes that the transaction rolls back a moment after the check as rows left behind.
+     * The transaction's connection is told apart by its autocommit, which a transaction turns
+     * off; a tester with a connection of its own counts outside the transaction, where the check
+     * is correct, and is left to run. JUnit then runs
+     * {@link #afterTestExecution(ExtensionContext)} for the failed test, which cleans up without
+     * verifying.
+     *
+     * @param context The extension context for the test method.
+     * @param executor The executor that ran the before-test steps.
+     * @throws Exception If reading the connection's autocommit fails.
+     * @throws IllegalStateException If the check counts inside the transaction.
+     */
+    private void failIfTheRowCountCheckCountsInASpringTestTransaction(
+            final ExtensionContext context, final AnnotatedTestExecutor executor)
+            throws Exception
+    {
+        final Class<?> testClass = context.getRequiredTestClass();
+        final boolean inATransaction = SPRING_TEST_TRANSACTION_CHECKS.get(testClass).getAsBoolean();
+        if (!inATransaction || !executor.hasRowCountBaseline())
+        {
+            return;
+        }
+        final IDatabaseConnection connection = executor.getConnection();
+        if (connection == null || connection.getConnection().getAutoCommit())
+        {
+            return;
+        }
+        throw new IllegalStateException(testClass.getName() + " runs in a Spring test-managed"
+                + " transaction, and its tester uses that transaction's connection, so the row"
+                + " count check counts inside the transaction and would report the writes that"
+                + " the transaction rolls back as rows left behind. Turn the check off for this"
+                + " test class with @DbUnitRowCountCheck(enabled = false), with"
+                + " DatabaseConfig.FEATURE_ROW_COUNT_CHECK or with -Ddbunit.rowCountCheck=false,"
+                + " use @DbUnitSpringTest, whose listener counts outside the transaction, or"
+                + " remove @Transactional.");
+    }
+
+    /**
+     * Logs a warning, once for a test class, when the test runs in a transaction that Spring's
+     * test context framework manages, as a {@code @Transactional} test does under
+     * {@code SpringExtension}. This extension runs inside the window of that transaction. A
+     * tester whose {@code DataSource} is a {@code TransactionAwareDataSourceProxy} gets the
+     * transaction's connection, so the prep, the test, the verification and the teardown all run
+     * in the transaction and roll back with it. A tester with a connection of its own waits in
+     * the teardown of rows that the test method changed for the locks of the transaction, which
+     * ends only after the teardown, so it fails after the database's lock timeout and, on a
+     * database without one, as PostgreSQL by default, waits without end; and its verification
+     * does not see the changes that the transaction has not committed. The row count check
+     * counts the writes that the transaction rolls back as rows left behind when the tester uses
+     * the transaction's connection, so such a test then fails before its method runs (see
+     * {@link #failIfTheRowCountCheckCountsInASpringTestTransaction}). The warning comes before
+     * the test, so it is in the log when a test hangs, and it cannot tell the two testers apart,
+     * so it names both. {@link #afterTestExecution(ExtensionContext)} looks again, for a
+     * transaction that the test method started itself, before it verifies and tears down.
+     */
+    private void warnOnceIfInASpringTestTransaction(final ExtensionContext context)
+    {
+        final Class<?> testClass = context.getRequiredTestClass();
+        final boolean inATransaction = SPRING_TEST_TRANSACTION_CHECKS.get(testClass).getAsBoolean();
+        if (!inATransaction)
+        {
+            return;
+        }
+
+        final boolean firstTimeForTheClass =
+                classesWarnedAboutASpringTestTransaction.add(testClass);
+        if (firstTimeForTheClass)
+        {
+            log.warn("{} runs in a Spring test-managed transaction, and DbUnitExtension runs its"
+                    + " prep, verification and teardown inside that transaction's window. A"
+                    + " tester whose DataSource is a TransactionAwareDataSourceProxy gets the"
+                    + " transaction's connection, so all of it runs in the transaction and rolls"
+                    + " back with it. A tester with a connection of its own waits, in the teardown"
+                    + " of rows that the test method changed, for the locks of the transaction,"
+                    + " which ends only after the teardown: it fails after the database's lock"
+                    + " timeout and on PostgreSQL waits without end, and its verification does"
+                    + " not see what the transaction has not committed. For such a tester, wrap"
+                    + " its DataSource in a TransactionAwareDataSourceProxy, use"
+                    + " @DbUnitSpringTest, whose listener runs outside the transaction and so"
+                    + " needs @Commit on a test that verifies its own changes, or remove"
+                    + " @Transactional. With a tester on the transaction's connection, the row"
+                    + " count check counts the writes that the transaction rolls back as rows"
+                    + " left behind, so such a test fails before it runs: turn the check off for"
+                    + " such a test class with @DbUnitRowCountCheck(enabled = false), or use"
+                    + " @DbUnitSpringTest.",
+                    testClass.getName());
+        }
     }
 
     /**
@@ -246,6 +361,7 @@ public class DbUnitExtension implements BeforeAllCallback, BeforeEachCallback,
             return;
         }
 
+        warnOnceIfInASpringTestTransaction(context);
         final boolean testFailed = context.getExecutionException().isPresent();
         executor.afterTest(testFailed);
     }

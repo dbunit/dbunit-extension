@@ -239,6 +239,7 @@ class DbUnitExtensionTest
         when(store.get(DbUnitExtension.EXECUTOR_KEY, AnnotatedTestExecutor.class))
                 .thenReturn(executor);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
+        doReturn(HasTester.class).when(context).getRequiredTestClass();
         when(context.getExecutionException())
                 .thenReturn(Optional.of(new RuntimeException("original test failure")));
         final RuntimeException afterTestFailure = new RuntimeException("afterTest failure");

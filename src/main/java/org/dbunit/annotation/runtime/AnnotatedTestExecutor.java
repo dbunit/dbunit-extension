@@ -333,6 +333,22 @@ public class AnnotatedTestExecutor
     }
 
     /**
+     * Returns whether the row count check took a baseline for this test, which it does only when
+     * it is enabled, on either the annotation-driven or the classic path. Meaningful once
+     * {@link #beforeTest()} has run.
+     *
+     * @return True when the check is enabled for this test and took its baseline.
+     */
+    public boolean hasRowCountBaseline()
+    {
+        if (annotationDriven)
+        {
+            return testCaseLifecycle.hasRowCountBaseline();
+        }
+        return classicLifecycle.hasRowCountBaseline();
+    }
+
+    /**
      * Returns the connection this test's steps use, resolved at most once per test and reused
      * by every caller instead of each asking independently - the row count check's own
      * baseline/verify calls on the classic path, and a binding injecting an

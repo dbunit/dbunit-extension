@@ -236,6 +236,16 @@ class ClassicRowCountCheck
     }
 
     /**
+     * Returns whether a baseline was captured this test, which means the check is enabled.
+     *
+     * @return True once a baseline has been captured and not yet verified or discarded.
+     */
+    boolean hasBaseline()
+    {
+        return baselineTracker.hasBaseline();
+    }
+
+    /**
      * Verifies the captured baseline against the shared connection's current row counts, unless
      * no baseline was captured (the check is disabled, or there was no connection).
      *

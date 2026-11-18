@@ -39,6 +39,7 @@ import org.dbunit.VerifyTableDefinition;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
 import org.dbunit.assertion.FailureHandler;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.rowcount.RowCountCheck;
 import org.dbunit.database.rowcount.RowCountDifference;
 import org.dbunit.database.rowcount.UnexpectedRowCountException;
 import org.dbunit.dataset.DataSetException;
@@ -166,6 +167,24 @@ class TestCaseLifecycle
     PrepAndExpectedTestCase getPrepAndExpectedTestCase()
     {
         return testCase;
+    }
+
+    /**
+     * Returns whether the test case's row count check is enabled for this test, so that
+     * {@link #before()} took a baseline. Only a {@link DefaultPrepAndExpectedTestCase} has the
+     * check; any other test case reports {@code false}.
+     *
+     * @return True when the check that the test case resolved for this test is enabled.
+     */
+    boolean hasRowCountBaseline()
+    {
+        if (!(testCase instanceof DefaultPrepAndExpectedTestCase))
+        {
+            return false;
+        }
+        final RowCountCheck rowCountCheck =
+                ((DefaultPrepAndExpectedTestCase) testCase).getRowCountCheck();
+        return rowCountCheck != null && rowCountCheck.isEnabled();
     }
 
     /**

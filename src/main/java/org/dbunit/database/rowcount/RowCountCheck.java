@@ -104,6 +104,16 @@ public class RowCountCheck
     }
 
     /**
+     * Returns whether this check is enabled, so that it takes and verifies a baseline.
+     *
+     * @return {@code true} when the configuration it was built with enables it.
+     */
+    public boolean isEnabled()
+    {
+        return configuration.isEnabled();
+    }
+
+    /**
      * Captures the baseline row counts to later {@link #verify(RowCountSnapshot, IDatabaseConnection)}
      * against, of every table {@code connection} exposes that survives the configured exclude
      * patterns.

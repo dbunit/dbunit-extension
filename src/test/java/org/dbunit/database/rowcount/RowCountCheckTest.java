@@ -50,6 +50,25 @@ import org.junit.jupiter.api.Test;
 class RowCountCheckTest
 {
     @Test
+    void testIsEnabled_enabledConfiguration_returnsTrue()
+    {
+        final RowCountCheck check =
+                new RowCountCheck(new RowCountCheckConfiguration(enabledDatabaseConfig()));
+
+        assertThat(check.isEnabled()).as("The check reports the setting it was built with.")
+                .isTrue();
+    }
+
+    @Test
+    void testIsEnabled_defaultConfiguration_returnsFalse()
+    {
+        final RowCountCheck check =
+                new RowCountCheck(new RowCountCheckConfiguration(new DatabaseConfig()));
+
+        assertThat(check.isEnabled()).as("The check is off by default.").isFalse();
+    }
+
+    @Test
     void testCapture_disabled_returnsNullAndDoesNotQueryTheConnection() throws Exception
     {
         final RowCountCheck check = new RowCountCheck(
