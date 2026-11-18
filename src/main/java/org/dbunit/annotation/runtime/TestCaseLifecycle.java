@@ -36,6 +36,8 @@ import org.dbunit.IDatabaseTester;
 import org.dbunit.PrepAndExpectedTestCase;
 import org.dbunit.PrepAndExpectedTestData;
 import org.dbunit.VerifyTableDefinition;
+import org.dbunit.assertion.DiffCollectingFailureHandler;
+import org.dbunit.assertion.FailureHandler;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.rowcount.RowCountDifference;
 import org.dbunit.database.rowcount.UnexpectedRowCountException;
@@ -324,6 +326,17 @@ class TestCaseLifecycle
      * again is cleaned up without verifying, and the test fails: see
      * {@link #failIfTheTestMethodConfiguredTheInjectedTestCaseAgain()}.
      *
+     * <p>A {@link DefaultPrepAndExpectedTestCase} whose failure handler is a
+     * {@link DiffCollectingFailureHandler}, which does not throw on a value that differs, fails
+     * the test with the differences it collected, after the teardown has run: see
+     * {@link #failIfDifferencesWereCollected(DiffCollectingFailureHandler)}. When the row count
+     * check found a difference too, the collected differences are the failure and the row count
+     * difference, with its hint, is attached to it as a suppressed exception, as the value
+     * differences are the ones to fix first. When {@code postTest()} fails in any other way, such
+     * as a teardown that fails, that failure is the one the test reports, as the database is then
+     * in an unknown state, and the differences collected before it are attached to it as a
+     * suppressed exception.
+     *
      * @param testFailed Whether the test method itself already threw.
      * @throws IllegalStateException If the test method configured an injected
      *             {@link DefaultPrepAndExpectedTestCase} again.
@@ -336,11 +349,25 @@ class TestCaseLifecycle
             if (configured)
             {
                 failIfTheTestMethodConfiguredTheInjectedTestCaseAgain();
-                testCase.postTest(!testFailed);
+                final DiffCollectingFailureHandler collectingHandler = collectingFailureHandler();
+                forgetDifferencesOfEarlierTests(collectingHandler);
+                postTestKeepingCollectedDifferences(collectingHandler, testFailed);
+                failIfDifferencesWereCollected(collectingHandler);
             }
         } catch (final UnexpectedRowCountException rowCountFailure)
         {
             final UnexpectedRowCountException hinted = withHintForUnclearedPrep(rowCountFailure);
+            final DiffCollectingFailureHandler collectingHandler = collectingFailureHandler();
+            final boolean differencesCollected = collectingHandler != null
+                    && !collectingHandler.getDiffList().isEmpty();
+            if (differencesCollected)
+            {
+                final Error collectedFailure =
+                        collectingHandler.createFailureForCollectedDifferences();
+                collectedFailure.addSuppressed(hinted);
+                undoConfigurationSuppressing(collectedFailure);
+                throw collectedFailure;
+            }
             undoConfigurationSuppressing(hinted);
             throw hinted;
         } catch (final Throwable primaryFailure)
@@ -349,6 +376,96 @@ class TestCaseLifecycle
             throw primaryFailure;
         }
         undoConfiguration();
+    }
+
+    /**
+     * Runs {@code postTest()} of the test case. When it fails with anything but a row count
+     * difference, which {@link #after(boolean)} handles, and the handler holds differences that
+     * this test's verification collected, those differences are attached to the failure as a
+     * suppressed exception before it is rethrown, so the test reports both.
+     *
+     * @param collectingHandler The handler, or {@code null} for none.
+     * @param testFailed Whether the test method itself already threw.
+     * @throws Exception If {@code postTest()} fails.
+     */
+    private void postTestKeepingCollectedDifferences(
+            final DiffCollectingFailureHandler collectingHandler, final boolean testFailed)
+            throws Exception
+    {
+        try
+        {
+            testCase.postTest(!testFailed);
+        } catch (final Throwable failure)
+        {
+            final boolean rowCountFailure = failure instanceof UnexpectedRowCountException;
+            final boolean differencesCollected = collectingHandler != null
+                    && !collectingHandler.getDiffList().isEmpty();
+            if (!rowCountFailure && differencesCollected)
+            {
+                failure.addSuppressed(collectingHandler.createFailureForCollectedDifferences());
+            }
+            throw failure;
+        }
+    }
+
+    /**
+     * Returns the {@link DiffCollectingFailureHandler} of the test case.
+     *
+     * @return The handler, or {@code null} when the test case is not a
+     *         {@link DefaultPrepAndExpectedTestCase} or its failure handler is another one.
+     */
+    private DiffCollectingFailureHandler collectingFailureHandler()
+    {
+        if (testCase instanceof DefaultPrepAndExpectedTestCase)
+        {
+            final FailureHandler failureHandler =
+                    ((DefaultPrepAndExpectedTestCase) testCase).getFailureHandler();
+            if (failureHandler instanceof DiffCollectingFailureHandler)
+            {
+                return (DiffCollectingFailureHandler) failureHandler;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Empties the list and the hints of the handler, so that only the differences of this test's
+     * verification count: an injected test case that is {@code static} or reused keeps its
+     * handler, and with it the differences and hints that an earlier test collected.
+     *
+     * @param collectingHandler The handler, or {@code null} for none.
+     */
+    private void forgetDifferencesOfEarlierTests(
+            final DiffCollectingFailureHandler collectingHandler)
+    {
+        if (collectingHandler != null)
+        {
+            collectingHandler.clear();
+        }
+    }
+
+    /**
+     * Fails the test with the differences the handler collected while {@code postTest()}
+     * verified. A {@link DiffCollectingFailureHandler} does not throw on a value that differs,
+     * and nothing but this method reads its list after the test method has returned, so without
+     * this the verification would pass whatever the database holds. It runs after
+     * {@code postTest()}, so the teardown has run already.
+     *
+     * @param collectingHandler The handler, or {@code null} for none.
+     */
+    private void failIfDifferencesWereCollected(
+            final DiffCollectingFailureHandler collectingHandler)
+    {
+        if (collectingHandler == null)
+        {
+            return;
+        }
+
+        final boolean differencesCollected = !collectingHandler.getDiffList().isEmpty();
+        if (differencesCollected)
+        {
+            throw collectingHandler.createFailureForCollectedDifferences();
+        }
     }
 
     /**
