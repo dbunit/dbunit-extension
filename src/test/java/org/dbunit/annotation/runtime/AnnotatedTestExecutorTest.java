@@ -83,6 +83,7 @@ import org.dbunit.database.CachingConnectionProvider;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.database.connection.AutoCommitOffWarning;
 import org.dbunit.database.connection.ClosedConnectionHandedOutWarning;
 import org.dbunit.database.connection.ClosedFixedConnectionWarning;
 import org.dbunit.database.connection.LeftOpenConnectionWarning;
@@ -1958,6 +1959,44 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
+    void testBeforeTest_twoTestsOfOneTesterAutoCommitOff_warnsOnceForTheTester() throws Exception
+    {
+        // Each annotation-driven test builds its own test case, so a warning that only
+        // remembered itself would repeat for every test of a suite that shares one tester.
+        stubDisabledConnection();
+        when(jdbcConnection.getAutoCommit()).thenReturn(false);
+        final DbUnitSetUpOperation setup =
+                WithSetupNoPrep.class.getAnnotation(DbUnitSetUpOperation.class);
+        final Logger warningLogger = (Logger) LoggerFactory
+                .getLogger("org.dbunit.database.connection.AutoCommitOffWarning");
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        warningLogger.addAppender(appender);
+        try
+        {
+            for (int test = 0; test < 2; test++)
+            {
+                final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                        .from(WithSetupNoPrep.class, null, null, setup, null, null, null);
+                final AnnotatedTestExecutor executor =
+                        new AnnotatedTestExecutor(configuration, tester, null);
+                executor.beforeTest();
+                executor.afterTest(false);
+            }
+
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getLevel() == Level.WARN
+                            && event.getFormattedMessage().contains("autocommit disabled"))
+                    .as("Two tests of the one tester are warned about once.")
+                    .hasSize(1);
+        } finally
+        {
+            warningLogger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
     void testBeforeTest_classicPathConnectionAutoCommitOff_doesNotWarn() throws Exception
     {
         // The classic path resolves this executor's connection only for the read-only row
@@ -1981,11 +2020,78 @@ class AnnotatedTestExecutorTest
             executor.afterTest(false);
 
             assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
-                    .as("The classic path never warns about autocommit off.").isEmpty();
+                    .as("The classic path does not warn about autocommit off on the connection"
+                            + " it reads only for the baseline.")
+                    .isEmpty();
         } finally
         {
             warningLogger.detachAppender(appender);
             appender.stop();
+        }
+    }
+
+    @Test
+    void testBeforeTest_classicPathConnectionOnSetupRetrievesHasAutoCommitOff_warnsOnce()
+            throws Exception
+    {
+        // The tester's own setup operation writes through the connection onSetup() retrieves,
+        // so on an autocommit-off connection dbUnit does not commit the prep writes, as in 3.5.0.
+        final JdbcDatabaseTester jdbcTester = jdbcTesterReturningTheConnection(null);
+        jdbcTester.setDataSet(new DefaultDataSet());
+        jdbcTester.setSetUpOperation(new RecordingDatabaseOperation());
+        jdbcTester.setTearDownOperation(DatabaseOperation.NONE);
+        when(jdbcConnection.getAutoCommit()).thenReturn(false);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, jdbcTester, null, false);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(AutoCommitOffWarning.class);
+        try
+        {
+            executor.beforeTest();
+            executor.afterTest(false);
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A classic test whose onSetup() writes through a connection with"
+                            + " autocommit off must be warned exactly once.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(AutoCommitOffWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testBeforeTest_classicPathNoOpListenerAndTesterOpensNewConnectionOnEachCall_warnsOnce()
+            throws Exception
+    {
+        // The no-op listener leaves the connection onSetup() retrieves open, and a tester that
+        // opens a new connection on every call has nothing that closes it, so every classic test
+        // would leave one open.
+        final JdbcDatabaseTester jdbcTester = jdbcTesterLeavingItsConnectionOpen(null);
+        jdbcTester.setDataSet(new DefaultDataSet());
+        jdbcTester.setSetUpOperation(new RecordingDatabaseOperation());
+        jdbcTester.setTearDownOperation(DatabaseOperation.NONE);
+        lenient().when(jdbcConnection.getAutoCommit()).thenReturn(true);
+        final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
+                .from(AnnotatedTestExecutorTest.class, null, null, null, null, null, null);
+        final AnnotatedTestExecutor executor =
+                new AnnotatedTestExecutor(configuration, jdbcTester, null, false);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(LeftOpenConnectionWarning.class);
+        try
+        {
+            executor.beforeTest();
+            executor.afterTest(false);
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("A classic test that leaves its connection open with a tester that opens"
+                            + " a new one on every call must be warned exactly once.")
+                    .hasSize(1);
+        } finally
+        {
+            stopCapturingLogOf(LeftOpenConnectionWarning.class, appender);
         }
     }
 

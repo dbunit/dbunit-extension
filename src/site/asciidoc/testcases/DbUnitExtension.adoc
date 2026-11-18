@@ -125,6 +125,13 @@ warning that names the no-op listener. Switch such a class to `@DbUnitTest`, who
 shares one connection for the whole test and closes it at the end, or give the tester
 `NO_OP_OPERATION_LISTENER` and close its connection in the test yourself.
 
+The extension also logs a warning, once for each tester, about two faults this lifecycle has as
+3.5.0 had them. One is a connection left open that nothing closes: a `JdbcDatabaseTester` built
+without a `CachingConnectionProvider` and given `NO_OP_OPERATION_LISTENER` opens a new connection
+in every test and leaves it open. The other is a connection that `onSetup()` or `onTearDown()`
+retrieves with autocommit off, whose writes dbUnit does not commit. See
+link:annotations.html#connection-ownership[Who Closes the Connection].
+
 == Parameter Injection
 
 `DbUnitExtension` also resolves `IDatabaseTester` and `IDatabaseConnection`

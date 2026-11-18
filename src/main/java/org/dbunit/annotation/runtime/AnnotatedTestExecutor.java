@@ -27,8 +27,10 @@ import org.dbunit.IDatabaseTester;
 import org.dbunit.IOperationListener;
 import org.dbunit.PrepAndExpectedTestCase;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.connection.AutoCommitOffWarning;
 import org.dbunit.database.connection.ClosedConnectionHandedOutWarning;
 import org.dbunit.database.connection.ConnectionOwnership;
+import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.connection.TestScopedConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,7 +76,10 @@ import org.slf4j.LoggerFactory;
  * listener is the no-op listener: either way the connection is the one the next test needs.
  * Both classes document how the row count check baseline and the connections are handled. A
  * connection the tester hands out already closed, as it hands out one fixed connection once
- * something closed it, is warned about, see {@link ClosedConnectionHandedOutWarning}.
+ * something closed it, is warned about, see {@link ClosedConnectionHandedOutWarning}, and so is a
+ * connection left open that nothing closes, see {@link LeftOpenConnectionWarning}. A connection
+ * the tester's own {@code onSetup()} or {@code onTearDown()} retrieves with autocommit off, whose
+ * writes dbUnit does not commit, is warned about too, see {@link AutoCommitOffWarning}.
  *
  * <p>This type is internal to dbUnit's bindings; it is public only for use across
  * dbUnit's packages and may change in a minor release.
@@ -91,7 +96,7 @@ public class AnnotatedTestExecutor
     private final TestScopedConnection testScopedConnection;
     private final TestCaseLifecycle testCaseLifecycle;
     private final ClassicLifecycle classicLifecycle;
-    private final ClosedConnectionHandedOutWarning closedConnectionWarning;
+    private final Consumer<IDatabaseConnection> testersConnectionWarnings;
 
     private boolean beforeTestRan;
     private boolean afterTestRan;
@@ -144,7 +149,7 @@ public class AnnotatedTestExecutor
             this.testCaseLifecycle =
                     new TestCaseLifecycle(configuration, tester, prepAndExpectedTestCase);
             this.classicLifecycle = null;
-            this.closedConnectionWarning = null;
+            this.testersConnectionWarnings = null;
             final ConnectionOwnership ownership = new ConnectionOwnership(
                     this::testCaseClosesItsConnection, this::testersOperationListener);
             this.testScopedConnection = new TestScopedConnection(
@@ -152,13 +157,17 @@ public class AnnotatedTestExecutor
         } else
         {
             this.testCaseLifecycle = null;
-            this.closedConnectionWarning = new ClosedConnectionHandedOutWarning(() -> tester);
             final FixedConnectionCheck handsOutOneFixedConnection = new FixedConnectionCheck(tester);
             final ConnectionOwnership ownership = new ConnectionOwnership(
                     () -> !handsOutOneFixedConnection.getAsBoolean(),
                     this::testersOperationListener);
+            final Consumer<IDatabaseConnection> connectionWarnings =
+                    new ClosedConnectionHandedOutWarning(() -> tester)
+                            .andThen(new LeftOpenConnectionWarning(ownership, () -> tester));
+            this.testersConnectionWarnings =
+                    connectionWarnings.andThen(new AutoCommitOffWarning(() -> tester));
             final Consumer<IDatabaseConnection> onAcquired =
-                    closedConnectionWarning.andThen(this::notifyTesterListenerOfRetrieval);
+                    connectionWarnings.andThen(this::notifyTesterListenerOfRetrieval);
             this.testScopedConnection = new TestScopedConnection(() -> tester.getConnection(),
                     ownership, onAcquired);
             this.classicLifecycle = new ClassicLifecycle(tester, testScopedConnection,
@@ -400,12 +409,13 @@ public class AnnotatedTestExecutor
     /**
      * Runs when the tester's own {@code onSetup()}/{@code onTearDown()} retrieves a connection
      * and notifies the installed {@link ClassicOperationListener}: warns when the connection is
-     * already closed, and offers it to {@link ClassicRowCountCheck} for the piggybacked baseline
-     * capture.
+     * already closed or is left open with nothing to close it, and, as the tester's operations
+     * write through this connection, when its autocommit is off. Then offers it to
+     * {@link ClassicRowCountCheck} for the piggybacked baseline capture.
      */
     private void onListenerFirstConnectionRetrieved(final IDatabaseConnection connection)
     {
-        closedConnectionWarning.accept(connection);
+        testersConnectionWarnings.accept(connection);
         classicLifecycle.adoptAndCaptureBaselineOnFirstConnection(connection);
     }
 
