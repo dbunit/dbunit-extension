@@ -25,6 +25,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 
@@ -34,6 +35,13 @@ import org.slf4j.LoggerFactory;
 
 /**
  * {@link DataType} mapping the SQL DATE type to {@link java.sql.Date}.
+ *
+ * <p>
+ * It reads a text as a date, {@code yyyy-mm-dd}, or as a timestamp in any form that
+ * {@link TimestampDataType} reads, of which it keeps the date. Of a timestamp with an offset,
+ * such as {@code 2024-01-15T23:30:00-08:00}, it keeps the date as written, whatever the offset
+ * and the JVM's time zone, as a {@code TIMESTAMP} column without a time zone keeps the date and
+ * time as written.
  *
  * @author Manuel Laflamme
  * @version $Revision$
@@ -102,12 +110,16 @@ public class DateDataType extends AbstractDataType
             {
                 try
                 {
-                    final long time =
-                            java.sql.Timestamp.valueOf(stringValue).getTime();
-                    return new java.sql.Date(time);
-                    // return java.sql.Date.valueOf(new
-                    // java.sql.Date(time).toString());
-                } catch (final IllegalArgumentException e)
+                    final java.sql.Timestamp timestamp =
+                            (java.sql.Timestamp) DataType.TIMESTAMP.typeCast(stringValue);
+                    final String withoutOffset =
+                            TimestampDataType.textWithoutOffset(stringValue);
+                    if (withoutOffset != null)
+                    {
+                        return writtenDate(withoutOffset);
+                    }
+                    return new java.sql.Date(timestamp.getTime());
+                } catch (final TypeCastException e)
                 {
                     // Was not a Timestamp, let java.sql.Date handle this value
                 }
@@ -123,6 +135,21 @@ public class DateDataType extends AbstractDataType
         }
 
         throw new TypeCastException(value, this);
+    }
+
+    /**
+     * Returns the date of a timestamp text without its offset, parsed as
+     * {@link TimestampDataType#typeCast(Object)} parses it: a date alone, or a date and a time.
+     */
+    private static java.sql.Date writtenDate(final String textWithoutOffset)
+    {
+        if (textWithoutOffset.length() == 10)
+        {
+            return java.sql.Date.valueOf(textWithoutOffset);
+        }
+        final java.sql.Timestamp written = java.sql.Timestamp.valueOf(textWithoutOffset);
+        final LocalDate date = written.toLocalDateTime().toLocalDate();
+        return java.sql.Date.valueOf(date);
     }
 
     @Override
