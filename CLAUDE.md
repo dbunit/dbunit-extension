@@ -9,7 +9,8 @@ DbUnit is a JUnit extension for database-driven testing. It prepares a database 
 ## Build and Test Commands
 
 Unit tests (`**/*Test.java`) run with Surefire; integration tests (`**/*IT.java`) run with Failsafe.
-Tests run with `user.timezone=Europe/Berlin`.
+Unit tests run with `user.timezone=Europe/Berlin` (the `test.timezone` property of `pom.xml`);
+integration tests run in the machine's time zone.
 
 Use the Maven wrapper (`./mvnw`) for all build operations.
 
@@ -60,7 +61,7 @@ build-with-all-DBs.ps1 or build-with-all-DBs.sh
 - Decorator-based: `CachedDataSet`, `FilteredDataSet`, `CompositeDataSet`, `SortedDataSet`, `ReplacementDataSet`
 - Live: `DatabaseDataSet` (from `IDatabaseConnection`), `QueryDataSet`
 
-**`DatabaseOperation`** — abstract base for database mutations. Static constants: `INSERT`, `UPDATE`, `DELETE`, `DELETE_ALL`, `TRUNCATE_TABLE`, `REFRESH` (upsert), `CLEAN_INSERT` (truncate + insert). Composable via `CompositeOperation`, wrappable with `TransactionOperation`/`CloseConnectionOperation`.
+**`DatabaseOperation`** — abstract base for database mutations. Static constants: `INSERT`, `UPDATE`, `DELETE`, `DELETE_ALL`, `TRUNCATE_TABLE`, `REFRESH` (upsert), `CLEAN_INSERT` (delete all + insert). Composable via `CompositeOperation`, wrappable with `TransactionOperation`/`CloseConnectionOperation`.
 
 **`IDatabaseTester`** — the preferred composition-based test helper (use this over extending `DBTestCase`). Manages setup/teardown lifecycle. Implementations: `JdbcDatabaseTester`, `DataSourceDatabaseTester`, `JndiDatabaseTester`, `DefaultDatabaseTester`.
 
