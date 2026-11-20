@@ -144,6 +144,7 @@ rolled-back transaction leaves the test's changes out of it, so a test that veri
 changes with `@DbUnitExpected` needs `@Commit` as well. See
 link:DbUnitTestExecutionListener.html#ordering[the listener page] for the order of the steps.
 
+[#rowcountcheck]
 == Row Count Check
 
 The same link:../components/rowcountcheck.html[RowCountCheck] diagnostic available to
@@ -158,6 +159,13 @@ difference would only be noise around the real failure. It is off by default; en
 with `DatabaseConfig.FEATURE_ROW_COUNT_CHECK` (or `-Ddbunit.rowCountCheck=true`) on the
 connection's config, or per class/method with
 link:annotations.html#rowcountcheck[`@DbUnitRowCountCheck`].
+
+The baseline is taken after the `@BeforeEach` methods and the check runs before the `@AfterEach`
+methods, as the extension's setup and teardown do. A row that a `@BeforeEach` method leaves behind
+therefore passes the check, and a row that the test writes and an `@AfterEach` method removes
+fails it. Write and remove such rows in the test method, list the table in a dataset that the
+teardown operation acts on, or exclude it. The Spring listener encloses both kinds of method (see
+link:DbUnitTestExecutionListener.html#rowcountcheck[its Row Count Check]).
 
 On a bare `@ExtendWith(DbUnitExtension.class)` class, a `DefaultDatabaseTester` built for each
 test cannot be verified with its default listener: the listener closes the tester's only

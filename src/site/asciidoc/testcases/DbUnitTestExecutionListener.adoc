@@ -278,6 +278,7 @@ the listener once for the factory, not for each dynamic test, so it sets the met
 first dynamic test and verifies it after the last. See
 link:annotations.html#testfactory[A @TestFactory Method Is One Test].
 
+[#rowcountcheck]
 == Row Count Check
 
 The same link:../components/rowcountcheck.html[RowCountCheck] diagnostic
@@ -286,6 +287,11 @@ already offer applies here too, configured the same way: off by default,
 enabled via `DatabaseConfig.FEATURE_ROW_COUNT_CHECK`
 (or `-Ddbunit.rowCountCheck=true`), or per class/method with
 link:annotations.html#rowcountcheck[`@DbUnitRowCountCheck`].
+
+The baseline is taken before the `@BeforeEach` methods and the check runs after the `@AfterEach`
+methods, so the rows those methods add or remove count toward the test, where `DbUnitExtension`
+leaves them out (see <<differences,Differences From DbUnitExtension>> and
+link:DbUnitExtension.html#rowcountcheck[the extension's Row Count Check]).
 
 == Shared Testers and Parallel Execution
 
@@ -381,6 +387,7 @@ method, or from an extension, fails the test here too. A test that is
 with `assertThrows`: the exception then never leaves the method, and the test
 is verified like any other passing test.
 
+[#differences]
 == Differences From DbUnitExtension
 
 *No parameter injection.* Spring's `TestExecutionListener` has no equivalent
