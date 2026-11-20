@@ -103,6 +103,36 @@ class TesterFieldsTest
                 .as("Only what the class declares itself.").containsExactly("subclassMarked");
     }
 
+    @Test
+    void testFindMarkedInterfaceField_constantInAnInterfaceOfTheClass_returnsIt()
+    {
+        final Field found = testerFields.findMarkedInterfaceField(ImplementsTesterSupport.class);
+
+        assertThat(found).as("A marked constant of an interface the class implements is found.")
+                .isNotNull().extracting(Field::getName).isEqualTo("TESTER");
+    }
+
+    @Test
+    void testFindMarkedInterfaceField_constantInASuperinterfaceOfASuperclassesInterface_returnsIt()
+    {
+        final Field found =
+                testerFields.findMarkedInterfaceField(SubclassOfImplementsExtendedSupport.class);
+
+        assertThat(found)
+                .as("A marked constant of a superinterface of an interface that a superclass"
+                        + " implements is found too.")
+                .isNotNull().extracting(Field::getName).isEqualTo("TESTER");
+    }
+
+    @Test
+    void testFindMarkedInterfaceField_interfaceWithoutMarkedConstant_returnsNull()
+    {
+        final Field found = testerFields.findMarkedInterfaceField(ImplementsUnmarkedSupport.class);
+
+        assertThat(found).as("An interface constant that carries no marker is not a tester field.")
+                .isNull();
+    }
+
     private static Field field(final Class<?> clazz, final String name) throws Exception
     {
         return clazz.getDeclaredField(name);
@@ -132,5 +162,36 @@ class TesterFieldsTest
     static class NoMarkedField
     {
         IDatabaseTester unmarked;
+    }
+
+    interface TesterSupport
+    {
+        @DbUnitTester
+        IDatabaseTester TESTER = null;
+    }
+
+    interface ExtendedTesterSupport extends TesterSupport
+    {
+    }
+
+    interface UnmarkedSupport
+    {
+        IDatabaseTester TESTER = null;
+    }
+
+    static class ImplementsTesterSupport implements TesterSupport
+    {
+    }
+
+    static class ImplementsExtendedSupport implements ExtendedTesterSupport
+    {
+    }
+
+    static class SubclassOfImplementsExtendedSupport extends ImplementsExtendedSupport
+    {
+    }
+
+    static class ImplementsUnmarkedSupport implements UnmarkedSupport
+    {
     }
 }

@@ -69,6 +69,10 @@ import org.dbunit.PrepAndExpectedTestCase;
  * test method parameter - is rejected with {@link IllegalStateException} too. Configure such a
  * test case where it is built.
  *
+ * <p>The field must be declared in a class: the test class, a superclass or an enclosing class.
+ * A field of an interface the test class implements is not read, and the test fails with an
+ * {@link IllegalStateException} that names it.
+ *
  * @author Jeff Jensen
  * @since 3.6.0
  * @see DbUnitTester

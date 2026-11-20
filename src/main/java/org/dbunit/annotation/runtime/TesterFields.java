@@ -135,6 +135,59 @@ public class TesterFields
     }
 
     /**
+     * Finds the first field marked {@link DbUnitTester} or {@link DbUnitTestCase} that an
+     * interface of {@code clazz} or of one of its superclasses declares, its superinterfaces
+     * included. dbUnit looks for tester fields in classes only, so a binding rejects such a field
+     * rather than pass over it for a lower-ranked tester.
+     *
+     * @param clazz The class whose interfaces to search, with its superclasses' interfaces.
+     * @return The first marked interface field, or {@code null} when none is.
+     */
+    public Field findMarkedInterfaceField(final Class<?> clazz)
+    {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class)
+        {
+            for (final Class<?> type : current.getInterfaces())
+            {
+                final Field field = findMarkedFieldOfInterface(type);
+                if (field != null)
+                {
+                    return field;
+                }
+            }
+            current = current.getSuperclass();
+        }
+        return null;
+    }
+
+    /**
+     * Finds the first marked field of an interface or of one of its superinterfaces.
+     *
+     * @param type The interface to search, with its superinterfaces.
+     * @return The first marked field, or {@code null} when none is.
+     */
+    private Field findMarkedFieldOfInterface(final Class<?> type)
+    {
+        for (final Field field : type.getDeclaredFields())
+        {
+            if (isMarked(field))
+            {
+                return field;
+            }
+        }
+        for (final Class<?> superinterface : type.getInterfaces())
+        {
+            final Field field = findMarkedFieldOfInterface(superinterface);
+            if (field != null)
+            {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Finds the fields {@code clazz} itself declares, leaving out its superclasses', that
      * {@code matches} accepts.
      *

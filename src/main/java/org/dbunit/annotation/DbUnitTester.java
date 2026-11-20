@@ -37,6 +37,10 @@ import org.dbunit.IDatabaseTester;
  * typically declared. Declaring this alongside a {@link DbUnitTestCase} field, or more than
  * one field with either marker at the same class level, is rejected as ambiguous.
  *
+ * <p>The field must be declared in a class: the test class, a superclass or an enclosing class.
+ * A field of an interface the test class implements is not read, and the test fails with an
+ * {@link IllegalStateException} that names it.
+ *
  * @author Jeff Jensen
  * @since 3.6.0
  * @see DbUnitTestCase
