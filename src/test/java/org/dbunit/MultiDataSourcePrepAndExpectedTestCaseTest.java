@@ -341,6 +341,43 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testPreTest_oneDelegateUnderTwoInvolvedNames_throwsNamingBothBeforeAnyDelegateIsTouched()
+    {
+        final List<String> callLog = new ArrayList<>();
+        final RecordingTestCase shared = new RecordingTestCase("shared", callLog);
+        final RecordingTestCase orders = new RecordingTestCase("orders", callLog);
+        final MultiDataSourcePrepAndExpectedTestCase testCase =
+                MultiDataSourcePrepAndExpectedTestCase.builder().add("orders", orders)
+                        .add("a", shared).add("b", shared).build();
+
+        final Throwable thrown = catchThrowable(() -> testCase
+                .preTest(map("orders", someData(), "a", someData(), "b", someData())));
+
+        assertThat(thrown).as("A delegate holds one run's data, so two names for it must throw.")
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("\"a\"")
+                .hasMessageContaining("\"b\"");
+        assertThat(callLog)
+                .as("No delegate may be touched, not even the one before the shared pair.")
+                .isEmpty();
+    }
+
+    @Test
+    void testPreTest_oneDelegateUnderTwoNamesOnlyOneInvolved_setsItUp() throws Exception
+    {
+        final List<String> callLog = new ArrayList<>();
+        final RecordingTestCase shared = new RecordingTestCase("shared", callLog);
+        final MultiDataSourcePrepAndExpectedTestCase testCase =
+                MultiDataSourcePrepAndExpectedTestCase.builder().add("a", shared)
+                        .add("b", shared).build();
+
+        testCase.preTest(map("b", someData()));
+        testCase.postTest(true);
+
+        assertThat(callLog).as("Two names for one delegate are aliases when only one is involved.")
+                .containsExactly("shared:preTest", "shared:postTest(true)");
+    }
+
+    @Test
     void testPreTest_secondCallRejectedWhileARunIsActive_postTestStillTearsDownTheActiveRun()
             throws Exception
     {
@@ -360,6 +397,33 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
                 .as("The rejected call must not forget the data sources the active run set up,"
                         + " or they are never torn down.")
                 .containsExactly("catalog:preTest", "catalog:postTest(false)");
+    }
+
+    @Test
+    void testPreTest_runActive_throwsIllegalStateExceptionAndKeepsTheActiveRun() throws Exception
+    {
+        final List<String> callLog = new ArrayList<>();
+        final RecordingTestCase catalog = new RecordingTestCase("catalog", callLog);
+        final RecordingTestCase orders = new RecordingTestCase("orders", callLog);
+        final MultiDataSourcePrepAndExpectedTestCase testCase =
+                MultiDataSourcePrepAndExpectedTestCase.builder().add("catalog", catalog)
+                        .add("orders", orders).build();
+        testCase.preTest(map("catalog", someData(), "orders", someData()));
+
+        final Throwable thrown = catchThrowable(() -> testCase.preTest(map("catalog", someData())));
+        testCase.postTest(false);
+
+        assertThat(thrown)
+                .as("A second preTest during an active run would set the delegates up again"
+                        + " without tearing the first run down, so it must throw, naming the"
+                        + " active data sources.")
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("[catalog, orders]")
+                .hasMessageContaining("postTest(boolean)");
+        assertThat(callLog)
+                .as("The rejected call touches no delegate, and postTest still tears down the"
+                        + " active run.")
+                .containsExactly("catalog:preTest", "orders:preTest", "orders:postTest(false)",
+                        "catalog:postTest(false)");
     }
 
     @Test
@@ -608,6 +672,27 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
                 () -> stepRunCount.incrementAndGet());
 
         assertThat(stepRunCount).as("The test steps must run exactly once.").hasValue(1);
+    }
+
+    @Test
+    void testRunTest_afterPreTest_throwsIllegalStateExceptionBeforeAnyDelegateIsTouched()
+            throws Exception
+    {
+        final List<String> callLog = new ArrayList<>();
+        final RecordingTestCase catalog = new RecordingTestCase("catalog", callLog);
+        final MultiDataSourcePrepAndExpectedTestCase testCase =
+                MultiDataSourcePrepAndExpectedTestCase.builder().add("catalog", catalog).build();
+        testCase.preTest(map("catalog", someData()));
+        final AtomicInteger stepRunCount = new AtomicInteger();
+
+        final Throwable thrown = catchThrowable(() -> testCase.runTest(map("catalog", someData()),
+                () -> stepRunCount.incrementAndGet()));
+
+        assertThat(thrown).as("runTest calls preTest itself, so it must not follow a preTest.")
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(stepRunCount).as("The test steps must not run.").hasValue(0);
+        assertThat(callLog).as("No delegate may be touched again.")
+                .containsExactly("catalog:preTest");
     }
 
     @Test

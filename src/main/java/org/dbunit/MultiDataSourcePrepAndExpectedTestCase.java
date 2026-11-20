@@ -22,6 +22,7 @@ package org.dbunit;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -166,7 +167,14 @@ public class MultiDataSourcePrepAndExpectedTestCase
      * {@link PrepAndExpectedTestData#NONE} instance, is skipped entirely this run - its
      * {@code preTest} is never called and its connection is never opened. An unknown key in
      * {@code dataByDataSourceName} - one not wired to this instance - is rejected before any
-     * delegate is touched.
+     * delegate is touched, as is a run in which two involved data source names are wired to the
+     * same delegate instance, because a delegate holds the data of one run and the second
+     * {@code preTest} would replace the first. A call while a run is active, one that a
+     * {@code preTest} began and no {@link #postTest(boolean)} has ended yet, is rejected too,
+     * before any delegate is touched, and the active run is kept for that {@code postTest}: it
+     * would otherwise set the data sources up again over the first run's data, which then is
+     * never torn down. {@link #runTest(Map, PrepAndExpectedTestCaseSteps)} calls this method
+     * itself, so it is rejected after a {@code preTest} in the same way.
      * <p>
      * If an involved delegate's own {@code preTest} fails, a label with its data source name and
      * the {@code preTest} phase is attached to the original failure via
@@ -185,7 +193,10 @@ public class MultiDataSourcePrepAndExpectedTestCase
      *            {@code null}, and containing no key this instance has no delegate wired for.
      * @throws IllegalArgumentException
      *             If dataByDataSourceName is {@code null}, contains an unknown data source name,
-     *             or maps a wired data source name to {@code null}.
+     *             maps a wired data source name to {@code null}, or involves two data source
+     *             names wired to the same delegate instance.
+     * @throws IllegalStateException
+     *             If a run that an earlier {@code preTest} began is still active.
      * @throws Exception
      *             If an involved delegate's own {@code preTest} fails.
      */
@@ -224,6 +235,9 @@ public class MultiDataSourcePrepAndExpectedTestCase
             }
         }
 
+        rejectOneDelegateUnderTwoNames(involved);
+        rejectWhileARunIsActive();
+
         involvedDataSourceNames = Collections.emptySet();
         final List<String> setUpSoFar = new ArrayList<>();
         for (final String dataSourceName : involved)
@@ -248,6 +262,35 @@ public class MultiDataSourcePrepAndExpectedTestCase
         }
 
         involvedDataSourceNames = involved;
+    }
+
+    private void rejectOneDelegateUnderTwoNames(final Set<String> involved)
+    {
+        final Map<PrepAndExpectedTestCase, String> namesByDelegate = new IdentityHashMap<>();
+        for (final String dataSourceName : involved)
+        {
+            final PrepAndExpectedTestCase testCase = testCasesByDataSourceName.get(dataSourceName);
+            final String firstName = namesByDelegate.put(testCase, dataSourceName);
+            if (firstName != null)
+            {
+                throw new IllegalArgumentException("Data sources \"" + firstName + "\" and \""
+                        + dataSourceName + "\" are wired to the same test case, which holds the"
+                        + " data of one run, so the second would replace the first. Wire a test"
+                        + " case per data source, or add a tester of its own per data source with"
+                        + " add(name, tester).");
+            }
+        }
+    }
+
+    private void rejectWhileARunIsActive()
+    {
+        if (!involvedDataSourceNames.isEmpty())
+        {
+            throw new IllegalStateException("A run of data source(s) " + involvedDataSourceNames
+                    + " is still active, and a second preTest would set them up again without"
+                    + " tearing that run down. Call postTest(boolean) to end the run first, or"
+                    + " use runTest(Map, PrepAndExpectedTestCaseSteps) alone, which does both.");
+        }
     }
 
     private void rollBackSuppressing(final List<String> setUpSoFar, final Throwable primaryFailure)
@@ -477,7 +520,9 @@ public class MultiDataSourcePrepAndExpectedTestCase
          * Wires one data source to the given tester, which {@link #build()} wraps in a new
          * {@link DefaultPrepAndExpectedTestCase} that uses this builder's loader and connection
          * policy. A tester that hands out one fixed connection needs
-         * {@link #closeConnectionAfterTest(boolean) closeConnectionAfterTest(false)}.
+         * {@link #closeConnectionAfterTest(boolean) closeConnectionAfterTest(false)}, and without
+         * it fails the first run that involves it under two names: the later-declared name's
+         * teardown closes the connection before the earlier-declared name verifies.
          *
          * @param dataSourceName
          *            The data source name; not {@code null} or blank, and not already wired.
