@@ -21,6 +21,10 @@ inputs:
     description: "Environment variable name for the GPG passphrase."
     required: false
     default: ''
+  cache-read-only:
+    description: "Restore the Maven cache without saving it at the end of the job."
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
@@ -31,6 +35,12 @@ runs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
+        cache-dependency-path: |
+          **/pom.xml
+          .github/actions/jdk-setup/action.yml
+          .github/workflows/build-any-branch-with-all-dbs.yml
+          database-profiles.txt
+        cache-read-only: ${{ inputs.cache-read-only }}
 
     - name: Set up JDK 21 with Maven Central credentials
       if: ${{ inputs.server-id != '' }}
@@ -39,6 +49,12 @@ runs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
+        cache-dependency-path: |
+          **/pom.xml
+          .github/actions/jdk-setup/action.yml
+          .github/workflows/build-any-branch-with-all-dbs.yml
+          database-profiles.txt
+        cache-read-only: ${{ inputs.cache-read-only }}
         server-id: ${{ inputs.server-id }}
         server-username: ${{ inputs.server-username }}
         server-password: ${{ inputs.server-password }}

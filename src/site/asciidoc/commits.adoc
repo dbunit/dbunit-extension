@@ -64,7 +64,7 @@ type(scope): Capitalized subject
 of link:releasing.html[Releasing].
 
 *Scopes:* any database name, `ai`, `annotations`, `assertion`, `pom`, `log`, `docker`,
-`database`, `dataset`, `junit`, `metadata`, `resultset`, `scripts`, `site`, `statement`,
+`ci`, `database`, `dataset`, `junit`, `metadata`, `resultset`, `scripts`, `site`, `statement`,
 `search`, `util`, `ant`, `operation`, `spring`. `site` is the scope used for `src/site` documentation changes — every page
 on this "Developing DbUnit" menu was itself committed with `docs(site):`. Suggest an
 additional type or scope when a change genuinely doesn't fit the approved lists.
