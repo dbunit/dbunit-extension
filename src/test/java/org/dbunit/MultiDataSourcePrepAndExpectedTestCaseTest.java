@@ -72,6 +72,21 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testGetTestCase_unwiredDataSourceName_throwsIllegalArgumentException()
+    {
+        final MultiDataSourcePrepAndExpectedTestCase testCase =
+                MultiDataSourcePrepAndExpectedTestCase.builder()
+                        .add("catalog", new RecordingTestCase("catalog", new ArrayList<>()))
+                        .build();
+
+        assertThatThrownBy(() -> testCase.getTestCase("orders"))
+                .as("Asking for a data source that is not wired must fail with a message that"
+                        + " names it, not return null.")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("No data source named 'orders' is wired.");
+    }
+
+    @Test
     void testBuilder_addAllWithLinkedHashMap_wiresInMapIterationOrder()
     {
         final Map<String, PrepAndExpectedTestCase> more = new LinkedHashMap<>();
@@ -809,6 +824,46 @@ class MultiDataSourcePrepAndExpectedTestCaseTest
                         + " cleanupData(); it must not be confidently mislabelled as"
                         + " cleanupData.")
                 .contains("catalog (postTest)");
+    }
+
+    @Test
+    void testPostTest_verifyTrueAndFailureIsAnAssertionError_labelsThePhaseVerifyData()
+            throws Exception
+    {
+        final RecordingTestCase catalog = new RecordingTestCase("catalog", new ArrayList<>());
+        catalog.failOnPostTest(new DbComparisonFailure("reason", "expected", "actual"));
+        final MultiDataSourcePrepAndExpectedTestCase testCase =
+                MultiDataSourcePrepAndExpectedTestCase.builder().add("catalog", catalog).build();
+        testCase.preTest(map("catalog", someData()));
+
+        final Throwable aggregate = catchThrowable(() -> testCase.postTest(true));
+
+        assertThat(aggregate.getMessage())
+                .as("A postTest(true) failure that is an AssertionError, such as a"
+                        + " DbComparisonFailure, comes from the verification, so its phase is"
+                        + " verifyData.")
+                .isEqualTo("1 data source failed in postTest: catalog (verifyData)");
+    }
+
+    @Test
+    void testPostTest_verifyFalseAndDelegatesFail_labelsEveryFailureCleanupData()
+            throws Exception
+    {
+        final RecordingTestCase catalog = new RecordingTestCase("catalog", new ArrayList<>());
+        final RecordingTestCase orders = new RecordingTestCase("orders", new ArrayList<>());
+        catalog.failOnPostTest(new AssertionError("an Error from the catalog teardown"));
+        orders.failOnPostTest(new Exception("a checked failure from the orders teardown"));
+        final MultiDataSourcePrepAndExpectedTestCase testCase = MultiDataSourcePrepAndExpectedTestCase
+                .builder().add("catalog", catalog).add("orders", orders).build();
+        testCase.preTest(map("catalog", someData(), "orders", someData()));
+
+        final Throwable aggregate = catchThrowable(() -> testCase.postTest(false));
+
+        assertThat(aggregate.getMessage())
+                .as("A postTest(false) call verifies nothing, so every failure it reports must"
+                        + " have the phase cleanupData, an AssertionError included.")
+                .isEqualTo("2 data sources failed in postTest: catalog (cleanupData),"
+                        + " orders (cleanupData)");
     }
 
     @Test
