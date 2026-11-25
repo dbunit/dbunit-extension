@@ -111,8 +111,8 @@ writes into SQL, so every dataset must then name its tables as the database stor
 [#enabling]
 == Enabling It
 
-The check is *off by default* and writes no data of its own — though on an autocommit-off
-connection it ends its read transaction with a rollback, which discards uncommitted work (see
+The check is *off by default*, writes no data of its own and ends no transaction: on an
+autocommit-off connection its reads join the transaction the connection's owner has open (see
 <<caveats>>). Turn it on to verify
 a suite's teardown correctness; leave it off for routine runs, since capturing two snapshots
 per test roughly doubles that test's table-counting cost.
@@ -445,15 +445,28 @@ must then respect; see <<which-tables>>.
 * *Modified rows are invisible* — see <<what-it-detects>>.
 * *Parallel tests against one database break the check*, as they already break
 `DELETE_ALL` teardown. Not specific to this check.
-* *On a connection with autocommit off, the check ends its own read transaction with a
-rollback* — after capturing the baseline and again after verifying — so a connection kept
-across tests is not left idle in a transaction, holding locks and exposed to the database's
-idle-in-transaction timeout. A rollback also discards anything uncommitted on that connection,
-so do not enable the check on a connection that carries your own pending transaction, such as
-one enlisted in a Spring-managed test transaction; prep and teardown writes on an
-autocommit-off connection are never committed regardless, and the annotation-driven lifecycle
-rolls them back before it closes the connection, which on Oracle replaces the commit that
-closing it performs (see link:../connections.html[Connections]).
+* *On a connection with autocommit off, the check ends no transaction.* Its counting queries
+and metadata reads join whatever transaction the connection's owner has open, a transaction
+manager, a pool or the test, and the owner ends it. A connection kept across tests with
+autocommit off therefore sits in a transaction after the check's reads, as it does after
+dbUnit's other reads and its uncommitted prep and teardown writes, holding locks and exposed to
+the database's idle-in-transaction timeout; use a connection with autocommit on (see
+link:../connections.html[Connections]).
+* *The counts are reads in the owner's transaction, so the isolation level matters.* Under
+REPEATABLE READ, the MySQL InnoDB default, the first count fixes the snapshot the owner's later
+reads see. Under SERIALIZABLE, a count of every table adds each counted table to the
+transaction's read set. On PostgreSQL, a count that fails aborts the transaction, and its later
+statements fail until it is rolled back. Turn the check off, or exclude the tables, for a test
+where that matters.
+* *Do not enable the check on a connection that a Spring-managed test transaction owns*, the
+connection of a `TransactionAwareDataSourceProxy` in a `@Transactional` test under
+`DbUnitExtension`. The check would count inside that transaction, so a row the test writes to a
+table outside the datasets would count as left behind, though Spring rolls the transaction back a
+moment later. `DbUnitExtension` therefore fails such a test before its method runs, naming the
+ways out. Turn the check off for such a test class with `@DbUnitRowCountCheck(enabled = false)`,
+or use `@DbUnitSpringTest`, whose listener takes its baseline before the transaction opens and
+checks after it has ended (see link:../testcases/DbUnitExtension.html[DbUnitExtension]). A tester
+with a connection of its own counts outside the transaction, so its check runs as usual.
 * *A check set with `setRowCountCheck()` wins over `@DbUnitRowCountCheck`.* A
 `DefaultPrepAndExpectedTestCase` whose owner called `setRowCountCheck(RowCountCheck)` uses that
 check as-is for every test, so the annotation's `enabled` and `exclude` have no effect on it;
