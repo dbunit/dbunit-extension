@@ -146,8 +146,8 @@ class RowCountCheckTest
                 .as("The failure the user sees must state the table the counter named, once"
                         + " and without a doubled period.")
                 .isInstanceOf(SQLException.class)
-                .hasMessageStartingWith("The row count check could not count the rows of a table"
-                        + " it listed: The rows of table ACCOUNT_AUDIT could not be counted. If")
+                .hasMessageStartingWith("The rows of table ACCOUNT_AUDIT could not be counted. If")
+                .hasMessageNotContaining("could not count the rows of a table it listed")
                 .hasMessageContaining("exclude it from the check");
     }
 

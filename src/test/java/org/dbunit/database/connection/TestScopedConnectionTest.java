@@ -410,6 +410,102 @@ class TestScopedConnectionTest
     }
 
     @Test
+    void testGetConnection_isClosedCheckThrows_closesTheDroppedConnection() throws Exception
+    {
+        final IDatabaseConnection broken = mock(IDatabaseConnection.class);
+        final Connection brokenJdbc = mock(Connection.class);
+        when(broken.getConnection()).thenReturn(brokenJdbc);
+        when(brokenJdbc.isClosed()).thenThrow(new SQLException("connection lost"));
+        final IDatabaseConnection fresh = openConnection();
+        final List<IDatabaseConnection> toReturn = new ArrayList<>(Arrays.asList(broken, fresh));
+        final TestScopedConnection holder =
+                new TestScopedConnection(() -> toReturn.remove(0), alwaysMayClose, null);
+        holder.getConnection();
+
+        holder.getConnection();
+
+        verify(broken).close();
+    }
+
+    @Test
+    void testGetConnection_isClosedCheckThrowsAndCloseFails_stillReacquires() throws Exception
+    {
+        final IDatabaseConnection broken = mock(IDatabaseConnection.class);
+        final Connection brokenJdbc = mock(Connection.class);
+        when(broken.getConnection()).thenReturn(brokenJdbc);
+        when(brokenJdbc.isClosed()).thenThrow(new SQLException("connection lost"));
+        doThrow(new SQLException("close failed")).when(broken).close();
+        final IDatabaseConnection fresh = openConnection();
+        final List<IDatabaseConnection> toReturn = new ArrayList<>(Arrays.asList(broken, fresh));
+        final TestScopedConnection holder =
+                new TestScopedConnection(() -> toReturn.remove(0), alwaysMayClose, null);
+        holder.getConnection();
+
+        assertThat(holder.getConnection())
+                .as("A connection that cannot be closed is dropped all the same.")
+                .isSameAs(fresh);
+    }
+
+    @Test
+    void testGetConnection_isClosedCheckThrowsAndOwnershipDeclines_doesNotCloseIt()
+            throws Exception
+    {
+        final IDatabaseConnection broken = mock(IDatabaseConnection.class);
+        final Connection brokenJdbc = mock(Connection.class);
+        when(broken.getConnection()).thenReturn(brokenJdbc);
+        when(brokenJdbc.isClosed()).thenThrow(new SQLException("connection lost"));
+        final IDatabaseConnection fresh = openConnection();
+        final List<IDatabaseConnection> toReturn = new ArrayList<>(Arrays.asList(broken, fresh));
+        final TestScopedConnection holder =
+                new TestScopedConnection(() -> toReturn.remove(0), neverMayClose, null);
+        holder.getConnection();
+
+        holder.getConnection();
+
+        verify(broken, never()).close();
+    }
+
+    @Test
+    void testRelease_isClosedCheckThrows_stillClosesItAndPropagatesTheCheckFailure()
+            throws Exception
+    {
+        final IDatabaseConnection connection = mock(IDatabaseConnection.class);
+        final Connection jdbc = mock(Connection.class);
+        when(connection.getConnection()).thenReturn(jdbc);
+        final SQLException failure = new SQLException("connection lost");
+        when(jdbc.isClosed()).thenThrow(failure);
+        final TestScopedConnection holder =
+                new TestScopedConnection(() -> connection, alwaysMayClose, null);
+        holder.getConnection();
+
+        assertThatThrownBy(holder::release).isSameAs(failure);
+
+        verify(connection).close();
+    }
+
+    @Test
+    void testRelease_isClosedCheckThrowsAndCloseFails_attachesTheCloseFailureToTheCheckFailure()
+            throws Exception
+    {
+        final IDatabaseConnection connection = mock(IDatabaseConnection.class);
+        final Connection jdbc = mock(Connection.class);
+        when(connection.getConnection()).thenReturn(jdbc);
+        final SQLException failure = new SQLException("connection lost");
+        when(jdbc.isClosed()).thenThrow(failure);
+        final SQLException closeFailure = new SQLException("close failed");
+        doThrow(closeFailure).when(connection).close();
+        final TestScopedConnection holder =
+                new TestScopedConnection(() -> connection, alwaysMayClose, null);
+        holder.getConnection();
+
+        final Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(holder::release);
+
+        assertThat(thrown).as("The check failure is the one reported.").isSameAs(failure);
+        assertThat(thrown.getSuppressed()).as("The close failure is attached to it.")
+                .containsExactly(closeFailure);
+    }
+
+    @Test
     void testRelease_isClosedCheckThrows_propagatesTheException() throws Exception
     {
         final IDatabaseConnection connection = mock(IDatabaseConnection.class);

@@ -36,6 +36,7 @@ import java.sql.Statement;
 
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.statement.IStatementFactory;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -63,6 +64,23 @@ class CurrentSchemaConnectionTest
                 .as("Every setting of the caller's connection, the escape pattern and the"
                         + " metadata handler among them, must still apply through the view.")
                 .isSameAs(config);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test
+    void testGetStatementFactory_viewOfAConnectionWithItsOwnFactory_returnsTheFactoryOfTheConnectionItViews()
+    {
+        final IStatementFactory statementFactory = mock(IStatementFactory.class);
+        final DatabaseConfig config = new DatabaseConfig();
+        config.setProperty(DatabaseConfig.PROPERTY_STATEMENT_FACTORY, statementFactory);
+        final IDatabaseConnection viewed = mock(IDatabaseConnection.class);
+        when(viewed.getConfig()).thenReturn(config);
+        final CurrentSchemaConnection view = new CurrentSchemaConnection(viewed, "ACCOUNTING");
+
+        assertThat(view.getStatementFactory())
+                .as("The view reads every setting through the config of the connection it views,"
+                        + " not through a default one of its own.")
+                .isSameAs(statementFactory);
     }
 
     @Test

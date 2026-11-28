@@ -105,16 +105,18 @@ public final class TestScopedConnection
      * when it is acquired - it threw, as a {@link org.dbunit.database.DatabaseDataSourceConnection}
      * does when its pool times out, or returned {@code null} - cannot be asked whether it is
      * closed, so it is kept for the rest of the test rather than replaced on every call, which
-     * would leave each connection before it unclosed; {@link #release()} closes it.
+     * would leave each connection before it unclosed; {@link #release()} closes it. A connection
+     * whose {@code isClosed()} throws is closed, where the ownership allows, before it is dropped,
+     * ignoring a failure of that close.
      *
      * @return The connection, or {@code null} when the supplier has none to offer.
      * @throws Exception If the supplier fails.
      */
     public IDatabaseConnection getConnection() throws Exception
     {
-        if (resolved && connection != null && isClosedOrBroken())
+        if (resolved && connection != null)
         {
-            discardOnFailure();
+            discardUnusableConnection();
         }
         if (!resolved)
         {
@@ -186,7 +188,9 @@ public final class TestScopedConnection
      * business. A
      * {@link SQLException} from the check is left to propagate rather than swallowed: a
      * connection whose {@code isClosed()} throws has failed in a way worth surfacing (as a
-     * suppressed exception, via {@link #releaseSuppressing(Throwable)}).
+     * suppressed exception, via {@link #releaseSuppressing(Throwable)}). The connection is closed
+     * first all the same, as the check cannot tell it is closed, and a failure of that close is
+     * attached to the failure of the check as suppressed.
      *
      * <p>It ends no transaction: whoever turned the connection's autocommit off, a transaction
      * manager, a pool or the test, ends it, because JDBC gives no way to tell whether the open
@@ -206,7 +210,7 @@ public final class TestScopedConnection
         }
         try
         {
-            if (jdbcConnection == null || !jdbcConnection.isClosed())
+            if (jdbcConnection == null || !isClosedClosingWhenUnreadable())
             {
                 close();
             }
@@ -312,27 +316,66 @@ public final class TestScopedConnection
      * JDBC connection to capture was never able to report its state, so it is not treated as
      * closed: replacing it would leave it unclosed.
      */
-    private boolean isClosedOrBroken()
+    /**
+     * Forgets the memoized connection when it is closed, or when it cannot say whether it is.
+     * The latter is closed first, as far as the ownership allows and ignoring a failure, so that
+     * a connection that is only unable to answer is not left open once nothing references it.
+     */
+    private void discardUnusableConnection()
     {
         if (jdbcConnection == null)
         {
-            return false;
+            return;
         }
+        try
+        {
+            if (jdbcConnection.isClosed())
+            {
+                discardOnFailure();
+            }
+        } catch (final SQLException e)
+        {
+            closeIgnoringFailure(e);
+            discardOnFailure();
+        }
+    }
+
+    /**
+     * Returns whether the JDBC connection is closed. When it cannot say, tries to close the
+     * connection, as far as the ownership allows, and rethrows the failure of the check with the
+     * failure of the close attached to it as suppressed.
+     */
+    private boolean isClosedClosingWhenUnreadable() throws SQLException
+    {
         try
         {
             return jdbcConnection.isClosed();
         } catch (final SQLException e)
         {
-            return true;
+            closeIgnoringFailure(e);
+            throw e;
         }
     }
 
-    /**
-     * Returns {@code acquired}'s JDBC connection, or {@code null} when it has none or cannot
-     * report it. Read once, here, because for a lazily reopening connection such as
-     * {@link org.dbunit.database.DatabaseDataSourceConnection} reading it again later would
-     * check a new one out after that connection was closed.
-     */
+    private void closeIgnoringFailure(final SQLException checkFailure)
+    {
+        if (!ownership.mayClose())
+        {
+            return;
+        }
+        try
+        {
+            close();
+        } catch (final Throwable closeFailure)
+        {
+            // a connection that rethrows the failure in flight cannot have it suppress itself
+            if (closeFailure != checkFailure)
+            {
+                checkFailure.addSuppressed(closeFailure);
+            }
+        }
+    }
+
     private static Connection captureJdbcConnection(final IDatabaseConnection acquired)
     {
         if (acquired == null)

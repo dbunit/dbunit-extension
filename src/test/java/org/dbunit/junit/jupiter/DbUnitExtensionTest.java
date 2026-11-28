@@ -20,6 +20,7 @@
  */
 package org.dbunit.junit.jupiter;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -61,7 +62,7 @@ class DbUnitExtensionTest {
 
         extension.beforeTestExecution(context);
 
-        verify(store).put(eq("databaseTester"), eq(databaseTester));
+        verify(store).put(eq(DbUnitExtension.RUN_KEY), any(TesterTestRun.class));
         verify(databaseTester).onSetup();
     }
 
@@ -183,35 +184,77 @@ class DbUnitExtensionTest {
     // ---- afterTestExecution ----
 
     @Test
-    void testAfterTestExecution_storedTesterPresent_callsOnTearDown() throws Exception {
+    void testAfterTestExecution_storedRunPresent_runsItsAfterTest() throws Exception {
+        final TesterTestRun run = mock(TesterTestRun.class);
+        when(store.get(DbUnitExtension.RUN_KEY, TesterTestRun.class)).thenReturn(run);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
-        when(store.get("databaseTester", IDatabaseTester.class)).thenReturn(databaseTester);
+        when(context.getTestInstance()).thenReturn(Optional.of(new Object()));
+        when(context.getExecutionException()).thenReturn(Optional.empty());
 
         extension.afterTestExecution(context);
 
-        verify(databaseTester).onTearDown();
+        verify(run).afterTest(false);
     }
 
     @Test
-    void testAfterTestExecution_noStoredTester_doesNotCallOnTearDown() throws Exception {
+    void testAfterTestExecution_testMethodFailed_tellsTheRunSoItSkipsVerification()
+            throws Exception {
+        final TesterTestRun run = mock(TesterTestRun.class);
+        when(store.get(DbUnitExtension.RUN_KEY, TesterTestRun.class)).thenReturn(run);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
-        when(store.get("databaseTester", IDatabaseTester.class)).thenReturn(null);
+        when(context.getTestInstance()).thenReturn(Optional.of(new Object()));
+        when(context.getExecutionException())
+                .thenReturn(Optional.of(new RuntimeException("original test failure")));
 
         extension.afterTestExecution(context);
 
-        verify(databaseTester, never()).onTearDown();
+        verify(run).afterTest(true);
     }
 
     @Test
-    void testAfterTestExecution_onTearDownThrows_propagatesException() throws Exception {
+    void testAfterTestExecution_noStoredRun_doesNotThrow() {
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
-        when(store.get("databaseTester", IDatabaseTester.class)).thenReturn(databaseTester);
+
+        assertThatCode(() -> extension.afterTestExecution(context))
+                .as("No stored run, as when beforeTestExecution() never ran, must not throw.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAfterTestExecution_afterTestThrows_propagatesException() throws Exception {
+        final TesterTestRun run = mock(TesterTestRun.class);
+        when(store.get(DbUnitExtension.RUN_KEY, TesterTestRun.class)).thenReturn(run);
+        when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
+        when(context.getTestInstance()).thenReturn(Optional.of(new Object()));
+        when(context.getExecutionException()).thenReturn(Optional.empty());
         final Exception cause = new Exception("database teardown failed");
-        doThrow(cause).when(databaseTester).onTearDown();
+        doThrow(cause).when(run).afterTest(false);
 
         assertThatThrownBy(() -> extension.afterTestExecution(context))
-                .as("Exception from onTearDown() must propagate.")
+                .as("Exception from the run's afterTest() must propagate.")
                 .isSameAs(cause);
+    }
+
+    // ---- afterEach: release when afterTestExecution never ran ----
+
+    @Test
+    void testAfterEach_noStoredRun_doesNotThrow() {
+        when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
+
+        assertThatCode(() -> extension.afterEach(context))
+                .as("No stored run must not throw.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAfterEach_storedRun_releasesItsConnectionIfAfterTestDidNotRun() throws Exception {
+        final TesterTestRun run = mock(TesterTestRun.class);
+        when(store.get(DbUnitExtension.RUN_KEY, TesterTestRun.class)).thenReturn(run);
+        when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
+
+        extension.afterEach(context);
+
+        verify(run).releaseIfAfterTestDidNotRun();
     }
 
     // ---- helper inner classes ----

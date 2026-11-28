@@ -46,7 +46,9 @@ class AccountRepositoryTest
 `@BeforeEach` methods still run first — configure the dataset and any
 operation overrides there. The extension then calls `onSetup()` immediately
 before the test method and `onTearDown()` immediately after it, even if the
-test method fails or `onSetup()` itself throws.
+test method fails or `onSetup()` itself throws. JUnit also calls the after-test
+step when another extension's before-test step fails, so the database is torn down
+then too, and the test method does not run.
 
 == Field Discovery
 
@@ -69,6 +71,7 @@ instances, since a Java nested class does not extend its enclosing class.
 The extension reads the field when the test method is about to run, after the `@BeforeEach`
 methods, so a tester that a `@BeforeEach` method builds or replaces is the one it drives.
 
+[#rowcountcheck]
 == Row Count Check
 
 The same link:../components/rowcountcheck.html[RowCountCheck] diagnostic available to
@@ -171,14 +174,8 @@ NOTE: In 3.5.x the autocommit warning is logged by `org.dbunit.DefaultPrepAndExp
 A log configuration that names that logger for it must name
 `org.dbunit.database.connection.AutoCommitOffWarning` instead.
 
-    @Test
-    void testWithdraw_sufficientBalance_decrementsBalance(final IDatabaseConnection connection)
-            throws Exception
-    {
-        // connection.getConnection() is the JDBC connection
-    }
-}
-----
+[#spring-transactional]
+== Spring Tests With `@Transactional`
 
 Under `SpringExtension`, a `@Transactional` test starts its transaction before `DbUnitExtension`
 sets up and ends it after the teardown, so the extension runs its setup, verification and

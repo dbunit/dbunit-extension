@@ -28,21 +28,20 @@ import org.dbunit.util.CommaSeparatedValues;
 
 /**
  * Resolves whether the row count check is enabled, its excluded table patterns, and the
- * {@link RowCounter} to use, from a {@link DatabaseConfig} or from the values a test declares,
- * and the {@code dbunit.*} system property overrides.
+ * {@link RowCounter} to use, from a {@link DatabaseConfig} and the {@code dbunit.*} system
+ * property overrides.
  * <p>
  * Precedence for the enabled flag, highest first:
  * <ol>
  * <li>The {@link #DBUNIT_ROW_COUNT_CHECK} system property when it is {@code false}, so the check
  * can be force-disabled locally without editing code.</li>
  * <li>The {@link #DBUNIT_ROW_COUNT_CHECK} system property when it is {@code true} or present with
- * no value, so the check can be force-enabled across a CI run for every test that declares
- * nothing.</li>
+ * no value, so the check can be force-enabled across a CI run.</li>
  * <li>The {@link DatabaseConfig#FEATURE_ROW_COUNT_CHECK} feature.</li>
  * <li>{@code false}.</li>
  * </ol>
  * <p>
- * The exclude patterns are the declared or {@link DatabaseConfig} ones plus those of the
+ * The exclude patterns are the {@link DatabaseConfig} ones plus those of the
  * {@link #DBUNIT_ROW_COUNT_CHECK_EXCLUDE_TABLES} system property, which adds to them and never
  * replaces them, so a suite-wide list does not silently re-enable the check for the tables a test
  * excluded.
@@ -115,45 +114,28 @@ public class RowCountCheckConfiguration
      * Returns what the {@value #DBUNIT_ROW_COUNT_CHECK} system property says, which wins over
      * every connection's configuration, and so is known without a connection.
      *
-     * @param enabled Whether the test declares the check enabled.
-     * @param excludeTablePatterns The excluded table patterns the test declares; {@code null}
-     *            resolves to no exclusions of its own.
-     * @param rowCounter The {@link RowCounter} to use; {@code null} resolves to a new
-     *            {@link QueryPerTableRowCounter}, so a value not carried by
-     *            {@link DatabaseConfig}'s own default initialization is still tolerated.
-     * @throws IllegalArgumentException If the {@link #DBUNIT_ROW_COUNT_CHECK} system property
-     *             holds a value that is neither {@code true} nor {@code false}, nor empty,
-     *             whatever {@code enabled} is.
+     * @return {@code true} or {@code false} when the property is set, and {@code null} when it
+     *         is not, which leaves the decision to the connection's configuration.
+     * @throws IllegalArgumentException If the property is neither true nor false.
      */
-    public RowCountCheckConfiguration(final boolean enabled,
-            final String[] excludeTablePatterns, final RowCounter rowCounter)
-    {
-        this.enabled = resolveDeclaredEnabled(enabled);
-        final String[] patterns = withSystemPropertyPatterns(excludeTablePatterns);
-        this.excludeTableFilter = new ExcludeTableFilter(patterns);
-        this.rowCounter = rowCounterOrDefault(rowCounter);
-    }
-
-    private static boolean resolveEnabledOverFeature(final boolean featureValue)
+    public static Boolean getSystemPropertyEnabled()
     {
         final String systemProperty = System.getProperty(DBUNIT_ROW_COUNT_CHECK);
         if (systemProperty == null)
         {
-            return featureValue;
+            return null;
         }
         return isSystemPropertyTrue(systemProperty);
     }
 
-    private static boolean resolveDeclaredEnabled(final boolean declaredValue)
+    private static boolean resolveEnabledOverFeature(final boolean featureValue)
     {
-        final String systemProperty = System.getProperty(DBUNIT_ROW_COUNT_CHECK);
-        if (systemProperty == null)
+        final Boolean systemPropertyEnabled = getSystemPropertyEnabled();
+        if (systemPropertyEnabled == null)
         {
-            return declaredValue;
+            return featureValue;
         }
-        // checked even when declaredValue is false, so a bad value fails every test
-        final boolean systemPropertyEnabled = isSystemPropertyTrue(systemProperty);
-        return declaredValue && systemPropertyEnabled;
+        return systemPropertyEnabled;
     }
 
     /**

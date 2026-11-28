@@ -212,13 +212,13 @@ public abstract class AbstractDatabaseConnection implements IDatabaseConnection
     @Deprecated
     public IStatementFactory getStatementFactory()
     {
-        return (IStatementFactory) _databaseConfig
+        return (IStatementFactory) getConfig()
                 .getProperty(DatabaseConfig.PROPERTY_STATEMENT_FACTORY);
     }
 
     private IResultSetTableFactory getResultSetTableFactory()
     {
-        return (IResultSetTableFactory) _databaseConfig
+        return (IResultSetTableFactory) getConfig()
                 .getProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY);
 
     }

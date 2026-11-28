@@ -23,26 +23,40 @@ package org.dbunit.junit.jupiter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 import org.dbunit.IOperationListener;
 import org.dbunit.IDatabaseTester;
+import org.dbunit.database.DatabaseConfig;
+import org.dbunit.database.rowcount.ClearRowCountCheckSystemProperties;
+import org.dbunit.database.rowcount.RowCountCheckConfiguration;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.operation.DatabaseOperation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.BeforeTestExecutionCallback;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.testkit.engine.EngineExecutionResults;
 import org.junit.platform.testkit.engine.EngineTestKit;
 
 /**
  * Lifecycle integration tests for {@link DbUnitExtension} that verify execution
  * ordering and teardown behavior under failure using {@link EngineTestKit}.
  */
+@ClearRowCountCheckSystemProperties
 class DbUnitExtensionLifecycleTest {
 
     @Test
@@ -117,6 +131,71 @@ class DbUnitExtensionLifecycleTest {
         }
     }
 
+    @Test
+    void testBeforeAndAfterTestExecution_testerWithCustomListener_listenerWrappedForTheTestAndPutBack() {
+        final CallLoggingTester tester = new CallLoggingTester(new ArrayList<>());
+        final IOperationListener original = IOperationListener.NO_OP_OPERATION_LISTENER;
+        tester.setOperationListener(original);
+        CustomListenerSample.tester = tester;
+        tester.setOperationListenerCalls = 0;
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(CustomListenerSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).succeeded(1));
+
+        assertThat(tester.setOperationListenerCalls)
+                .as("The tester's IOperationListener is wrapped for the test, and put back,"
+                        + " nothing more.")
+                .isEqualTo(2);
+        assertThat(tester.getOperationListener())
+                .as("The tester's original listener must be the one it carries after the test.")
+                .isSameAs(original);
+    }
+
+    @Test
+    void testAfterTestExecution_onTearDownFailsAfterPassingTest_reportsTheTeardownFailure() {
+        final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(FailingTearDownSample.class)).execute();
+
+        results.testEvents().assertStatistics(stats -> stats.started(1).failed(1));
+        final Throwable reported = results.testEvents().failed().stream().findFirst()
+                .flatMap(event -> event.getRequiredPayload(TestExecutionResult.class)
+                        .getThrowable())
+                .orElseThrow(() -> new AssertionError("Expected a reported throwable."));
+        assertThat(reported)
+                .as("A teardown that fails after a passing test fails the test with its own"
+                        + " failure.")
+                .hasMessage("intentional teardown failure");
+    }
+
+    @Test
+    void testAfterTestExecution_anotherExtensionsBeforeTestExecutionFails_tearsDownAndReleasesTheConnection()
+            throws Exception {
+        final IDatabaseConnection connection = mock(IDatabaseConnection.class);
+        final Connection jdbcConnection = mock(Connection.class);
+        when(connection.getConnection()).thenReturn(jdbcConnection);
+        final DatabaseConfig config = new DatabaseConfig();
+        config.setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+        when(connection.getConfig()).thenReturn(config);
+        when(connection.createDataSet()).thenReturn(new DefaultDataSet());
+        final ConnectedFailingTearDownTester tester = new ConnectedFailingTearDownTester(connection);
+        FailingBeforeTestExecutionSample.tester = tester;
+        System.setProperty(RowCountCheckConfiguration.DBUNIT_ROW_COUNT_CHECK, "true");
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(FailingBeforeTestExecutionSample.class)).execute()
+                .testEvents().assertStatistics(stats -> stats.started(1).failed(1));
+
+        assertThat(tester.callLog)
+                .as("JUnit runs afterTestExecution() of dbUnit's extension, so the tester is torn"
+                        + " down, after the other extension's beforeTestExecution() failed.")
+                .contains("onTearDown");
+        verify(connection, atLeastOnce())
+                .close();
+    }
+
     /**
      * Sample test class whose single test intentionally fails, used to verify
      * that onTearDown is still called when the test method throws.
@@ -149,9 +228,84 @@ class DbUnitExtensionLifecycleTest {
         }
     }
 
+    @ExtendWith(DbUnitExtension.class)
+    static class CustomListenerSample {
+        static CallLoggingTester tester;
+
+        IDatabaseTester databaseTester = tester;
+
+        @Test
+        void testPutsTheListenerBack() {
+            // the assertion is in the outer test method, against tester.setOperationListenerCalls
+        }
+    }
+
+    @ExtendWith(DbUnitExtension.class)
+    static class FailingTearDownSample {
+        IDatabaseTester databaseTester = new FailingTearDownTester();
+
+        @Test
+        void testThatPasses() {
+        }
+    }
+
+    @ExtendWith({DbUnitExtension.class, FailingBeforeTestExecution.class})
+    static class FailingBeforeTestExecutionSample {
+        static ConnectedFailingTearDownTester tester;
+
+        IDatabaseTester databaseTester = tester;
+
+        @Test
+        void testThatNeverRuns() {
+            fail("test method must not run when a beforeTestExecution() fails");
+        }
+    }
+
+    static class FailingBeforeTestExecution implements BeforeTestExecutionCallback {
+        @Override
+        public void beforeTestExecution(final ExtensionContext context) {
+            throw new IllegalStateException("another extension fails");
+        }
+    }
+
+    private static class FailingTearDownTester extends CallLoggingTester {
+        FailingTearDownTester() {
+            super(new ArrayList<>());
+        }
+
+        @Override
+        public void onTearDown() throws Exception {
+            throw new Exception("intentional teardown failure");
+        }
+    }
+
+    /** Hands out one connection that a mock reports, and records its teardown. */
+    private static class ConnectedFailingTearDownTester extends CallLoggingTester {
+        private final List<String> callLog;
+        private final IDatabaseConnection connection;
+
+        ConnectedFailingTearDownTester(final IDatabaseConnection connection) {
+            this(connection, new ArrayList<>());
+        }
+
+        private ConnectedFailingTearDownTester(final IDatabaseConnection connection,
+                final List<String> callLog) {
+            super(callLog);
+            this.callLog = callLog;
+            this.connection = connection;
+        }
+
+        @Override
+        public IDatabaseConnection getConnection() {
+            return connection;
+        }
+    }
+
     private static class CallLoggingTester implements IDatabaseTester {
         private final List<String> callLog;
         private final boolean failOnSetup;
+        IOperationListener operationListener;
+        int setOperationListenerCalls;
 
         CallLoggingTester(final List<String> callLog) {
             this(callLog, false);
@@ -209,6 +363,13 @@ class DbUnitExtensionLifecycleTest {
 
         @Override
         public void setOperationListener(final IOperationListener operationListener) {
+            setOperationListenerCalls++;
+            this.operationListener = operationListener;
+        }
+
+        @Override
+        public IOperationListener getOperationListener() {
+            return operationListener;
         }
 
         @Override

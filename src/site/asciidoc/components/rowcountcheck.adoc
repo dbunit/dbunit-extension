@@ -60,7 +60,10 @@ driver that reports no quote string, the schema is written as every other name i
 reports no current schema is counted as it is, listing every table it can see: give such a
 connection a schema, or exclude the tables it cannot count. A connection with
 `DatabaseConfig.FEATURE_QUALIFIED_TABLE_NAMES` on is counted as it is too, as its table names
-already carry their schema: it lists every schema it can see, by schema-qualified names.
+already carry their schema: it lists every schema it can see, by schema-qualified names. On H2
+such a connection lists the tables of `INFORMATION_SCHEMA` too, so give it an `H2Connection` or an
+`H2MetadataHandler`, or exclude `INFORMATION_SCHEMA.*`. An exclude pattern then has to match the
+qualified name, such as `PUBLIC.AUDIT_*` or `*.AUDIT_*`, and `AUDIT_*` alone matches none.
 
 MySQL Connector/J and MariaDB Connector/J report the database a connection uses as its catalog,
 and no current schema. `MySqlMetadataHandler`, which `MySqlConnection` registers and the
@@ -128,7 +131,8 @@ through a `DefaultPrepAndExpectedTestCase` or `DbUnitExtension` fails, when dbUn
 row count baseline, with an `IllegalArgumentException` that names the property and the
 value, whether or not it uses the check, so a
 value meant to turn the check on cannot quietly turn it off and let the tests it would
-have failed pass. The case of `true` and `false` and the whitespace around them do not
+have failed pass. A test case given a check with `setRowCountCheck()` fails where its owner
+builds that check instead. The case of `true` and `false` and the whitespace around them do not
 matter.
 
 The baseline is taken before the test's prep data is set up, so once the property turns

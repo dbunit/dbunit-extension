@@ -184,15 +184,31 @@ public class RowCountCheck
             return configuration.getRowCounter().countRows(countingConnection, tableNames);
         } catch (final SQLException e)
         {
-            throw new SQLException(countFailedMessage(e), e.getSQLState(), e.getErrorCode(), e);
+            throw new SQLException(countFailedMessage(e, tableNames), e.getSQLState(),
+                    e.getErrorCode(), e);
         }
+    }
+
+    private static boolean namesATable(final String message, final List<String> tableNames)
+    {
+        for (final String tableName : tableNames)
+        {
+            if (message.contains(tableName))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * Returns the message for a counter's failure: what the check could not do, the counter's own
-     * message, which names the table when the counter does, and the ways out.
+     * message, which names the table when the counter does, and the ways out. A counter message
+     * that names a table of {@code tableNames} already says what could not be done, so the
+     * message starts with it and without the check's own lead-in, which would say it twice.
      */
-    private static String countFailedMessage(final SQLException counterFailure)
+    private static String countFailedMessage(final SQLException counterFailure,
+            final List<String> tableNames)
     {
         final String reason = counterFailure.getMessage();
         if (reason == null || reason.trim().isEmpty())
@@ -200,6 +216,10 @@ public class RowCountCheck
             return COUNT_FAILED_MESSAGE + ". " + COUNT_FAILED_ADVICE;
         }
         final String reasonWithoutEndingPeriods = reason.trim().replaceAll("\\.+$", "");
+        if (namesATable(reason, tableNames))
+        {
+            return reasonWithoutEndingPeriods + ". " + COUNT_FAILED_ADVICE;
+        }
         return COUNT_FAILED_MESSAGE + ": " + reasonWithoutEndingPeriods + ". "
                 + COUNT_FAILED_ADVICE;
     }
