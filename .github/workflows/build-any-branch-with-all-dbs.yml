@@ -54,6 +54,46 @@ jobs:
         name: target-directory
         path: target/
         retention-days: 11
+    # The oldest-supported-versions job resolves the oldest JUnit Jupiter with
+    # the JUnit Platform provider of Surefire, none of which any other build resolves, so it
+    # downloaded them from Maven Central on every run, where the downloads fail with 429. Resolve
+    # them here, after the upload of target/ as the clean deletes it, so that this job saves them
+    # in the Maven cache that the oldest-supported-versions job restores.
+    - name: Resolve the oldest JUnit Jupiter into the Maven cache
+      run: >-
+        ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean test
+        -Poldest-supported-versions,hsqldb-2-7,oracle-default
+        -Dtest=DbUnitExtensionTest
+
+  oldest-supported-versions:
+    # Waits for the unit test job so that it, not this job, saves the Maven cache that the jobs of
+    # this workflow restore: the cache key is the hash of the pom, the first job to finish saves
+    # it.
+    needs: [compile-and-unit-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/jdk-setup
+    # The build compiles against JUnit Jupiter 6, but DbUnitExtension.adoc promises 5.7 or later,
+    # so a call of a newer JUnit API would pass the build and fail a user with a
+    # NoSuchMethodError. Keep the version here in step with that page.
+    - name: Compile against JUnit Jupiter 5.7.0
+      run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean compile -DjunitVersion=5.7.0
+    # Compiling does not catch an extension that relies on behavior which changed after the oldest
+    # version: the order and the context of the extension callbacks and the store lookup in JUnit
+    # Jupiter. So run the unit tests of the extension against the oldest version too. The
+    # oldest-supported-versions profile of the pom sets it; naming it switches off the profiles
+    # that are active by default, so name those too.
+    - name: Test the extension against JUnit Jupiter 5.7.0
+      run: >-
+        ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean test
+        -Poldest-supported-versions,hsqldb-2-7,oracle-default
+        "-Dtest=org.dbunit.junit.**.*Test"
 
   ITs:
     needs: [compile-and-unit-test]
@@ -88,8 +128,6 @@ jobs:
         with:
           name: target-directory
           path: target/
-      - name: Run ${{ matrix.database.name }} integration tests
-        run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} -P${{ matrix.database.profile }} verify ${{ matrix.database.url != '' && format('-Ddbunit.profile.url={0}', matrix.database.url) || '' }}
       # icr.io, the registry of the DB2 image, regularly times out, so keep the image in the Actions
       # cache and go to the registry only when the cache has no copy. The cache steps never fail the
       # job: a copy that does not load or save leaves the pull below to do the work. The key holds
@@ -151,3 +189,5 @@ jobs:
         with:
           path: ${{ runner.temp }}/db2-image.tar
           key: ${{ runner.os }}-docker-image-${{ steps.db2-image.outputs.name }}
+      - name: Run ${{ matrix.database.name }} integration tests
+        run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} -P${{ matrix.database.profile }} verify ${{ matrix.database.url != '' && format('-Ddbunit.profile.url={0}', matrix.database.url) || '' }}
