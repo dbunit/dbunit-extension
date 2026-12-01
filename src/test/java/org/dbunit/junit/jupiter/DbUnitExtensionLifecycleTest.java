@@ -61,7 +61,9 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.BeforeTestExecutionCallback;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.testkit.engine.EngineExecutionResults;
 import org.junit.platform.testkit.engine.EngineTestKit;
@@ -490,7 +492,120 @@ class DbUnitExtensionLifecycleTest
                 .isNotNull();
     }
 
+    @Test
+    void testBeforeTestExecution_anotherExtensionFailsAfterDbUnitExtension_closesTheBeforeEachConnection()
+            throws Exception
+    {
+        assertAnotherExtensionsFailureClosesTheBeforeEachConnection(
+                FailingExtensionAfterDbUnitExtensionSample.class);
+    }
+
+    @Test
+    void testBeforeTestExecution_anotherExtensionFailsBeforeDbUnitExtension_closesTheBeforeEachConnection()
+            throws Exception
+    {
+        assertAnotherExtensionsFailureClosesTheBeforeEachConnection(
+                FailingExtensionBeforeDbUnitExtensionSample.class);
+    }
+
+    private static void assertAnotherExtensionsFailureClosesTheBeforeEachConnection(
+            final Class<?> sampleClass) throws Exception
+    {
+        HANDED_OUT_CONNECTIONS.clear();
+
+        final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(sampleClass)).execute();
+
+        results.testEvents().assertStatistics(stats -> stats.started(1).failed(1));
+        final Event failedEvent = results.testEvents().failed().stream().findFirst()
+                .orElseThrow(() -> new AssertionError("Expected one failed test event."));
+        final Throwable reported = failedEvent
+                .getRequiredPayload(TestExecutionResult.class)
+                .getThrowable()
+                .orElseThrow(() -> new AssertionError("Expected a reported throwable."));
+        assertThat(reported)
+                .as("The other extension's failure must be the reported failure.")
+                .hasMessage(FailsBeforeTestExecution.MESSAGE);
+        assertThat(HANDED_OUT_CONNECTIONS)
+                .as("The @BeforeEach method took a connection from the tester.").isNotEmpty();
+        for (final IDatabaseConnection handedOut : HANDED_OUT_CONNECTIONS)
+        {
+            assertThat(handedOut.getConnection().isClosed())
+                    .as("Every connection the tester handed out must be closed when another"
+                            + " extension's beforeTestExecution() fails the test.")
+                    .isTrue();
+        }
+    }
+
     // ---- sample fixture classes ----
+
+    static final List<IDatabaseConnection> HANDED_OUT_CONNECTIONS =
+            Collections.synchronizedList(new ArrayList<>());
+
+    /** Another extension whose {@code beforeTestExecution()} fails the test. */
+    static class FailsBeforeTestExecution implements BeforeTestExecutionCallback
+    {
+        static final String MESSAGE = "another extension fails before the test method";
+
+        @Override
+        public void beforeTestExecution(final ExtensionContext context)
+        {
+            throw new IllegalStateException(MESSAGE);
+        }
+    }
+
+    @DbUnitTest
+    @ExtendWith(FailsBeforeTestExecution.class)
+    static class FailingExtensionAfterDbUnitExtensionSample
+    {
+        @DbUnitTester
+        IDatabaseTester tester = new HandedOutConnectionsTester();
+
+        @BeforeEach
+        void takeTheConnection(final IDatabaseConnection connection)
+        {
+        }
+
+        @Test
+        void testNeverRuns()
+        {
+            fail("The other extension fails before the test method runs.");
+        }
+    }
+
+    @ExtendWith(FailsBeforeTestExecution.class)
+    @DbUnitTest
+    static class FailingExtensionBeforeDbUnitExtensionSample
+    {
+        @DbUnitTester
+        IDatabaseTester tester = new HandedOutConnectionsTester();
+
+        @BeforeEach
+        void takeTheConnection(final IDatabaseConnection connection)
+        {
+        }
+
+        @Test
+        void testNeverRuns()
+        {
+            fail("The other extension fails before the test method runs.");
+        }
+    }
+
+    /**
+     * A {@link ConnectedTester} that records every connection it hands out in
+     * {@link #HANDED_OUT_CONNECTIONS}, for a test that checks they all end up closed.
+     */
+    private static class HandedOutConnectionsTester extends ConnectedTester
+    {
+        @Override
+        public IDatabaseConnection getConnection() throws Exception
+        {
+            final IDatabaseConnection connection = super.getConnection();
+            HANDED_OUT_CONNECTIONS.add(connection);
+            return connection;
+        }
+    }
 
     @ExtendWith(DbUnitExtension.class)
     static class LifecycleOrderSample
