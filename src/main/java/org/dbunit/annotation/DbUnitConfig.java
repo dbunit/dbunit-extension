@@ -118,9 +118,9 @@ public @interface DbUnitConfig
      * {@link DbUnitTestCase} field fails fast with {@link IllegalStateException}, as the injected
      * instance carries its own tester.
      *
-     * <p>The factory class is instantiated once for the whole run, and the one instance is
-     * asked for a tester for each test that names it, so the factory must be thread-safe for
-     * tests that run in parallel. A factory that must build something once, such as a pooled
+     * <p>The factory class is instantiated once per test JVM (the whole run under a single
+     * fork), and the one instance is asked for a tester for each test that names it, so the
+     * factory must be thread-safe for tests that run in parallel. A factory that must build something once, such as a pooled
      * {@code DataSource}, builds it in its constructor or on first use and keeps it in a field.
      * A constructor that throws leaves no instance behind, so the next test that names the
      * class tries again. dbUnit never closes the factory or the testers it returns.
@@ -183,8 +183,8 @@ public @interface DbUnitConfig
      * that type that is not public and final, which it leaves out, and of a catalog class with
      * no such field at all.
      *
-     * <p>A catalog is read once and shared by every test naming it for the whole run, its
-     * {@link VerifyTableDefinition} objects included. A test must never change them, through
+     * <p>A catalog is read once and shared by every test naming it in the test JVM (the whole run
+     * under a single fork), its {@link VerifyTableDefinition} objects included. A test must never change them, through
      * their setters such as {@code setSortOnFilteredColumnsOnly()} or
      * {@code setVerifyTableDefinitionVerifier()} included, and a
      * {@link org.dbunit.assertion.comparer.value.ValueComparer} or verifier inside one must be

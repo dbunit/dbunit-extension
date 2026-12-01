@@ -25,8 +25,9 @@ package org.dbunit;
  * {@code org.dbunit.annotation.DbUnitConfig#databaseTesterFactory()}.
  *
  * <p>An {@code org.dbunit.annotation} factory class: an annotation attribute names it by
- * {@link Class}, dbUnit instantiates it once for the whole run through its own no-arg
- * constructor, and asks it for its one value - here {@link #getDatabaseTester()} - for each test.
+ * {@link Class}, dbUnit instantiates it once per test JVM (the whole run under a single fork)
+ * through its own no-arg constructor, and asks it for its one value - here
+ * {@link #getDatabaseTester()} - for each test.
  * A factory because {@link IDatabaseTester} implementations have no uniform no-arg constructor -
  * {@link JdbcDatabaseTester} needs a driver and URL, {@link DataSourceDatabaseTester} a
  * {@code DataSource}, {@link JndiDatabaseTester} a lookup name.

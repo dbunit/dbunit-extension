@@ -534,7 +534,7 @@ public class DbUnitTestExecutionListener extends AbstractTestExecutionListener
 
     /**
      * Fails a test that uses dbUnit annotations when the Spring Framework on the class path is
-     * older than this listener needs, and otherwise logs once for the run that the listener does
+     * older than this listener needs, and otherwise logs once per test JVM that the listener does
      * nothing. Spring runs this listener as one of its default listeners for every test of a
      * project that has dbUnit on its class path, also one that runs dbUnit only with JUnit
      * Jupiter on an older Spring Framework, so this method uses plain reflection, which every

@@ -172,8 +172,8 @@ public class TestInstanceTesterResolver
 
     /**
      * Creates the tester {@link DbUnitConfig#databaseTesterFactory()} names. The first test that
-     * names a factory class instantiates it, and the one instance serves every test of the run
-     * that names the class, whichever binding resolves it, so it must be thread-safe. Each call
+     * names a factory class instantiates it, and the one instance serves every test of the test
+     * JVM that names the class, whichever binding resolves it, so it must be thread-safe. Each call
      * asks that instance for a tester, so a factory decides whether every test gets a new
      * tester or all of them share one.
      *

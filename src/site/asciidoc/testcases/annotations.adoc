@@ -163,7 +163,7 @@ constructs nothing. The "the object already exists, inject it" case.
 `IDatabaseTester`.
 
 |3 |`@DbUnitConfig(databaseTesterFactory = ...)` — the named
-`DatabaseTesterFactory` is instantiated once for the run and asked for a tester
+`DatabaseTesterFactory` is instantiated once per test JVM and asked for a tester
 for each test (<<factories>>). Needed because `IDatabaseTester` implementations have no
 uniform no-arg constructor (`JdbcDatabaseTester` needs a driver and URL,
 `DataSourceDatabaseTester` a `DataSource`, `JndiDatabaseTester` a lookup
@@ -538,9 +538,9 @@ public class WithinOneMinuteNewer
 }
 ----
 
-Each comparer class is instantiated once for the whole run and shared by every test that names
-it, in whatever order the tests run, so a custom comparer must be stateless: it keeps nothing
-between calls and depends on no mutable external state.
+Each comparer class is instantiated once per test JVM (the whole run under a single fork) and
+shared by every test that names it, in whatever order the tests run, so a custom comparer must
+be stateless: it keeps nothing between calls and depends on no mutable external state.
 
 An empty `include()` (the default) includes every column, as a `null` or empty include
 array does for a `VerifyTableDefinition`; an annotation cannot express `null`. Each name in
@@ -655,8 +655,8 @@ already teaches with its `TableNames`/`ColumnNames`/`AppValueComparers`/
 work here unchanged.
 
 The definitions are shared, too: every test naming the same catalog classes gets the same
-`VerifyTableDefinition` objects for the whole run. A test must never change them - their setters, such as
-`setSortOnFilteredColumnsOnly()`, included - and a comparer or verifier inside one must be
+`VerifyTableDefinition` objects in the test JVM (the whole run under a single fork). A test must
+never change them - their setters, such as `setSortOnFilteredColumnsOnly()`, included - and a comparer or verifier inside one must be
 stateless, or a later test's result depends on the order the tests ran in.
 
 `verifyDefinitions` is an attribute of `@DbUnitConfig` only, so the catalogs are
@@ -688,8 +688,9 @@ resolves against the class that carries the composed annotation.
 
 One attribute takes a class because the value it supplies is code:
 `@DbUnitConfig(databaseTesterFactory = ...)` names a `DatabaseTesterFactory`, which is
-instantiated once for the whole run through its own no-arg constructor, shared by every test
-that names it, and asked for the tester with `getDatabaseTester()` for each test.
+instantiated once per test JVM (the whole run under a single fork) through its own no-arg
+constructor, shared by every test that names it, and asked for the tester with
+`getDatabaseTester()` for each test.
 `IDatabaseTester` implementations have no uniform no-arg constructor
 (`JdbcDatabaseTester` needs a driver and URL, `DataSourceDatabaseTester` a `DataSource`,
 `JndiDatabaseTester` a lookup name), so the factory builds one. A missing or throwing
