@@ -2,7 +2,7 @@
 
 DbUnit reads its configuration from `DatabaseConfig`, not from system properties, with three exceptions: the system properties `dbunit.rowCountCheck` and `dbunit.rowCountCheckExcludeTables` override the <<rowcountcheck,row count check>> for a whole build, and `PropertiesBasedJdbcDatabaseTester` takes its connection settings from the `dbunit.connectionUrl`, `dbunit.driverClass`, `dbunit.username`, `dbunit.password` and `dbunit.schema` system properties.
 DbUnit uses a configuration object, `DatabaseConfig`, to query and set feature flags and property values for a `IDatabaseConnection`.
-It is possible to change DbUnit behaviors, such as using batched statements or not, using the `getFeature`, `setFeature`, `getProperty`, and `setProperty` methods of `DatabaseConfig`.
+It is possible to change DbUnit behaviors, such as using batched statements or not, using the `getProperty` and `setProperty` methods of `DatabaseConfig`, for features as well as properties. Its `getFeature` and `setFeature` methods are deprecated since 2.4.7.
 
 While feature flags are always boolean, property values are arbitrary objects.
 Note that starting with dbunit 2.4.6 features can also be set using the setProperty method.
@@ -13,7 +13,7 @@ The following sample displays the `batched statement` feature status:
 ----
 String id = DatabaseConfig.FEATURE_BATCHED_STATEMENTS;
 DatabaseConfig config = connection.getConfig();
-if (config.getFeature(id))
+if (Boolean.TRUE.equals(config.getProperty(id)))
 {
   System.out.println("Batched statements is enabled.");
 }
@@ -69,7 +69,7 @@ _Note:_ this feature was not compatible with the <<escapepattern,escape pattern>
 |anchor:allowemptyfields[]`FEATURE_ALLOW_EMPTY_FIELDS`
 |http://www.dbunit.org/features/allowEmptyFields
 |false
-|Allow `INSERT`/`UPDATE` with empty-string field values instead of rejecting them. See link:datasets/values.html#empty[Dataset Values: empty string vs. missing].
+|Allow empty-string field values instead of rejecting them on `INSERT`, `UPDATE` (and so `CLEAN_INSERT`) and `DELETE`, which binds only the key columns; `REFRESH` does not check and stores them. See link:datasets/values.html#empty[Dataset Values: empty string vs. missing].
 
 |anchor:sortallcolumnswhennoprimarykey[]`FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY`
 |http://www.dbunit.org/features/sortAllColumnsWhenNoPrimaryKey

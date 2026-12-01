@@ -99,7 +99,9 @@ In a link:yaml.html[YAML] dataset, write the placeholder in quotes, as
 
 A missing value is null (previous section). An explicitly empty string —
 `COL=""` in Flat XML — is different: by default dbUnit rejects it on
-`INSERT`/`UPDATE` rather than treating it as null or as an empty string.
+`INSERT`, `UPDATE` and `CLEAN_INSERT`, and in a key column on `DELETE`, which binds only the
+key columns, rather than treating it as null or as an empty string. `REFRESH` does not check
+and stores the empty string.
 
 ----
 table.column=TEST_TABLE.COL0 value is empty but must contain a value (to disable this feature check, set DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS to true)
@@ -112,7 +114,7 @@ to `true` to let empty strings through to the database:
 
 [source,java]
 ----
-config.setFeature(DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS, true);
+config.setProperty(DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS, true);
 ----
 
 [#binary]
