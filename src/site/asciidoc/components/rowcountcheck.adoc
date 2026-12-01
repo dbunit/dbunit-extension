@@ -122,7 +122,7 @@ Enable it via the link:../properties.html#rowcountcheck[`FEATURE_ROW_COUNT_CHECK
 [source,java]
 ----
 DatabaseConfig config = connection.getConfig();
-config.setFeature(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
+config.setProperty(DatabaseConfig.FEATURE_ROW_COUNT_CHECK, true);
 ----
 
 or, without touching code, via a system property — which wins over the feature in *either*
@@ -475,7 +475,7 @@ annotation decide again.
 * *Setting the feature on the wrong connection is silently ignored.* A `JdbcDatabaseTester`,
 and a `DataSourceDatabaseTester` built without a `DatabaseConfig`, open a new connection - and
 therefore a fresh, default `DatabaseConfig` - on every `getConnection()` call unless given a
-`CachingConnectionProvider`. Calling `connection.getConfig().setFeature(...)` (as in
+`CachingConnectionProvider`. Calling `connection.getConfig().setProperty(...)` (as in
 <<enabling,Enabling It>>) on a connection fetched some other way than through the test
 case's own lifecycle configures a `DatabaseConfig` instance the check never sees. With
 link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase], set the feature

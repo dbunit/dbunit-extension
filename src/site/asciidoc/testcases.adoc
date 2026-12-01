@@ -157,7 +157,7 @@ public class SampleTest extends DBTestCase
     protected void setUpDatabaseConfig(DatabaseConfig config)
     {
         config.setProperty(DatabaseConfig.PROPERTY_BATCH_SIZE, 97);
-        config.setFeature(DatabaseConfig.FEATURE_BATCHED_STATEMENTS, true);
+        config.setProperty(DatabaseConfig.FEATURE_BATCHED_STATEMENTS, true);
     }
     ...
 }
