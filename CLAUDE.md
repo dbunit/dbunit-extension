@@ -140,9 +140,23 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - Create atomic commits. One logical change per commit — if a session produces multiple unrelated fixes, commit each independently even if discovered together.
   - Always commit any needed doc updates with their corresponding feature or bug changes.
   - Consequence changes belong in the same commit as the change that caused them. Example: if a production fix makes a previously-broken feature work, updating additional files for that feature now working is a consequence of that fix and belongs in the same commit, not a separate one.
-  - When necessary to change a file for a prior commit that is not yet merged to main, target that commit for squashing the change into by using the git "fixup!" feature for its commit - prefix the commit message it is in with "fixup! ".
+  - Before every commit on a branch, check whether the change corrects, completes, extends or reverts a change that a commit not yet on main made on the same topic: run `git log --oneline main..HEAD -- <files>` and `git blame main..HEAD -L <lines>` on the lines being changed or next to them.
+    - First list the branch's commits on the same files (`git log main..HEAD -- <files>`) and read what each changed (`git show`); a commit can be the same topic without touching the same lines. Blame only adds line-level evidence.
+    - If such a commit exists, commit as `fixup! <its subject>` (or `amend! <its subject>` when its message must change), never as a new commit. This applies to review rounds, findings plans and later sessions too: a finding in unmerged code is a fixup of the commit that introduced it.
+    - Only a change to code that is on main or released gets a commit of its own.
+    - Never fixup into a commit of another author unless maintainer approves; make it a separate commit and say why.
   - Create multiple fixup! commits as needed to target the prior specific commits for each file; when multiple files target the same original commit, can combine them into the same fixup! commit.
+  - Docs, tests and changes.xml updates for a change belong in its commit; when they come later, they are a fixup! of it.
+  - One topic per commit (one component and behavior). Never combine unrelated fixes, and never split one fix across commits.
+  - Before reporting work done, review `git log --oneline main..HEAD` for the new commits: each must be a distinct topic, and any that redoes an earlier branch commit must be turned into a fixup! of it.
   - When renaming files, always use `git mv` instead of `git delete` followed by `git add`.
+  - History rewrites (squashing a branch's commits):
+    - Squash only churn on one topic: a later commit that redoes, corrects or extends an earlier commit's change to the same component and behavior. Keep distinct fixes as separate commits, even under one issue; an issue number is not a topic.
+    - Never rewrite main, tags or released commits.
+    - Keep the authors of contributor and bot commits. Fold such a commit into another author's only when maintainer approves the pair; then the contributor stays author and the other author goes in a Co-Authored-By trailer.
+    - A squashed commit keeps its oldest member's author date, and its message describes the combined final state with the members' trailers deduplicated in one footer block.
+    - Before moving the branch: create a backup branch, verify the new tip's tree equals the old tip's, and compile every commit whose tree changed. A conflict-free replay does not prove that the commits in between still build.
+    - Do not push a rewritten branch unless told to; it needs `--force-with-lease`.
 
 - Commit Messages:
   - Adhere strictly to de facto standard Git commit message formatting: a subject line, one blank line, the body, one blank line, then the footer.  Line wrapping is the rule most often missed.
