@@ -28,13 +28,13 @@ link:datasets/values.html[Dataset Values].
 |`BitDataType` |`Boolean` |The default mapping for SQL `BIT`; extends `BooleanDataType`.
 |`BlobDataType` |`byte[]` |The default mapping for SQL `BLOB`. See link:datasets/values.html#binary[Dataset Values] for the `[TEXT\|BASE64\|FILE\|URL]` load syntax.
 |`BooleanDataType` |`Boolean` |The default mapping for SQL `BOOLEAN`.
-|`BytesDataType` |`byte[]` |Abstract base for the binary types above/below; not itself registered for any SQL type.
+|`BytesDataType` |`byte[]` |The binary type that `UuidAwareBytesDataType` extends. No SQL type uses it by default; a custom `IDataTypeFactory` can create one with its public constructor.
 |`ClobDataType` |`String` |The default mapping for SQL `CLOB`; extends `StringDataType`.
 |`DateDataType` |`java.sql.Date` |The default mapping for SQL `DATE`. See link:datasets/values.html#datetime[Dataset Values] for literal and relative (`[now...]`) date syntax.
 |`DoubleDataType` |`Double` |The default mapping for SQL `DOUBLE` *and* SQL `FLOAT` — see the naming note under `FloatDataType`.
 |`FloatDataType` |`Float` |The default mapping for SQL `REAL`. Confusingly, SQL `FLOAT` maps to `DoubleDataType`/Java `Double` while SQL `REAL` maps here, to Java `Float` — this mirrors `java.sql.Types`, not a dbUnit choice.
 |`IntegerDataType` |`Integer` |The default mapping for SQL `TINYINT`, `SMALLINT`, and `INTEGER`.
-|`LongDataType` |`Long` |An alternate `BIGINT` mapping using Java `Long` instead of `BigInteger`. Not registered by default (`DataType.BIGINT` uses `BigIntegerDataType`); wire it in yourself via a custom `IDataTypeFactory` if you prefer `Long`.
+|`LongDataType` |`Long` |An alternate `BIGINT` mapping using Java `Long` instead of `BigInteger`. Not registered by default (`DataType.BIGINT` uses `BigIntegerDataType`); return `DataType.BIGINT_AUX_LONG` from a custom `IDataTypeFactory` if you prefer `Long`, as the constructor of `LongDataType` is not public.
 |`NumberDataType` |`java.math.BigDecimal` |The default mapping for SQL `NUMERIC`/`DECIMAL`.
 |`NumberTolerantDataType` |`java.math.BigDecimal` |A `NumberDataType` variant comparing within a tolerance instead of requiring an exact match. See <<numbertolerant,NumberTolerantDataType>> below.
 |`StringDataType` |`String` |The default mapping for SQL `CHAR`, `VARCHAR`, `LONGVARCHAR`, `NCHAR`, `NVARCHAR`, and `LONGNVARCHAR`.
