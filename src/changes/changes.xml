@@ -220,6 +220,9 @@
       <action dev="jeffjensen" type="fix" issue="1059" system="github" due-to="jeffjensen">
           Fix JsonProducer leaving the stream it opened for a File open when the consumer failed in startDataSet() or the JSON parser could not be created: it now closes that stream however producing ends, as YamlProducer does.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1058" system="github" due-to="jeffjensen">
+          Fix XmlDataSet.write() writing a character that XML 1.0 cannot hold, such as a form feed, a NUL or an unpaired surrogate, raw into the CDATA section of a text value that also holds a space, a tab, a line break, an ampersand or a less-than sign, without a warning, so the file did not read back: XmlWriter.writeCData() now writes U+FFFD for such a character and logs the warning that lists the code points it replaced, as XmlWriter.writeText() has done since 3.4.0.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

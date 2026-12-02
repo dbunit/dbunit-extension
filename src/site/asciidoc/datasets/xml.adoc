@@ -90,3 +90,12 @@ element, or a value missing at the end of a row, gives the column no value inste
 an `UPDATE` sets it to null. For how field text becomes a typed value once parsed — empty strings,
 binary/BLOB syntax, literal and relative dates, UUID literals, and
 booleans/numbers from strings — see link:values.html[Dataset Values].
+
+`XmlDataSet.write()` writes a character that XML 1.0 cannot hold, such as a form feed, an
+escape character or an unpaired surrogate, as the replacement character U+FFFD, and logs a
+warning that lists the code points it replaced (since 3.4.0, issue 811, and since 3.6.0 for a
+value it writes as a CDATA section, that is one with a space, a tab, a line break, `&` or `<`), so
+such text does not read back as it was. Keep text with a form feed or an escape character in a
+link:json.html[JSON] or link:yaml.html[YAML] dataset. An unpaired surrogate is not text that UTF-8
+can hold, and it may not read back from those either: JSON written to a stream holds `?` in its
+place.
