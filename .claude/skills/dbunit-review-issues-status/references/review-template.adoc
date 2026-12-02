@@ -1,0 +1,48 @@
+= GitHub Issue Status Review <yyyy-mm-dd>
+:toc:
+
+Checked at `<branch>` `<head sha>`, `origin/main` `<sha>`, base `<since tag>`, next minor release `<version>`, project 5 "dbunit-extension Kanban", open pull request `<n>` of the branch.
+
+Ranges: `<since>..dbunit-<patch>` for each patch release, `<latest minor tag>..origin/main`, `origin/main..<branch>`.
+
+<n> issues referenced, <m> matching.
+
+== Alerts
+
+* ALERT: pull request 1014 has 10 issues linked by hand, GitHub's limit of 10: a link made on an issue page will fail; unlink one of them first, or leave issue 1007 unlinked.
+
+Write "None." when the script printed no alert.
+
+== Issues
+
+[cols="1,3,2,2,3,1,3,1",options="header"]
+|===
+|Issue |Title |Commits |GitHub now |Problem or note |Claude Recommendation |Change |Status
+
+|950
+|<title>
+|main 088db2e00 (fix), branch c7f94e98c (docs)
+|open, milestone 3.6.0
+|Fixed on main, still open; project Status Backlog, expected Done; not linked to merged pull request 1000.
+|Do
+|`gh issue close 950 -R dbunit/dbunit-extension --reason completed`; set Status Done; link pull request 1000 under Development
+|TODO
+|===
+
+== Milestones
+
+[cols="1,3,1,3,1",options="header"]
+|===
+|Milestone |Problem |Claude Recommendation |Change |Status
+
+|3.5.3
+|Still open, but `dbunit-3.5.3` is tagged and it has no open issues.
+|Do
+|`gh api -X PATCH repos/dbunit/dbunit-extension/milestones/38 -f state=closed`
+|TODO
+|===
+
+== Not checked
+
+* The issue text, and the project fields other than Status.
+* Issues that no commit or `changes.xml` entry of the ranges names, other than the closed issues of the milestones in scope.
