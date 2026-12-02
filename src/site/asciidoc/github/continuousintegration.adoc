@@ -44,6 +44,18 @@ Naming the `oldest-supported-versions` profile switches off the profiles that ar
 default, so the command names those too. When the supported version changes, change the page,
 the profile, and the job together.
 
+The job also runs the YAML tests with SnakeYAML 1.26, the oldest version that the
+link:../datasets/yaml.html[YAML] page promises, on the classes compiled against SnakeYAML 2, as
+a user's project runs the dbUnit jar:
+
+[source,bash]
+----
+./mvnw clean test-compile
+./mvnw surefire:test -DsnakeyamlVersion=1.26 -DargLine= "-Dtest=Yaml*Test,Yml*Test,!YmlWriterTest#testWriteFlow_withFlowStyleEnabled_writesFlowStyleOutput"
+----
+
+The flow style layout test is left out, as it pins the text of SnakeYAML 2's layout.
+
 [#what-ci-does-not-cover]
 == What CI Does Not Cover
 
