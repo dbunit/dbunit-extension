@@ -41,6 +41,7 @@ import org.yaml.snakeyaml.constructor.DuplicateKeyException;
 import org.yaml.snakeyaml.error.Mark;
 import org.yaml.snakeyaml.error.MarkedYAMLException;
 import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeId;
 import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
@@ -141,6 +142,7 @@ public class YamlProducer implements IDataSetProducer
      */
     private static final class SnakeYamlDocument
     {
+        private final RootRecordingConstructor _constructor;
         private final Yaml _yaml;
 
         SnakeYamlDocument()
@@ -149,8 +151,58 @@ public class YamlProducer implements IDataSetProducer
             options.setAllowDuplicateKeys(false);
             removeCodePointLimit(options);
             DumperOptions dumperOptions = new DumperOptions();
-            _yaml = new Yaml(new Constructor(options), new Representer(dumperOptions),
-                    dumperOptions, options, new TextValueResolver());
+            _constructor = new RootRecordingConstructor(options);
+            _yaml = new Yaml(_constructor, new Representer(dumperOptions), dumperOptions, options,
+                    new TextValueResolver());
+        }
+
+        /**
+         * A {@link Constructor} that records the root node of the document it constructs, the
+         * first node it constructs, so that a mapping can be told to be the root by its node,
+         * wherever in the text the root starts.
+         */
+        private static final class RootRecordingConstructor extends Constructor
+        {
+            private Node _root;
+
+            RootRecordingConstructor(final LoaderOptions options)
+            {
+                super(options);
+            }
+
+            @Override
+            protected Object constructObject(final Node node)
+            {
+                if (_root == null)
+                {
+                    _root = node;
+                }
+                return super.constructObject(node);
+            }
+
+            /**
+             * Forgets the root of the document constructed before, so the next one is recorded.
+             */
+            void forgetRoot()
+            {
+                _root = null;
+            }
+
+            /**
+             * Returns whether a mapping that starts at {@code mappingStart} is the root of the
+             * document.
+             *
+             * @param mappingStart The start of the mapping.
+             * @return {@code true} if the mapping is the root, or no node was constructed yet.
+             */
+            boolean isRootAt(final Mark mappingStart)
+            {
+                if (_root == null || mappingStart == null)
+                {
+                    return true;
+                }
+                return _root.getStartMark().getIndex() == mappingStart.getIndex();
+            }
         }
 
         /**
@@ -337,13 +389,14 @@ public class YamlProducer implements IDataSetProducer
         Map<?, ?> load(InputStream inputStream) throws DataSetException
         {
             final Object root;
+            _constructor.forgetRoot();
             try
             {
                 root = _yaml.load(inputStream);
             }
             catch (DuplicateKeyException e)
             {
-                throw failureOfDuplicateKey(e);
+                throw failureOfDuplicateKey(e, _constructor.isRootAt(e.getContextMark()));
             }
             catch (YAMLException e)
             {
@@ -363,15 +416,15 @@ public class YamlProducer implements IDataSetProducer
 
         /**
          * Returns the failure for a key a mapping names twice: an
-         * {@link AmbiguousTableNameException} when the mapping is the root of the document,
-         * whose keys are the table names, and otherwise a {@link DataSetException} that names the
-         * key and where it is, as the keys below the root are column names.
+         * {@link AmbiguousTableNameException} when the mapping is the root node of the document,
+         * whose keys are the table names, wherever in the text it starts, and otherwise a
+         * {@link DataSetException} that names the key and where it is, as the keys below the
+         * root are column names.
          */
-        private static DataSetException failureOfDuplicateKey(DuplicateKeyException e)
+        private static DataSetException failureOfDuplicateKey(DuplicateKeyException e,
+                boolean mappingIsTheRoot)
         {
             String duplicateKey = e.getProblem().replace("found duplicate key ", "");
-            Mark mappingStart = e.getContextMark();
-            boolean mappingIsTheRoot = mappingStart == null || mappingStart.getColumn() == 0;
             if (mappingIsTheRoot)
             {
                 return new AmbiguousTableNameException(duplicateKey, e);
