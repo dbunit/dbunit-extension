@@ -36,6 +36,12 @@ import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.xml.XmlDataSet;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * @author gommma
@@ -139,6 +145,87 @@ class XmlWriterTest
         final String expectedXml = "<COLUMN1>" + XmlWriter.CDATA_START
                 + expectedResultText + XmlWriter.CDATA_END + "</COLUMN1>\n";
         assertThat(actualXml).isEqualTo(expectedXml);
+    }
+
+    @Test
+    void testWriteCData_textWithAFormFeed_writesTheReplacementCharacterAndLogsAWarning()
+            throws Exception
+    {
+        final String replacementChar = String.valueOf((char) 0xFFFD);
+        final String formFeed = String.valueOf((char) 0x0C);
+        final Logger xmlWriterLogger =
+                (Logger) LoggerFactory.getLogger(XmlWriter.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        xmlWriterLogger.addAppender(appender);
+        final String actualXml;
+        try
+        {
+            actualXml = writeCData("ff and" + formFeed + "space");
+        } finally
+        {
+            xmlWriterLogger.detachAppender(appender);
+            appender.stop();
+        }
+
+        assertThat(actualXml)
+                .as("A form feed, which XML 1.0 cannot hold, must be written"
+                        + " as U+FFFD in a CDATA section, as in escaped text.")
+                .isEqualTo("<COLUMN1>" + XmlWriter.CDATA_START + "ff and"
+                        + replacementChar + "space" + XmlWriter.CDATA_END
+                        + "</COLUMN1>\n");
+        assertThat(appender.list)
+                .as("Replacing the form feed must log a warning that lists"
+                        + " its code point, 12.")
+                .anySatisfy(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getFormattedMessage()).contains("[12]");
+                });
+    }
+
+    @Test
+    void testWriteCData_textWithAnUnpairedSurrogate_writesTheReplacementCharacter()
+            throws Exception
+    {
+        final String replacementChar = String.valueOf((char) 0xFFFD);
+        final String loneHighSurrogate = String.valueOf((char) 0xD800);
+
+        final String actualXml =
+                writeCData("lone " + loneHighSurrogate + " surrogate");
+
+        assertThat(actualXml)
+                .as("An unpaired surrogate, which XML 1.0 cannot hold, must"
+                        + " be written as U+FFFD in a CDATA section.")
+                .isEqualTo("<COLUMN1>" + XmlWriter.CDATA_START + "lone "
+                        + replacementChar + " surrogate" + XmlWriter.CDATA_END
+                        + "</COLUMN1>\n");
+    }
+
+    @Test
+    void testWriteCData_textWithASupplementaryCharacter_writesItUnchanged()
+            throws Exception
+    {
+        final String emoji = new String(Character.toChars(0x1F600));
+        final String text = "emoji " + emoji + " and space";
+
+        final String actualXml = writeCData(text);
+
+        assertThat(actualXml)
+                .as("A valid supplementary character must be written"
+                        + " unchanged in a CDATA section.")
+                .isEqualTo("<COLUMN1>" + XmlWriter.CDATA_START + text
+                        + XmlWriter.CDATA_END + "</COLUMN1>\n");
+    }
+
+    private String writeCData(final String text) throws Exception
+    {
+        final Writer writer = new StringWriter();
+        final XmlWriter xmlWriter = new XmlWriter(writer);
+        xmlWriter.writeElement("COLUMN1");
+        xmlWriter.writeCData(text);
+        xmlWriter.endElement();
+        xmlWriter.close();
+        return writer.toString();
     }
 
     @Test

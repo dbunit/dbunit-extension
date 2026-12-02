@@ -27,16 +27,22 @@ import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Reader;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.dbunit.Assertion;
 import org.dbunit.dataset.AbstractDataSetTest;
+import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.DataSetUtils;
+import org.dbunit.dataset.DefaultDataSet;
+import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.testutil.TestUtils;
 import org.junit.jupiter.api.Test;
 
@@ -189,5 +195,29 @@ public class XmlDataSetTest extends AbstractDataSetTest
         final String actualTableName = tableMetaData.getTableName();
         assertThat(actualTableName).as("Expected table name not found.")
                 .isEqualTo(tableName);
+    }
+
+    @Test
+    void testWrite_textWithAFormFeedAndASpace_readsBackWithTheReplacementCharacter()
+            throws Exception
+    {
+        final String formFeed = String.valueOf((char) 0x0C);
+        final String replacementChar = String.valueOf((char) 0xFFFD);
+        final String columnName = "COL0";
+        final Column[] columns = {new Column(columnName, DataType.UNKNOWN)};
+        final DefaultTable table = new DefaultTable("TABLE1", columns);
+        table.addRow();
+        table.setValue(0, columnName, "ff and" + formFeed + "space");
+        final IDataSet dataSet = new DefaultDataSet(table);
+
+        final StringWriter out = new StringWriter();
+        XmlDataSet.write(dataSet, out);
+        final IDataSet reread = new XmlDataSet(new StringReader(out.toString()));
+
+        assertThat(reread.getTable("TABLE1").getValue(0, columnName))
+                .as("A text with a space goes into a CDATA section, so the"
+                        + " form feed, which XML 1.0 cannot hold, must be"
+                        + " written as U+FFFD there for the file to read back.")
+                .isEqualTo("ff and" + replacementChar + "space");
     }
 }
