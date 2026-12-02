@@ -273,7 +273,20 @@ class JsonDataSetTest extends AbstractDataSetTest
         assertThatThrownBy(() -> new JsonDataSet(in))
                 .as("malformed JSON input must be wrapped as a DataSetException.")
                 .isInstanceOf(DataSetException.class)
-                .hasMessage("Error reading JSON dataset");
+                .hasMessageStartingWith("Error reading JSON dataset: ");
+    }
+
+    @Test
+    void testConstructor_missingComma_throwsDataSetExceptionNamingTheLineAndColumn()
+    {
+        final InputStream in = new ByteArrayInputStream(
+                "{\"T\":[{\"ID\":1 \"NAME\":\"x\"}]}".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> new JsonDataSet(in))
+                .as("The message must name Jackson's problem and the line and column it reports.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessageStartingWith("Error reading JSON dataset: Unexpected character")
+                .hasMessageEndingWith("(line 1, column 15)");
     }
 
     @Test
@@ -321,7 +334,7 @@ class JsonDataSetTest extends AbstractDataSetTest
         assertThatThrownBy(() -> new JsonDataSet(in))
                 .as("a comment must be rejected, even beside valid content, as JSON has none.")
                 .isInstanceOf(DataSetException.class)
-                .hasMessage("Error reading JSON dataset")
+                .hasMessageStartingWith("Error reading JSON dataset: ")
                 .hasCauseInstanceOf(IOException.class);
     }
 

@@ -48,7 +48,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonLocation;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -174,12 +176,39 @@ public class JsonProducer implements IDataSetProducer
         }
         catch (final IOException e)
         {
-            throw new DataSetException("Error reading JSON dataset", e);
+            throw failureOfReading(e);
         }
         finally
         {
             closeInputStreamIfOwned();
         }
+    }
+
+    /**
+     * Returns the failure for a document the producer cannot read, which names Jackson's problem
+     * and the line and column of the document where it found it, so that the message a data
+     * file loader builds from it says what to fix, not only the cause.
+     */
+    private static DataSetException failureOfReading(final IOException e)
+    {
+        return new DataSetException("Error reading JSON dataset: " + problemOf(e), e);
+    }
+
+    private static String problemOf(final IOException e)
+    {
+        if (!(e instanceof JsonProcessingException))
+        {
+            return e.getMessage();
+        }
+        final JsonProcessingException parsing = (JsonProcessingException) e;
+        final String problem = parsing.getOriginalMessage();
+        final JsonLocation location = parsing.getLocation();
+        if (location == null)
+        {
+            return problem;
+        }
+        return problem + " (line " + location.getLineNr() + ", column " + location.getColumnNr()
+                + ")";
     }
 
     /**

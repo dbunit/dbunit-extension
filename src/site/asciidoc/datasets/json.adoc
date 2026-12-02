@@ -94,7 +94,10 @@ The empty dataset is `{}`. An empty file, or one with only whitespace, is reject
 `DataSetException`, as is any comment (`//`, `/* */` or `#`), because JSON has neither an empty
 document nor comments. A file that a failed export left empty therefore fails the test instead
 of running it without its data. In contrast to link:yaml.html[YAML], where an empty document, or
-one with only comments, is an empty dataset, the JSON reader stays strict.
+one with only comments, is an empty dataset, the JSON reader stays strict. A document Jackson
+cannot read, such as one with a missing comma or a comment, is rejected with a
+`DataSetException` whose message names Jackson's problem and its line and column in the
+document.
 
 Load a dataset:
 
