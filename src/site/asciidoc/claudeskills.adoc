@@ -1,0 +1,95 @@
+= Claude Code Skills
+
+The repository carries project skills for
+link:https://code.claude.com/docs/en/overview[Claude Code] that help with
+dbUnit's recurring maintenance work. Using
+them is optional. The rules they apply are the ones of this "Developing DbUnit" section
+and of `CLAUDE.md` in the repository root.
+
+[#using-a-skill]
+== Using a Skill
+
+Start Claude Code in the repository root. It finds the skills in `.claude/skills/`. Ask
+for the work in plain words, such as "write a findings plan for this branch", and Claude
+picks the matching skill, or name the skill as a command, such as
+`/dbunit-review-code-find`.
+
+Text after the command name, as in `/dbunit-review-code-find focus on JSON`, is not a set
+of options. Claude reads it as part of your request, so plain words work. Each skill below
+lists what you can say to it, and the `argument-hint` line of its `SKILL.md` makes Claude
+Code show that as you type the command.
+
+Each skill is a folder with a `SKILL.md` file, which holds the full procedure, and, for
+some, `scripts/` and `references/` folders. Read the `SKILL.md` for the details that this
+page leaves out.
+
+[#setup]
+== Setup
+
+Install what the skills you use need:
+
+* *Python*, for the helper scripts.
+* A *Bash* shell, such as Git Bash on Windows, for the shell scripts.
+* The *GitHub CLI* (`gh`), signed in, for the skills that read or change GitHub.
+* *Docker*, running, to verify against the server databases. See
+  link:integrationtests.html[Integration Tests].
+* The *JDK* that link:building.html[Building] names.
+
+Two environment variables hold per-machine settings. Set them under `"env"` in
+`.claude/settings.local.json`, which Git ignores:
+
+[source,json]
+----
+{
+  "env": {
+    "DBUNIT_PLANS_DIR": "/path/to/dbunit-plans",
+    "DBUNIT_JDK8_HOME": "/path/to/jdk8"
+  }
+}
+----
+
+`DBUNIT_PLANS_DIR`:: The folder, outside the repository, for the documents the skills
+write: findings plans. When it is unset, the skills that write one ask where to put it.
+
+`DBUNIT_JDK8_HOME`:: A JDK 8 for the Java 8 check of a code review. When it is unset, the
+review skips that check and says so.
+
+[#what-the-skills-do-not-do]
+== What the Skills Leave to You
+
+The skills prepare work and stop before the steps that others see. None of them pushes.
+Where a choice changes behavior, the skill explains the options and waits for your
+decision.
+
+Review what a skill produced before you push it. You are responsible for the commits and
+comments that go out under your name.
+
+[#code-review]
+== Code Review
+
+`dbunit-review-code-find`:: Reviews a branch range for bugs, design and usability
+problems, and proves each behavioral claim with a small probe program. The result is a
+numbered findings plan with options for you to decide on. It changes no code. +
+You can say: the branch range or the considered-table rows to review, and areas to focus
+on. Without them, it reviews the current branch since `main`, with no special focus. +
+Example: "write a findings plan for this branch".
+
+`dbunit-review-code-fix`:: Executes a findings plan: implements the options you chose test
+first, places each change in the right commit, verifies the result, and records the status
+of each finding in the plan. It works on the plan's branch after making a backup branch. +
+You can say: the plan, and the findings and options to process, such as "per your
+recommendations". It asks for a choice that is missing. +
+Example: "process findings plan 12 per your recommendations".
+
+[#how-they-fit-together]
+== How They Fit Together
+
+* *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
+  `dbunit-review-code-fix` executes it.
+
+[#changing-a-skill]
+== Changing a Skill
+
+Skills are source files: change them on a branch and commit them like any other change,
+with `ai` as the commit scope. See link:commits.html[Commit Requirements].
+Update this page when you add or remove a skill, or change what one does.
