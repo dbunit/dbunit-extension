@@ -29,7 +29,8 @@ page leaves out.
 Install what the skills you use need:
 
 * *Python*, for the helper scripts.
-* A *Bash* shell, such as Git Bash on Windows, for the shell scripts.
+* *Git* 2.40 or later for the commit squash review, and a Bash shell, such as Git Bash on
+  Windows, for the shell scripts.
 * The *GitHub CLI* (`gh`), signed in, for the skills that read or change GitHub.
 * *Docker*, running, to verify against the server databases. See
   link:integrationtests.html[Integration Tests].
@@ -49,7 +50,8 @@ Two environment variables hold per-machine settings. Set them under `"env"` in
 ----
 
 `DBUNIT_PLANS_DIR`:: The folder, outside the repository, for the documents the skills
-write: findings plans. When it is unset, the skills that write one ask where to put it.
+write: findings plans and commit squash analyses. When it is unset, the skills that write
+one ask where to put it.
 
 `DBUNIT_JDK8_HOME`:: A JDK 8 for the Java 8 check of a code review. When it is unset, the
 review skips that check and says so.
@@ -58,8 +60,8 @@ review skips that check and says so.
 == What the Skills Leave to You
 
 The skills prepare work and stop before the steps that others see. None of them pushes.
-Where a choice changes behavior, the skill explains the options and waits for your
-decision.
+Rewriting a branch's history happens only after you ask for or approve it. Where a choice
+changes behavior, the skill explains the options and waits for your decision.
 
 Review what a skill produced before you push it. You are responsible for the commits and
 comments that go out under your name.
@@ -81,11 +83,23 @@ You can say: the plan, and the findings and options to process, such as "per you
 recommendations". It asks for a choice that is missing. +
 Example: "process findings plan 12 per your recommendations".
 
+[#branch-and-issue-upkeep]
+== Branch and Issue Upkeep
+
+`dbunit-review-commits-squash`:: Finds commits on a branch that redo or complete earlier
+commits of the same branch, proves that each proposed squash replays and compiles, and
+writes an analysis for you to decide on. It rewrites the branch only for the groups you
+approve. +
+You can say: a base other than the point where the branch left `main`, and after the
+analysis, the groups to apply. +
+Example: "review this branch for squash candidates".
+
 [#how-they-fit-together]
 == How They Fit Together
 
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
+* *Before a merge:* `dbunit-review-commits-squash` tidies the history.
 
 [#helper-agents]
 == Helper Agents
