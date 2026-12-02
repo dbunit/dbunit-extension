@@ -216,6 +216,8 @@ public class YamlProducer implements IDataSetProducer
          * points to protect a service from hostile input. A dataset is a fixture of the test's
          * own project, and a document {@link YamlDataSet#write} wrote must be readable. A
          * SnakeYAML older than 1.32, such as 1.30, has no such limit and no method to set it.
+         * The oldest-supported-versions CI job runs the YAML tests on SnakeYAML 1.26, which takes
+         * the catch.
          */
         private static void removeCodePointLimit(final LoaderOptions options)
         {

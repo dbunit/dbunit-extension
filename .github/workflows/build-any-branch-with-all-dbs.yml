@@ -64,6 +64,13 @@ jobs:
         ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean test
         -Poldest-supported-versions,hsqldb-2-7,oracle-default
         -Dtest=DbUnitExtensionTest
+    # The same for SnakeYAML 1.26, which the step of the oldest-supported-versions job that tests
+    # the YAML reader and writer against it resolves. It runs one YAML test on the classes the step
+    # above compiled, as that step does.
+    - name: Resolve SnakeYAML 1.26 into the Maven cache
+      run: >-
+        ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} surefire:test
+        -DsnakeyamlVersion=1.26 -DargLine= -Dtest=YamlDataFileLoaderTest
 
   oldest-supported-versions:
     # Waits for the unit test job so that it, not this job, saves the Maven cache that the jobs of
@@ -105,6 +112,21 @@ jobs:
         ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean test
         -Poldest-supported-versions,hsqldb-2-7,oracle-default
         "-Dtest=org.dbunit.junit.**.*Test,org.dbunit.annotation.**.*Test,org.dbunit.spring.*Test"
+    # The build compiles and tests against SnakeYAML 2, but yaml.adoc promises 1.26 or later, so a
+    # call of a newer SnakeYAML API would pass the build and fail a user with a NoSuchMethodError.
+    # So run the YAML tests with 1.26 on the classpath of the classes compiled against 2, as a
+    # user's project runs the dbUnit jar. That is the only way to check YamlProducer's guarded call
+    # of the setCodePointLimit() of 1.32, which catches the NoSuchMethodError of an older version,
+    # and the reason the main classes are not compiled against 1.26 here. The run sees a newer API
+    # call only where a YAML test makes it, so give every SnakeYAML call a YAML test. The test of
+    # the flow style layout is left out: it pins the text of the pretty flow layout of SnakeYAML 2,
+    # which 1.26 lays out differently, while the flow style round trips pass. A bare surefire:test
+    # sets up no JaCoCo agent, so -DargLine= stands in for the agent's argLine. Keep the version
+    # here in step with that page.
+    - name: Test the YAML reader and writer against SnakeYAML 1.26
+      run: |
+        ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean test-compile
+        ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} surefire:test -DsnakeyamlVersion=1.26 -DargLine= "-Dtest=Yaml*Test,Yml*Test,YamlDataFileLoaderTest,!YmlWriterTest#testWriteFlow_withFlowStyleEnabled_writesFlowStyleOutput"
 
   ITs:
     needs: [compile-and-unit-test]
