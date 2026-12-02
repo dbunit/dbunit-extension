@@ -30,7 +30,7 @@ import java.io.InputStream;
  * same class files the test's own loader reads, so that they resolve the library through it
  * rather than through the test's loader, which has it.
  */
-final class LibraryHidingClassLoader extends ClassLoader
+class LibraryHidingClassLoader extends ClassLoader
 {
     private final String hiddenPrefix;
     private final String[] definedPrefixes;
@@ -83,6 +83,21 @@ final class LibraryHidingClassLoader extends ClassLoader
 
     private Class<?> define(final String name) throws ClassNotFoundException
     {
+        try
+        {
+            final byte[] bytes = readClassFile(name);
+            return defineClass(name, bytes, 0, bytes.length);
+        } catch (final IOException e)
+        {
+            throw new ClassNotFoundException(name, e);
+        }
+    }
+
+    /**
+     * Returns the bytes of the class file to define the named class from.
+     */
+    byte[] readClassFile(final String name) throws ClassNotFoundException, IOException
+    {
         final String resourceName = name.replace('.', '/') + ".class";
         try (InputStream stream = getParent().getResourceAsStream(resourceName))
         {
@@ -98,11 +113,7 @@ final class LibraryHidingClassLoader extends ClassLoader
                 buffer.write(chunk, 0, read);
                 read = stream.read(chunk);
             }
-            final byte[] bytes = buffer.toByteArray();
-            return defineClass(name, bytes, 0, bytes.length);
-        } catch (final IOException e)
-        {
-            throw new ClassNotFoundException(name, e);
+            return buffer.toByteArray();
         }
     }
 }

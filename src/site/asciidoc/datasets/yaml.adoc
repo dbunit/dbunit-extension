@@ -127,7 +127,7 @@ such as the export of about 120,000 small rows, would otherwise not read back. S
 
 dbUnit depends on https://bitbucket.org/snakeyaml/snakeyaml[SnakeYAML] to read/write YAML
 files, but marks it `optional` so projects that don't use `YamlDataSet` don't pull
-it in. Add it yourself to use this format:
+it in. Add it yourself to use this format, in version 1.26 or later; 2.x is recommended:
 
 [source,xml]
 ----
@@ -142,3 +142,14 @@ Without it on the classpath, reading or writing a YAML dataset fails with a
 `DataSetException` that names the dependency to add; using `YamlProducer` directly, as
 the Ant `<operation format="yml">` step does, fails the same way with a
 `DatabaseUnitRuntimeException`. Datasets in other formats are unaffected.
+
+With a SnakeYAML older than 1.26, reading a YAML dataset fails with a
+`DatabaseUnitRuntimeException` that names that minimum, and so does writing one with a
+version older than 1.25. dbUnit 3.5.3 also worked with older versions, such as 1.21.
+
+The reader takes YAML's standard tags only, such as `!!str`, `!!int`, `!!float`, `!!bool`,
+`!!timestamp` and `!!binary`. A global tag that names a Java class, such as
+`!!java.lang.StringBuilder`, fails the read with a `DataSetException` on every SnakeYAML
+version, where SnakeYAML 1.x would create an object of that class. Write such a value
+without the tag, as `1.5` for `!!java.math.BigDecimal 1.5`: the column's data type converts
+it.

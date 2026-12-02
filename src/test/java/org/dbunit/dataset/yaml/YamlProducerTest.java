@@ -237,6 +237,41 @@ class YamlProducerTest
     }
 
     @Test
+    void testProduce_globalTagNamingAJavaClass_throwsDataSetException()
+    {
+        final RecordingConsumer consumer = new RecordingConsumer();
+        final YamlProducer producer = new YamlProducer(
+                stream("TEST_TABLE:\n  - COLUMN0: !!java.lang.StringBuilder abc\n"));
+        producer.setConsumer(consumer);
+
+        assertThatThrownBy(producer::produce)
+                .as("A global tag that names a Java class must fail the read on every SnakeYAML"
+                        + " version, as SnakeYAML 1.x would otherwise create an object of any"
+                        + " class a dataset names.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessageContaining("Error reading YAML dataset")
+                .hasCauseInstanceOf(YAMLException.class)
+                .as("A refused tag must be named as a tag in the message.")
+                .hasMessageContaining("tag");
+        assertThat(consumer.rows).as("No row reaches the consumer.").isEmpty();
+    }
+
+    @Test
+    void testProduce_indentedTooFar_throwsDataSetExceptionNamingTheLineAndColumn()
+    {
+        final YamlProducer producer =
+                new YamlProducer(stream("ACCOUNT:\n  - ID: 1\n   NAME: x\n"));
+        producer.setConsumer(new RecordingConsumer());
+
+        assertThatThrownBy(producer::produce)
+                .as("The message must name the line and column SnakeYAML reports, counted from"
+                        + " 1.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessageStartingWith("Error reading YAML dataset: ")
+                .hasMessageEndingWith("(line 3, column 4)");
+    }
+
+    @Test
     void testProduce_columnNamedTwiceInARow_throwsDataSetExceptionThatIsNoAmbiguousTableName()
     {
         final YamlProducer producer =

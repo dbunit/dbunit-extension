@@ -110,10 +110,7 @@ class YamlWriter
     public void write(IDataSet dataSet) throws DataSetException
     {
         LinkedHashMap<String, List<LinkedHashMap<String, Object>>> dataSetAsMap = dataSetAsMap(dataSet);
-        DumperOptions options = new DumperOptions();
-        // Text must stay text on read-back: the default style writes a string with a control
-        // character as !!binary, which the reader returns as bytes.
-        options.setNonPrintableStyle(DumperOptions.NonPrintableStyle.ESCAPE);
+        DumperOptions options = newDumperOptions();
         if (_useFlowStyle)
         {
             options.setDefaultFlowStyle(DumperOptions.FlowStyle.FLOW);
@@ -126,6 +123,21 @@ class YamlWriter
         }
         _yaml = NextLineQuotingRepresenter.newYaml(options);
         _yaml.dump(dataSetAsMap, _out);
+    }
+
+    private static DumperOptions newDumperOptions()
+    {
+        try
+        {
+            DumperOptions options = new DumperOptions();
+            // Text must stay text on read-back: the default style writes a string with a control
+            // character as !!binary, which the reader returns as bytes.
+            options.setNonPrintableStyle(DumperOptions.NonPrintableStyle.ESCAPE);
+            return options;
+        } catch (NoSuchMethodError | NoClassDefFoundError e)
+        {
+            throw YamlProducer.snakeYamlTooOld(e);
+        }
     }
 
     /**
