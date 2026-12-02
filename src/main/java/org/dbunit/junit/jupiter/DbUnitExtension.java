@@ -348,6 +348,9 @@ public class DbUnitExtension implements BeforeAllCallback, BeforeEachCallback,
      * suppressed, so JUnit still reports the original failure as the cause. Reimplementing
      * that precedence here would only risk getting it wrong.
      *
+     * <p>JUnit runs it after a failed {@code beforeTestExecution()} as well, with that failure as
+     * the execution exception, so a before step that failed is cleaned up and not verified.
+     *
      * @param context The extension context for the test method.
      * @throws Exception If the after-test steps fail.
      */
@@ -371,9 +374,10 @@ public class DbUnitExtension implements BeforeAllCallback, BeforeEachCallback,
      * ran. JUnit Jupiter skips {@link #afterTestExecution(ExtensionContext)} once a
      * {@code @BeforeEach} method fails, yet an {@code IDatabaseConnection}
      * parameter on that very method may already have opened a connection for the stored
-     * {@link AnnotatedTestExecutor}; nothing else would ever close it. This callback always runs
-     * for a test the extension was registered on, and does nothing when
-     * {@link #afterTestExecution(ExtensionContext)} already released the connection.
+     * {@link AnnotatedTestExecutor}; nothing else would ever close it. JUnit runs this callback
+     * for every test that starts executing, also after a failed {@code beforeEach()} callback,
+     * and skips it only for a test that never started, which has no executor to release. It does
+     * nothing when {@link #afterTestExecution(ExtensionContext)} already released the connection.
      *
      * @param context The extension context for the test method.
      * @throws Exception If closing the connection fails.

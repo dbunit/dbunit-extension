@@ -378,7 +378,8 @@ public class MultiDataSourcePrepAndExpectedTestCase
 
     // Only an AssertionError reliably means the verify step failed - a checked exception (e.g. a
     // DataSetException from a malformed dataset) could equally have come from cleanupData(), so
-    // it is labelled generically rather than guessed wrong.
+    // it is labelled generically rather than guessed wrong. An AssertionError from the cleanup,
+    // such as one a tester's listener throws, is labelled verifyData as well.
     private static String phaseOf(final boolean verifyData, final Throwable failure)
     {
         if (!verifyData)

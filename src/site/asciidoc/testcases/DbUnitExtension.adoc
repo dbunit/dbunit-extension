@@ -286,7 +286,10 @@ one there would hand out an already-closed connection, or leak a
 freshly-opened one nothing would ever close. The same timing catches a
 direct `databaseTester.getConnection()` call in an `@AfterEach` body: on a
 fixed-connection tester it returns the connection this extension just
-closed; on a fresh-connection tester (`JdbcDatabaseTester`) it opens one
+closed, unless the tester's listener is the no-op one or the test case keeps
+its connection open, which leaves it open for its owner (see
+link:annotations.html#connection-ownership[Who Closes the Connection]); on a
+fresh-connection tester (`JdbcDatabaseTester`) it opens one
 nothing will close. Do post-test database work in the `@Test` method itself,
 or in an `@AfterEach` that fully owns its own connection. The injected
 `IDatabaseConnection` is managed for the test's duration and

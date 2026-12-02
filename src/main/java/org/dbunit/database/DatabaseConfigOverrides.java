@@ -43,7 +43,10 @@ import org.dbunit.database.DatabaseConfig.ConfigProperty;
  *
  * <p>Only the first value seen for a property on a given {@link DatabaseConfig} is remembered, so
  * applying the same values to a connection several times in one test, as the lifecycle does each
- * time it retrieves the connection, still restores what was there before the first.
+ * time it retrieves the connection, still restores what was there before the first. On a
+ * connection the lifecycle retrieves, that is the value the tester's operation listener set in
+ * {@code connectionRetrieved()}, which runs first, so {@link #restore()} leaves the listener's own
+ * changes in place, as they always were.
  *
  * <p>Applying a value that does not suit its property would read a boolean such as {@code yes}
  * as {@code false}, which turns the feature off without a word, and fail on an integer that is

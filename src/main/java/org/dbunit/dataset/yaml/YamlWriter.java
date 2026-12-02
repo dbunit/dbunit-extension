@@ -88,11 +88,22 @@ class YamlWriter
     private Writer _out;
     private boolean _useFlowStyle;
 
+    /**
+     * Creates a writer that writes block style YAML to {@code out}.
+     *
+     * @param out The writer to write the dataset to.
+     */
     public YamlWriter(Writer out)
     {
         this(out, false);
     }
 
+    /**
+     * Creates a writer that writes YAML to {@code out} in the given style.
+     *
+     * @param out The writer to write the dataset to.
+     * @param useFlowStyle Whether to write flow style YAML instead of block style.
+     */
     public YamlWriter(Writer out, boolean useFlowStyle)
     {
         RequiredLibrary.SNAKEYAML.requireUnchecked(YamlWriter.class);
@@ -100,11 +111,24 @@ class YamlWriter
         this._useFlowStyle = useFlowStyle;
     }
 
+    /**
+     * Sets the style of the YAML that {@link #write(IDataSet)} writes.
+     *
+     * @param useFlowStyle Whether to write flow style YAML instead of block style.
+     */
     public void setUseFlowStyle(boolean useFlowStyle)
     {
         this._useFlowStyle = useFlowStyle;
     }
 
+    /**
+     * Writes every table of {@code dataSet} as a YAML mapping from table name to rows, with each
+     * value written as the class Javadoc describes: a date or time as JDBC escape text, so the
+     * file reads back as the same day and time in any time zone.
+     *
+     * @param dataSet The dataset to write.
+     * @throws DataSetException If reading the dataset fails.
+     */
     public void write(IDataSet dataSet) throws DataSetException
     {
         LinkedHashMap<String, List<LinkedHashMap<String, Object>>> dataSetAsMap = dataSetAsMap(dataSet);

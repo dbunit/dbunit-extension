@@ -16,7 +16,7 @@ link:../apidocs/org/dbunit/MultiDataSourcePrepAndExpectedTestCase.html[MultiData
 wraps an ordered `{dataSourceName -> PrepAndExpectedTestCase}` map of delegates - normally one
 link:../apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase] per
 data source - and runs the same prep -> steps -> verify -> cleanup lifecycle, fanning setup and
-teardown out to every delegate through each delegate's own `preTest`/`postTest`, while running the
+teardown out to every involved delegate through each delegate's own `preTest`/`postTest`, while running the
 test steps *exactly once*. It does not implement `PrepAndExpectedTestCase` itself: that
 interface's singular accessors and lifecycle methods have no honest answer for N data sources. It
 is a peer type with a parallel, map-keyed API, plus a `getTestCase(name)` escape hatch to one

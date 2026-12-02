@@ -67,6 +67,10 @@ public class PrepAndExpectedTestData
      * Verifies no tables, loads no prep data, and expects no data. The shared
      * constant for a scenario that needs none of the three, replacing a separate
      * empty constant per type.
+     *
+     * <p>An empty {@code prepOnly()} is equal to {@code NONE} but is not that instance, so
+     * {@link MultiDataSourcePrepAndExpectedTestCase}, which skips a data source mapped to the
+     * {@code NONE} instance itself, still opens that data source's connection and cleans it up.
      */
     public static final PrepAndExpectedTestData NONE = new PrepAndExpectedTestData(
             NO_VERIFY_TABLE_DEFINITIONS, NO_DATA_FILES, NO_DATA_FILES);
@@ -111,6 +115,10 @@ public class PrepAndExpectedTestData
     /**
      * Creates an instance that loads the given prep data files and does nothing
      * else - verifies no tables and expects no data.
+     *
+     * <p>An empty {@code prepOnly()} is equal to {@code NONE} but is not that instance, so
+     * {@link MultiDataSourcePrepAndExpectedTestCase}, which skips a data source mapped to the
+     * {@code NONE} instance itself, still opens that data source's connection and cleans it up.
      *
      * @param prepDataFiles The prep data files (as classpath resources) to load
      *            and insert as seed data.

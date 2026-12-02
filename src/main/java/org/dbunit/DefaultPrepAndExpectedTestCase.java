@@ -1376,6 +1376,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * both already ran cleanupData(), without verifying the row count check
      * baseline again, which that cleanupData() already used. Without a
      * baseline, which {@link #setUp()} does not take, it verifies no row count.
+     * With a teardown operation other than {@code NONE}, that second clean up
+     * acquires the connection again, which
+     * {@link org.dbunit.database.connection.ClosedFixedConnectionWarning} counts
+     * as the tester's next test, so that warning can come in the first test.
      */
     @Override
     protected void tearDown() throws Exception
