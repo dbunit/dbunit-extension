@@ -80,9 +80,12 @@ link:../datacomparisons/valuecomparer.html[ValueComparer Comparison]) — you co
 map once on the `VerifyTableDefinition` instead of calling
 `Assertion.assertWithValueComparer()` yourself for each table.
 
-Expected-table/VerifyTableDefinition count check:: Before verifying, it confirms every
-table in the expected dataset has a corresponding `VerifyTableDefinition`, failing fast
-on a forgotten one instead of silently skipping verification for that table — see
+Expected-table/VerifyTableDefinition count check:: Before verifying, it confirms that
+there are at least as many `VerifyTableDefinition` instances as tables in the expected
+dataset. When there are fewer, it fails fast and names the expected tables that have none,
+instead of silently skipping verification for them. A definition that names a table missing
+from the expected dataset fails at the verification. With as many definitions as tables the
+names are not compared, so a definition repeated in place of a forgotten one is not caught — see
 link:../properties.html#allowverifytabledefinitionexpectedtablecountmismatch[the
 property] to relax this if a mismatch is intentional.
 
