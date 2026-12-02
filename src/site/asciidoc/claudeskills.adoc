@@ -31,7 +31,9 @@ Install what the skills you use need:
 * *Python*, for the helper scripts.
 * *Git* 2.40 or later for the commit squash review, and a Bash shell, such as Git Bash on
   Windows, for the shell scripts.
-* The *GitHub CLI* (`gh`), signed in, for the skills that read or change GitHub.
+* The *GitHub CLI* (`gh`), signed in, for the skills that read or change GitHub. The issue
+  status review also needs the `read:project` scope, and the `project` scope to change a
+  project Status: `gh auth refresh -h github.com -s read:project,project`.
 * *Docker*, running, to verify against the server databases. See
   link:integrationtests.html[Integration Tests].
 * The *JDK* that link:building.html[Building] names.
@@ -50,8 +52,8 @@ Two environment variables hold per-machine settings. Set them under `"env"` in
 ----
 
 `DBUNIT_PLANS_DIR`:: The folder, outside the repository, for the documents the skills
-write: findings plans and commit squash analyses. When it is unset, the skills that write
-one ask where to put it.
+write: findings plans, commit squash analyses and issue status reviews. When it is unset,
+the skills that write one ask where to put it.
 
 `DBUNIT_JDK8_HOME`:: A JDK 8 for the Java 8 check of a code review. When it is unset, the
 review skips that check and says so.
@@ -60,8 +62,9 @@ review skips that check and says so.
 == What the Skills Leave to You
 
 The skills prepare work and stop before the steps that others see. None of them pushes.
-Rewriting a branch's history happens only after you ask for or approve it. Where a choice
-changes behavior, the skill explains the options and waits for your decision.
+Changing issue status and rewriting a branch's history happen only after you ask for or
+approve them. Where a choice changes behavior, the skill explains the options and waits
+for your decision.
 
 Review what a skill produced before you push it. You are responsible for the commits and
 comments that go out under your name.
@@ -94,12 +97,23 @@ You can say: a base other than the point where the branch left `main`, and after
 analysis, the groups to apply. +
 Example: "review this branch for squash candidates".
 
+`dbunit-review-issues-status`:: Compares the commits that reference GitHub issues with
+each issue's state, milestone, assignee, type, labels, project Status and linked pull
+request, and writes a review of the differences. It changes GitHub only for the rows you
+approve. +
+You can say: a base release or a branch, and after the review, the rows to apply, by
+issue number or milestone. Without them, it takes the newest `X.Y.0` release as the base
+and checks the current branch. +
+Example: "check the issue status before the release".
+
 [#how-they-fit-together]
 == How They Fit Together
 
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
 * *Before a merge:* `dbunit-review-commits-squash` tidies the history.
+* *Around a release:* `dbunit-review-issues-status` reconciles issues and milestones. See
+  link:releasing.html[Releasing].
 
 [#helper-agents]
 == Helper Agents
