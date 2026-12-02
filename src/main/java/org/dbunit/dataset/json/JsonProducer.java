@@ -44,6 +44,8 @@ import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.stream.DefaultConsumer;
 import org.dbunit.dataset.stream.IDataSetConsumer;
 import org.dbunit.dataset.stream.IDataSetProducer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
@@ -85,6 +87,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 public class JsonProducer implements IDataSetProducer
 {
+    private static final Logger log = LoggerFactory.getLogger(JsonProducer.class);
+
     private static final IDataSetConsumer EMPTY_CONSUMER = new DefaultConsumer();
 
     private IDataSetConsumer _consumer = EMPTY_CONSUMER;
@@ -92,7 +96,8 @@ public class JsonProducer implements IDataSetProducer
     private final boolean _autoCloseInputStream;
 
     /**
-     * Creates a producer that reads from the given file.
+     * Creates a producer that reads from the given file, closing the stream it opens on the file
+     * once it has produced the dataset, whether or not producing succeeded.
      *
      * @param file The JSON file to read.
      * @throws IOException If the file cannot be opened.
@@ -123,7 +128,14 @@ public class JsonProducer implements IDataSetProducer
         return Files.newInputStream(file.toPath());
     }
 
-    private JsonProducer(final InputStream inputStream, final boolean autoCloseInputStream)
+    /**
+     * Creates a producer that reads from the given stream.
+     *
+     * @param inputStream The stream containing JSON dataset data.
+     * @param autoCloseInputStream Whether the producer closes {@code inputStream} once it has
+     *            produced the dataset, which it does for a stream it opened itself.
+     */
+    JsonProducer(final InputStream inputStream, final boolean autoCloseInputStream)
     {
         RequiredLibrary.JACKSON.requireUnchecked(JsonProducer.class);
         this._inputStream = inputStream;
@@ -136,6 +148,10 @@ public class JsonProducer implements IDataSetProducer
         _consumer = consumer;
     }
 
+    /**
+     * Reads the document and tells the consumer of each table and row. The producer closes a
+     * stream it opened itself, for a {@link File}, afterward, whether or not producing succeeded.
+     */
     @Override
     public void produce() throws DataSetException
     {
@@ -159,6 +175,30 @@ public class JsonProducer implements IDataSetProducer
         catch (final IOException e)
         {
             throw new DataSetException("Error reading JSON dataset", e);
+        }
+        finally
+        {
+            closeInputStreamIfOwned();
+        }
+    }
+
+    /**
+     * Closes a stream the producer opened itself. The parser closes it too when producing gets
+     * that far, and a second close does nothing.
+     */
+    private void closeInputStreamIfOwned()
+    {
+        if (!_autoCloseInputStream)
+        {
+            return;
+        }
+        try
+        {
+            _inputStream.close();
+        }
+        catch (final IOException e)
+        {
+            log.debug("Could not close the JSON input stream", e);
         }
     }
 
