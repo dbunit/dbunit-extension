@@ -271,7 +271,9 @@ itself, unless the annotation is declared on a base class, an interface or the
 enclosing class of a nested class, or on an inherited test method, in another
 package: the path then names a file next to that class. An annotation found
 through a composed annotation counts as declared by the class carrying the
-composed annotation.
+composed annotation. A path is written in dbUnit's syntax, not in Spring's: a
+`classpath:` prefix, as `@Sql` takes it, is not understood, so write
+`classpath:datasets/prep.xml` as `/datasets/prep.xml`.
 
 A `@TestFactory` method is one test to the listener, as it is to `DbUnitExtension`: Spring calls
 the listener once for the factory, not for each dynamic test, so it sets the method up before the

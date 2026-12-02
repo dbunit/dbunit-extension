@@ -1196,6 +1196,12 @@ inherited test method, in another package: the path then names a file next to th
 class.
 |===
 
+These rules are dbUnit's own path syntax, not Spring's resource syntax. A Spring prefix such as
+`classpath:`, `classpath*:` or `file:` is not understood: the path counts as relative, so
+`classpath:datasets/prep.xml` fails, as no file is named `/<package>/classpath:datasets/prep.xml`.
+What Spring reads as `classpath:datasets/prep.xml` is `/datasets/prep.xml` here, a path from the
+root of the classpath, and `dataSetBaseDir` takes the same form.
+
 `dataSetBaseDir` exists because the dominant real-world idiom is a shared
 directory constant concatenated onto every file name:
 
