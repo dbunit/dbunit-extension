@@ -17,6 +17,7 @@ dbunit.properties
 .aider*
 !.aider.conf.yml
 !.aiderignore
+.claude/settings.local.json
 .jackknife
 
 # maven-release-plugin working files (see src/site/asciidoc/releasing.adoc)

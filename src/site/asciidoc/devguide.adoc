@@ -45,6 +45,9 @@ specific database, in an IDE, or against every supported database at once.
 
 link:releasing.html[Releasing]:: The maintainer-facing release procedure.
 
+link:claudeskills.html[Claude Code Skills]:: The optional project skills that help with
+the recurring maintenance work.
+
 [#discussions]
 == Discussions and Questions
 

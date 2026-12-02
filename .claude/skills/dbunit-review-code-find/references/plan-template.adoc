@@ -1,0 +1,89 @@
+= Code Review Findings and Fix Plan <N>: <one-line scope, e.g. `<branch>` from `<base>`, or "Considered TODO Rows 4, 5 and 14">
+:toc: macro
+:toclevels: 2
+:sectanchors:
+
+[cols="1h,4"]
+|===
+|Repository |https://github.com/dbunit/dbunit-extension
+|Branch |`<branch>` at `<head sha>` (equal to `origin/<branch>`, or "local, not pushed"), not merged to `main`
+|Range under review |`<base>..<head>`, <n> commits, <n> files. Focus, as asked: <areas>. Since plan <N-1>'s head (`<sha>`): <what changed, or "autosquashed only">.
+|Source |(Row re-check mode, instead of Range.) The rows chosen, named by their number in the feature-rows list, their line in the TODO document and their anchor, and why the maintainer chose them.
+|Review |Main session (<model>). Say how the candidates were drawn (code, pages, probes, mutation sweep first; the considered tables searched only afterwards, with the row counts searched). *Read in full at the head:* <classes and pages>. *Read in part:* <class (`:from-to`)>. *Not read:* <what, and which earlier plans covered it>. Each helper `path:line` a finding rests on was re-read in the source.
+|Tests at the head |What ran, on which copy (`git archive <sha>`), with counts. Or "Not run as a suite" and what was compiled for the probes. Or "Plan <N-1>'s verification at its squashed tip, whose tree is the head's: <counts>."
+|Reproductions |`<plan name>-probes` next to this file. `python -I <probes folder>/run_probe.py --build <compiled git archive copy> --probe <probes folder>/<Probe>.java`. Add `--classes <path>/dbunit-<prev>.jar` for the released baseline. +
+One line per probe: `<Probe>.java` (F<n>: what it shows). The output is in `probe-results.txt`.
+|Result |<n> findings: <counts by severity>. One sentence per finding with its recommended option and how it is committed. Everything else checked was clean or already a considered row (see <<considered>>).
+|Review date |<YYYY-MM-DD>
+|===
+
+toc::[]
+
+== Instructions for the processing agent
+
+* Work in the repository root. Check that `git status` shows only untracked local files and that `<branch>` is at `<head sha>`. If the branch was rewritten since, find the commits below by subject. Work on that branch, never on `main`. Make a backup branch first.
+* *Decisions.* Findings with *Needs maintainer decision: No* are implemented as written. For the others, recommend the marked option and implement nothing until the maintainer has chosen. Implement an option marked "keep" by recording `No action` in the summary.
+* *Verdicts.* *CONFIRMED* means a scratch program, a test run or a mutation run reproduced it at the head. *CODE TRACE* means it was read from the source, not run. *RECORD* means a gap in the records or a choice an earlier processing made, not a fault in the code.
+* *Issues.* A finding in released code gets a GitHub issue, which is outward-facing: create it only once the maintainer has chosen an option that needs it. Copy labels, type and assignee from a sibling issue; use the milestone of the next minor release, not the version in `changes.xml`. Without triage rights, write the issue text into the finding's Processed paragraph for the maintainer to file. Unreleased code gets no issue and no `changes.xml` action.
+* Write each new test first and watch it fail on the unfixed code (or on the mutant named in its finding), then pass on the fixed code.
+* Commit messages, test names, AssertJ `.as()` messages, Javadoc and docs follow the repo `CLAUDE.md`. The working tree is CRLF: keep each file's line endings.
+* *Commit placement* is in each finding's *Commit as* row. A fixup must apply where its target sits: dry-run the autosquash in a scratch worktree (`GIT_SEQUENCE_EDITOR=true git -c rerere.enabled=false rebase --autosquash main`), check that the tree equals the tip's, and compile and run the touched test classes at each rewritten target.
+* *Before reporting the commits clean*, run the unit suite, `SiteAsciiDocTest`, `javadoc:javadoc` (without `-q`), checkstyle (`-Dcheckstyle.config.location=checkstyle.xml`), rerun the probes on a compiled copy of the fixed tree, and run the ITs the change touches on every database profile when it touches JDBC, SQL or type handling.
+* Do not change the considered tables on the strength of this plan alone. The <<considered>> bullets marked *no action* are checks this plan ran and found clean; they stay in this plan and go into neither table. Only open ones become TODO rows.
+* Line numbers refer to the files at `<head sha>`.
+* Keep the Status column of the Summary current as each item lands (`TODO`, `Doing`, `Partial Done`, `Done <hash>`, `No action`), and add a flat `== Processing log`, one bullet per finding.
+* Do not push and do not open a pull request unless told to.
+
+== Summary
+
+[cols="1,1,2,6,2,2",options="header"]
+|===
+|# |Severity |Area |Finding |Decision |Status
+|<<f1,F1>> |Low |<area (`Class`)> |<the claim in one sentence, with the visible symptom> |No |TODO
+|<<f2,F2>> |Very Low |<area> |<claim> |Yes (A or B) |TODO
+|===
+
+== Findings
+
+[#f1]
+=== F1: <The claim as a sentence: what goes wrong, for whom>
+
+[cols="1h,4"]
+|===
+|Severity |<Level> (<why this level: what the user loses, and what it takes to hit it>)
+|Verdict |CONFIRMED (`<Probe>.java` at `<head sha>` on H2, with <n> controls) / CODE TRACE / RECORD
+|Category |bug / design / usability / docs / test gap (<one phrase>)
+|Location |`src/main/java/...java:<from>-<to>` (`method()`, what it does), and the docs pages that state the rule.
+|Introduced by |`<sha>` "<subject>" (branch commit) / on `main` since <version> (`<sha>`, issue <n>).
+|Commit as |`fixup!` of `<sha>` "<subject>" / `amend!` of ... / an ordinary `<type>(<scope>)` commit, as `main` owns the lines. Say how it was decided: the owners of the changed lines from `git blame` at the head, and that no later commit inserts next to them. Unreleased: no issue, no `changes.xml` action. Released: an issue and a `changes.xml` action at the bottom of the release's list.
+|Needs maintainer decision |No. / Yes: A (recommended), B or C.
+|===
+
+*Problem.* What happens today, with a concrete example a user would write.
+
+*Evidence.* The probe, its controls, and its output lines.
+
+*Fix.* (No decision needed.) Exact edits by file and line, and the docs and Javadoc wording. Keep the other lines of each changed paragraph byte-identical where the wrap allows.
+
+*Option A (recommended): <short name>.* What changes, what the user gets, what it costs.
+
+*Option B: <short name>.* Same shape, with its good and bad.
+
+*Tests.* Test class, method names in `test<Method>_<State>_<Outcome>` form, the AssertJ `.as()` message, and what must fail before the fix.
+
+*Checked by the review* (optional): what the review already ran on a scratch copy with the fix applied.
+
+[#considered]
+== Considered and not reported
+
+Each candidate was checked against the considered TODO and DONE tables (say the search terms for each finding, and the nearest row that is not it).
+
+* *no action: <the check>* (`<Probe>.java` / traced, not probed). What was found, and why it is not a finding. Mark it *row* if it is open work that belongs in the TODO table.
+* *Duplicate of the TODO row `<anchor>`*: not raised again, unless there is new evidence, which is said.
+
+[#helpers]
+== Helpers
+
+(Only if helpers ran.) The read-only agents, what each was asked, calls and minutes, and what came of it. Say which findings came from probes and sweeps and which from the helpers.
+
+*Mutation sweep* (if run): mutants, killed, survived, and the second pass of the survivors. `mutsweep-report.txt` in the probes folder lists each.
