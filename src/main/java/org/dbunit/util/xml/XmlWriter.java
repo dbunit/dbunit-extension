@@ -99,9 +99,9 @@ public class XmlWriter
     public static final Charset DEFAULT_CHARSET = StandardCharsets.UTF_8;
 
     /**
-     * Substituted in {@link #escapeXml(String, boolean)} for a code point
-     * that XML 1.0 cannot represent at all, such as a control character or
-     * an unpaired surrogate.
+     * Substituted in written text and CDATA for a code point that XML 1.0
+     * cannot represent at all, such as a control character or an unpaired
+     * surrogate.
      */
     private static final String REPLACEMENT_CHARACTER =
             String.valueOf((char) 0xFFFD);
@@ -550,6 +550,11 @@ public class XmlWriter
     /**
      * Write out a chunk of CDATA. This helper method surrounds the passed in
      * data with the CDATA tag.
+     * <p>
+     * As in {@link #writeText(String)}, it writes U+FFFD in place of a code
+     * point that XML 1.0 cannot hold, such as a form feed or an unpaired
+     * surrogate, and logs a warning that lists the code points it replaced,
+     * since a CDATA section cannot escape them.
      *
      * @param cdata
      *            of CDATA text.
@@ -562,6 +567,7 @@ public class XmlWriter
 
         closeOpeningTag();
 
+        cdata = replaceCodePointsXmlCannotHold(cdata);
         final boolean hasAlreadyEnclosingCdata =
                 cdata.startsWith(CDATA_START) && cdata.endsWith(CDATA_END);
 
@@ -711,7 +717,7 @@ public class XmlWriter
      * https://svn.apache.org/repos/asf/webservices/xmlrpc/branches/
      * XMLRPC_1_2_BRANCH/src/java/org/apache/xmlrpc/XmlWriter.java
      *
-     * @param str
+     * @param text
      *            The string to be escaped
      * @param literally
      *            If the writer should be literally on the given value which
@@ -719,14 +725,14 @@ public class XmlWriter
      *            them. Mainly preserves newlines and carriage returns.
      * @return The escaped string
      */
-    private String escapeXml(final String str, final boolean literally)
+    private String escapeXml(final String text, final boolean literally)
     {
-        logger.debug("escapeXml(str={}, literally={}) - start", str,
+        logger.debug("escapeXml(text={}, literally={}) - start", text,
                 Boolean.toString(literally));
 
+        final String str = replaceCodePointsXmlCannotHold(text);
         final int strLength = str.length();
         StringBuilder buffer = null;
-        List<Integer> replacedCodePoints = null;
         int last = 0;
         int index = 0;
 
@@ -736,29 +742,16 @@ public class XmlWriter
             final int charCount = Character.charCount(codePoint);
 
             String replacement;
-            if (!isValidXmlChar(codePoint))
+            if (charCount == 1)
             {
-                // Not representable in XML 1.0 at all (control characters
-                // other than tab/LF/CR, 0xFFFE/0xFFFF, unpaired surrogates):
-                // substitute the replacement character rather than emitting
-                // it raw or as a numeric entity, both of which would be
-                // unparseable.
-                replacement = REPLACEMENT_CHARACTER;
-                if (replacedCodePoints == null)
-                {
-                    replacedCodePoints = new ArrayList<>();
-                }
-                replacedCodePoints.add(codePoint);
-            } else if (charCount == 1)
-            {
-                // Valid BMP code point: markup entities, or pass through raw
+                // BMP code point: markup entities, or pass through raw
                 // (still routed through convertCharacterToEntity so existing
                 // subclass overrides keep taking effect).
                 replacement = convertCharacterToEntity((char) codePoint, literally);
             } else
             {
-                // Valid supplementary code point: no markup character is
-                // outside the BMP, so it always passes through raw.
+                // Supplementary code point: no markup character is outside
+                // the BMP, so it always passes through raw.
                 replacement = null;
             }
 
@@ -778,13 +771,6 @@ public class XmlWriter
             index += charCount;
         }
 
-        if (replacedCodePoints != null)
-        {
-            logger.warn(
-                    "escapeXml replaced {} code point(s) not representable in XML 1.0 with the U+FFFD replacement character: {}",
-                    replacedCodePoints.size(), replacedCodePoints);
-        }
-
         // nothing found, just return source
         if (last == 0)
         {
@@ -796,6 +782,57 @@ public class XmlWriter
             buffer.append(str, last, strLength);
         }
 
+        return buffer.toString();
+    }
+
+    /**
+     * Replaces each code point that XML 1.0 cannot hold at all (control
+     * characters other than tab, line feed and carriage return, U+FFFE,
+     * U+FFFF and unpaired surrogates) with U+FFFD, and logs a warning that
+     * lists the code points it replaced. Neither a raw character nor a
+     * numeric entity of such a code point would parse, in text or in CDATA.
+     *
+     * @param text
+     *            The text to check.
+     * @return The text with each such code point replaced, or the text
+     *         itself when it holds none.
+     */
+    private String replaceCodePointsXmlCannotHold(final String text)
+    {
+        final int length = text.length();
+        StringBuilder buffer = null;
+        List<Integer> replacedCodePoints = null;
+        int last = 0;
+        int index = 0;
+
+        while (index < length)
+        {
+            final int codePoint = text.codePointAt(index);
+            final int charCount = Character.charCount(codePoint);
+            if (!isValidXmlChar(codePoint))
+            {
+                if (buffer == null)
+                {
+                    buffer = new StringBuilder(length);
+                    replacedCodePoints = new ArrayList<>();
+                }
+                buffer.append(text, last, index);
+                buffer.append(REPLACEMENT_CHARACTER);
+                replacedCodePoints.add(codePoint);
+                last = index + charCount;
+            }
+            index += charCount;
+        }
+
+        if (buffer == null)
+        {
+            return text;
+        }
+
+        logger.warn(
+                "XmlWriter replaced {} code point(s) not representable in XML 1.0 with the U+FFFD replacement character: {}",
+                replacedCodePoints.size(), replacedCodePoints);
+        buffer.append(text, last, length);
         return buffer.toString();
     }
 
