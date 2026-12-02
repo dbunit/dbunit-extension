@@ -87,6 +87,18 @@ Example: "process findings plan 12 per your recommendations".
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
 
+[#helper-agents]
+== Helper Agents
+
+Three read-only agents in `.claude/agents/` run on a small, fast model. The review skills
+use them to locate things, and check what they report before relying on it.
+
+`search`:: Maps where things live and how files relate.
+
+`grep`:: Finds every use or mention of a name, including stale ones.
+
+`docs`:: Quotes the official API reference of a library for a named version.
+
 [#changing-a-skill]
 == Changing a Skill
 
