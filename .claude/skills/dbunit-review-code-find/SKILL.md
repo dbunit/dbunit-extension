@@ -130,9 +130,18 @@ Give the plan's path and a short summary table. Then, for each finding that need
 
 The plan's option text is shorthand, so the maintainer needs this explanation to decide.
 
-## Helpers (optional)
+## Helpers
 
-Read-only helper agents can sweep a `git archive` snapshot plus `scripts/flatdiff.py` lists. They don't have a shell. Spawn them only when the user asks, since each one starts cold and costs tokens. Re-read every `path:line` a helper reports before relying on it.
+Start the three read-only helper agents of `.claude/agents/`, which run on Haiku, unless the user says not to:
+* `search` maps where things live and how files relate;
+* `grep` finds every use of a name, and its near misses;
+* `docs` quotes the official API reference for a named version.
+
+They have no shell, so give them a `git archive` snapshot and their inputs as files: `git diff --name-status` of the range, the `scripts/flatdiff.py` lists, and the questions. Start them in the background, then probe while they work.
+
+Keep each to two or three narrow questions; a long list makes them slow. Ask `grep` for fragment families, not only exact names: its near-miss section is where stale wording turns up. Ask `docs` to compare docs sentences with the code's behavior; that is where it finds real errors.
+
+They locate; they don't judge. Re-read every `path:line` a helper reports before relying on it, and say in the plan's Helpers section what each one found.
 
 ## What this skill does not do
 
