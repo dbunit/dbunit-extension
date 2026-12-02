@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -984,6 +985,62 @@ class DefaultPrepAndExpectedTestCaseTest
         secondConnection.verify();
         firstConnection.setExpectedCloseCalls(1);
         firstConnection.verify();
+    }
+
+    @Test
+    void testSetDatabaseTester_closeOfTheReplacedConnectionThrowsSQLException_logsItAndReplacesTheTester()
+            throws Exception
+    {
+        final SQLException closeFailure = new SQLException("close failed");
+        final DefaultPrepAndExpectedTestCase swapping = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(
+                        configured(new CloseFailingDatabaseConnection(closeFailure))));
+        swapping.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        final IDatabaseTester newTester = new DefaultDatabaseTester(makeDatabaseConnection());
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(DefaultPrepAndExpectedTestCase.class);
+        try
+        {
+            swapping.setDatabaseTester(newTester);
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("An exception from closing the replaced tester's connection is logged,"
+                            + " not thrown, as the connection is being discarded either way.")
+                    .singleElement()
+                    .satisfies(event -> assertThat(event.getThrowableProxy().getMessage())
+                            .isEqualTo("close failed"));
+        } finally
+        {
+            stopCapturingLogOf(DefaultPrepAndExpectedTestCase.class, appender);
+        }
+        assertThat(swapping.getDatabaseTester()).as("The swap completes.").isSameAs(newTester);
+    }
+
+    @Test
+    void testSetDatabaseTester_closeOfTheReplacedConnectionThrowsAnError_replacesTheTesterThenThrowsIt()
+            throws Exception
+    {
+        final AssertionError closeFailure = new AssertionError("close was not expected");
+        final DefaultPrepAndExpectedTestCase swapping = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(
+                        configured(new CloseFailingDatabaseConnection(closeFailure))));
+        swapping.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        final IDatabaseConnection newConnection = makeDatabaseConnection();
+        final IDatabaseTester newTester = new DefaultDatabaseTester(newConnection);
+
+        final Throwable thrown = catchThrowable(() -> swapping.setDatabaseTester(newTester));
+
+        assertThat(thrown)
+                .as("An Error from the close, such as a verifying test double's, must still"
+                        + " reach the caller.")
+                .isSameAs(closeFailure);
+        assertThat(swapping.getDatabaseTester())
+                .as("The swap completes before the Error is thrown, as the other closes go on"
+                        + " with the steps after a close that fails.")
+                .isSameAs(newTester);
+        assertThat(swapping.getReusableConnection())
+                .as("The next step acquires its connection from the new tester.")
+                .isSameAs(newConnection);
     }
 
     @Test
@@ -4952,13 +5009,21 @@ class DefaultPrepAndExpectedTestCaseTest
 
     protected IDatabaseConnection makeDatabaseConnection() throws Exception
     {
+        return configured(new MockDatabaseConnection());
+    }
+
+    /**
+     * Sets up {@code mockDbConnection} as {@link #makeDatabaseConnection()} sets up the one it
+     * makes.
+     */
+    private <T extends MockDatabaseConnection> T configured(final T mockDbConnection)
+            throws Exception
+    {
         final MockStatementFactory mockStatementFactory =
                 new MockStatementFactory();
         final IBatchStatement mockBatchStatement = new MockBatchStatement();
         mockStatementFactory.setupStatement(mockBatchStatement);
 
-        final MockDatabaseConnection mockDbConnection =
-                new MockDatabaseConnection();
         mockDbConnection.setupConnection(mockConnection);
         mockDbConnection.setupStatementFactory(mockStatementFactory);
         // the supported case: an autocommit connection. Individual tests
@@ -4970,5 +5035,30 @@ class DefaultPrepAndExpectedTestCaseTest
                 true);
 
         return mockDbConnection;
+    }
+
+    /**
+     * A connection whose {@code close()} counts the call and then throws the given failure,
+     * whether an {@link SQLException} or an {@link Error}.
+     */
+    private static class CloseFailingDatabaseConnection extends MockDatabaseConnection
+    {
+        private final Throwable closeFailure;
+
+        CloseFailingDatabaseConnection(final Throwable closeFailure)
+        {
+            this.closeFailure = closeFailure;
+        }
+
+        @Override
+        public void close() throws SQLException
+        {
+            super.close();
+            if (closeFailure instanceof SQLException)
+            {
+                throw (SQLException) closeFailure;
+            }
+            throw (Error) closeFailure;
+        }
     }
 }
