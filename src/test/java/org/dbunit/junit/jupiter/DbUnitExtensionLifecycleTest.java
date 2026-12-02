@@ -474,6 +474,45 @@ class DbUnitExtensionLifecycleTest
     }
 
     @Test
+    void testAfterTestExecution_cleanupThrowsAfterPassingTest_reportsTheCleanupFailure()
+    {
+        PassingTestThenCleanupFailsSample.testCase = new RecordingPrepAndExpectedTestCase();
+        final RuntimeException cleanupFailure =
+                new RuntimeException("cleanup failure after a passing test");
+        PassingTestThenCleanupFailsSample.testCase.postTestFailure = cleanupFailure;
+
+        final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(PassingTestThenCleanupFailsSample.class)).execute();
+
+        results.testEvents().assertStatistics(stats -> stats.started(1).failed(1));
+        assertThat(reportedFailureOf(results))
+                .as("A cleanup that fails after a passing test must fail the test with that"
+                        + " failure, not let it pass.")
+                .isSameAs(cleanupFailure);
+    }
+
+    @Test
+    void testAfterTestExecution_classicPathOnTearDownThrowsAfterPassingTest_reportsTheTearDownFailure()
+    {
+        final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(PassingTestThenTearDownFailsSample.class)).execute();
+
+        results.testEvents().assertStatistics(stats -> stats.started(1).failed(1));
+        assertThat(reportedFailureOf(results))
+                .as("An onTearDown() that throws after a passing test must fail the test with"
+                        + " that failure, not let it pass.")
+                .hasMessage(PassingTestThenTearDownFailsSample.TEAR_DOWN_FAILURE);
+    }
+
+    private static Throwable reportedFailureOf(final EngineExecutionResults results)
+    {
+        final Event failedEvent = results.testEvents().failed().stream().findFirst()
+                .orElseThrow(() -> new AssertionError("Expected one failed test event."));
+        return failedEvent.getRequiredPayload(TestExecutionResult.class).getThrowable()
+                .orElseThrow(() -> new AssertionError("Expected a reported throwable."));
+    }
+
+    @Test
     void testBeforeTestExecution_injectedTestCaseGivenItsLoaderByABeforeEachWithAConnection_runsTheTest()
     {
         LoaderGivenByABeforeEachWithAConnectionSample.testCase =
@@ -986,6 +1025,45 @@ class DbUnitExtensionLifecycleTest
         void testFailsThenCleanupAlsoFails()
         {
             fail("intentional test failure");
+        }
+    }
+
+    @DbUnitTest
+    static class PassingTestThenCleanupFailsSample
+    {
+        static RecordingPrepAndExpectedTestCase testCase;
+
+        @DbUnitTestCase
+        PrepAndExpectedTestCase injected = testCase;
+        IDatabaseTester databaseTester = new CallLoggingTester(new ArrayList<>());
+
+        @Test
+        @DbUnitExpected("expected.xml")
+        void testPasses()
+        {
+            // The test passes; its cleanup is what fails.
+        }
+    }
+
+    @ExtendWith(DbUnitExtension.class)
+    static class PassingTestThenTearDownFailsSample
+    {
+        static final String TEAR_DOWN_FAILURE = "intentional teardown failure after a passing test";
+
+        IDatabaseTester databaseTester = new CallLoggingTester(new ArrayList<>())
+        {
+            @Override
+            public void onTearDown() throws Exception
+            {
+                super.onTearDown();
+                throw new Exception(TEAR_DOWN_FAILURE);
+            }
+        };
+
+        @Test
+        void testPasses()
+        {
+            // The test passes; its onTearDown() is what fails.
         }
     }
 
