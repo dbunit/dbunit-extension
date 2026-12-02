@@ -48,6 +48,7 @@ import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
+import org.dbunit.dataset.stream.DefaultConsumer;
 import org.dbunit.dataset.stream.StreamingDataSet;
 import org.dbunit.dataset.xml.FlatXmlProducer;
 import org.xml.sax.InputSource;
@@ -653,6 +654,30 @@ class JsonDataSetTest extends AbstractDataSetTest
 
         assertThat(trackedIn.closed)
                 .as("JsonDataSet(InputStream) must not close the caller-supplied stream.").isFalse();
+    }
+
+    @Test
+    void testProduce_streamTheProducerOwnsAndTheConsumerFailsAtTheStart_stillClosesIt()
+    {
+        final InputStream in = new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8));
+        final TrackedCloseInputStream trackedIn = new TrackedCloseInputStream(in);
+        final JsonProducer producer = new JsonProducer(trackedIn, true);
+        final DataSetException startFailure = new DataSetException("start failed");
+        producer.setConsumer(new DefaultConsumer()
+        {
+            @Override
+            public void startDataSet() throws DataSetException
+            {
+                throw startFailure;
+            }
+        });
+
+        assertThatThrownBy(producer::produce).isSameAs(startFailure);
+
+        assertThat(trackedIn.closed)
+                .as("A stream the producer opened itself must be closed when producing fails"
+                        + " before the parser that would close it exists.")
+                .isTrue();
     }
 
     private static final class TrackedCloseInputStream extends FilterInputStream
