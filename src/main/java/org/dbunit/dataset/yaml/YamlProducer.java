@@ -36,8 +36,8 @@ import org.slf4j.LoggerFactory;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.Constructor;
 import org.yaml.snakeyaml.constructor.DuplicateKeyException;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.Mark;
 import org.yaml.snakeyaml.error.MarkedYAMLException;
 import org.yaml.snakeyaml.error.YAMLException;
@@ -65,6 +65,11 @@ import java.util.regex.Pattern;
 /**
  * {@link IDataSetProducer} that parses a YAML dataset document and streams
  * table/row events.
+ *
+ * <p>The producer reads YAML's standard tags only, such as {@code !!str}, {@code !!int},
+ * {@code !!timestamp} and {@code !!binary}. A global tag that names a Java class, such as
+ * {@code !!java.lang.StringBuilder}, fails the read with a {@link DataSetException} on every
+ * SnakeYAML version, where SnakeYAML 1.x would create an object of that class.
  *
  * @author Björn Beskow
  * @version $Revision$ $Date$
@@ -157,11 +162,12 @@ public class YamlProducer implements IDataSetProducer
         }
 
         /**
-         * A {@link Constructor} that records the root node of the document it constructs, the
-         * first node it constructs, so that a mapping can be told to be the root by its node,
-         * wherever in the text the root starts.
+         * A {@link SafeConstructor} that records the root node of the document it constructs,
+         * the first node it constructs, so that a mapping can be told to be the root by its node,
+         * wherever in the text the root starts. It constructs YAML's standard tags only, so a
+         * global tag fails the read on SnakeYAML 1.x as on 2.x.
          */
-        private static final class RootRecordingConstructor extends Constructor
+        private static class RootRecordingConstructor extends SafeConstructor
         {
             private Node _root;
 
