@@ -252,6 +252,40 @@ class YamlProducerTest
                 .hasMessageContaining("COLUMN0");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"TEST_TABLE:\n  - COLUMN0: row0\nTEST_TABLE:\n  - COLUMN0: row1\n",
+            "  TEST_TABLE:\n  - COLUMN0: row0\n  TEST_TABLE:\n  - COLUMN0: row1\n",
+            "--- {TEST_TABLE: [{COLUMN0: row0}], TEST_TABLE: [{COLUMN0: row1}]}\n"})
+    void testProduce_tableNamedTwice_throwsAmbiguousTableNameException(final String document)
+    {
+        final YamlProducer producer = new YamlProducer(stream(document));
+        producer.setConsumer(new RecordingConsumer());
+
+        assertThatThrownBy(producer::produce)
+                .as("A key the root mapping names twice is a table named twice, wherever the"
+                        + " root starts, at column 0, indented or as a flow mapping after ---.")
+                .isInstanceOf(AmbiguousTableNameException.class)
+                .hasMessageContaining("TEST_TABLE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TEST_TABLE: [\n{COLUMN0: row0,\n COLUMN0: row1}\n]\n",
+            "  TEST_TABLE:\n  - COLUMN0: row0\n    COLUMN0: row1\n"})
+    void testProduce_columnNamedTwiceInARowThatStartsAtAnyColumn_throwsDataSetExceptionThatIsNoAmbiguousTableName(
+            final String document)
+    {
+        final YamlProducer producer = new YamlProducer(stream(document));
+        producer.setConsumer(new RecordingConsumer());
+
+        assertThatThrownBy(producer::produce)
+                .as("A key a row names twice is a column named twice, also when the row starts"
+                        + " at column 0 or the root is indented.")
+                .isInstanceOf(DataSetException.class)
+                .isNotInstanceOf(AmbiguousTableNameException.class)
+                .hasMessageContaining("COLUMN0")
+                .hasMessageContaining("a column is named once in a row");
+    }
+
     @Test
     void testProduce_laterRowSpellsAColumnInAnotherCase_producesOneColumn() throws Exception
     {
