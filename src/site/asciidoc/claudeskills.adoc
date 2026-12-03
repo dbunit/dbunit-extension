@@ -62,15 +62,23 @@ review skips that check and says so.
 == What the Skills Leave to You
 
 The skills prepare work and stop before the steps that others see. None of them pushes.
-Changing issue status and rewriting a branch's history happen only after you ask for or
-approve them. Where a choice changes behavior, the skill explains the options and waits
-for your decision.
+Creating an issue, changing issue status and rewriting a branch's history happen only
+after you ask for or approve them. Where a choice changes behavior, the skill explains the
+options and waits for your decision.
 
 Review what a skill produced before you push it. You are responsible for the commits and
 comments that go out under your name.
 
 [#issues-and-ci]
 == Issues and CI
+
+`dbunit-issue-create`:: Prepares a GitHub issue the way link:github/issues.html[Issues]
+describes: checks that a bug is in released code, searches for duplicates, writes the
+body, takes labels, type and assignee from a similar issue, and sets the milestone. It
+shows a dry run and creates the issue only after you approve it. +
+You can say: the problem or feature, and optionally a similar issue to copy from, an
+assignee and a milestone. The milestone defaults to the next minor release. +
+Example: "create an issue for the flaky export test".
 
 `dbunit-ci-diagnose`:: Explains a red or suspicious run of the
 link:github/continuousintegration.html[build workflow]: summarizes every job, names the
