@@ -128,7 +128,7 @@ Jackson older than 2.15 sets none of these limits.
 
 dbUnit depends on https://github.com/FasterXML/jackson[Jackson] to read/write JSON
 files, but marks it `optional` so projects that don't use `JsonDataSet` don't pull
-it in. Add it yourself to use this format:
+it in. Add it yourself to use this format, in version 2.9.4 or later:
 
 [source,xml]
 ----
