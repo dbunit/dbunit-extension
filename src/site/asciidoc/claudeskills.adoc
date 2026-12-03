@@ -80,6 +80,13 @@ You can say: the problem or feature, and optionally a similar issue to copy from
 assignee and a milestone. The milestone defaults to the next minor release. +
 Example: "create an issue for the flaky export test".
 
+`dbunit-issue-work`:: Takes one issue from investigation to a verified local commit. It
+collects the issue's history, checks that it is still real, reproduces it, and presents
+the root cause and the options. After you choose, it fixes it test first. It stops before
+any push or pull request. +
+You can say: the issue number. +
+Example: "work on issue 1047".
+
 `dbunit-ci-diagnose`:: Explains a red or suspicious run of the
 link:github/continuousintegration.html[build workflow]: summarizes every job, names the
 cause of each failure from the repository's known failure signatures, reproduces a failing
@@ -136,6 +143,7 @@ Example: "check the issue status before the release".
 [#how-they-fit-together]
 == How They Fit Together
 
+* *An issue:* `dbunit-issue-create` files it, and `dbunit-issue-work` fixes it.
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
 * *Before a merge:* `dbunit-review-rules` checks the commits against the rules, and
