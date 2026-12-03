@@ -107,6 +107,9 @@
       <action dev="jeffjensen" type="fix" issue="1062" system="github" due-to="jeffjensen">
           Fix reading a table without a primary key failing when FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY is on and a column has a type the database cannot order by, such as a PostgreSQL json column (could not identify an ordering operator for type json), a SQL Server text, ntext, image, xml, geography or geometry column, or an Oracle LONG or LONG RAW column (ORA-00997): the read now orders only by the columns whose data type is orderable, which a new DataType.isOrderable() says; CLOB and BLOB columns and these vendor types are not.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1063" system="github" due-to="jeffjensen">
+          Fix JsonDataSet failing to read any JSON dataset with a NoSuchMethodError on jackson-databind older than 2.11, as it created its parser with the ObjectMapper.createParser(InputStream) of 2.11: it now creates the parser through the mapper's JsonFactory, so reading works with Jackson 2.9.4 and later, the version the JSON dataset page now states.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
