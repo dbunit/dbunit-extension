@@ -65,14 +65,7 @@ Follow the commit rules of `CLAUDE.md`. They cover message format, fixups, atomi
 
 **Messages.** When fixups make a target's message untrue, add one `amend!` per target, created after that target's last fixup. It holds the full new message after its `amend! <subject>` line and keeps the original trailers. Commit with `git commit -F <message file>`. Stage an explicit file list per commit, and run `git status` before each commit.
 
-**Issues.** Only released code gets an issue (check with `git tag --contains <owner>`). Create it only once the maintainer has chosen an option that needs one. Creating an issue with labels, a milestone and an assignee needs triage rights on `dbunit/dbunit-extension`; check with `gh api repos/dbunit/dbunit-extension --jq .permissions`.
-* **With triage rights:**
-  * Copy labels, type and assignee from a sibling issue: `gh issue view <n> --json labels,assignees,milestone,issueType`.
-  * The milestone is the next minor release, not the `changes.xml` SNAPSHOT version. Look up its number with `gh api repos/dbunit/dbunit-extension/milestones`.
-  * Create the issue with `gh api repos/dbunit/dbunit-extension/issues -X POST -F "body=@<file>" -F milestone=<n> -f type=Bug -f 'labels[]=...' -f 'assignees[]=...' -f 'title=...'`.
-* **Without triage rights:** write the title, body and suggested labels into the finding's *Processed* paragraph for the maintainer to file, and leave `Refs:` and the `changes.xml` issue number for later.
-* Write the body in Problem / Steps to reproduce / Actual result / Expected result form, about the committed code only, with no bare `@names`.
-* A placeholder "reuse me" action in `changes.xml` reserves an issue number. Repurpose it instead of creating a new issue.
+**Issues.** Only released code gets an issue. Create it only once the maintainer has chosen an option that needs one, with the `dbunit-issue-create` skill: it checks that the code is released, searches for duplicates, takes the labels, type and assignee from a sibling issue, sets the milestone, and points out a reserved REUSE ME number to repurpose. Without triage rights, or when the maintainer does not approve the dry run, write the title, body and suggested labels into the finding's *Processed* paragraph for the maintainer to file, and leave `Refs:` and the `changes.xml` issue number for later.
 
 ## 5. Verify, in proportion
 
