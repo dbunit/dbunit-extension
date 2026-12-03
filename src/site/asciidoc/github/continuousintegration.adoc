@@ -56,6 +56,17 @@ a user's project runs the dbUnit jar:
 
 The flow style layout test is left out, as it pins the text of SnakeYAML 2's layout.
 
+In the same way, it runs the JSON tests with jackson-databind 2.9.4, the oldest version that
+the link:../datasets/json.html[JSON] page promises:
+
+[source,bash]
+----
+./mvnw surefire:test -DjacksonDatabindVersion=2.9.4 -DargLine= "-Dtest=org.dbunit.dataset.json.*Test,IsActualEqualToExpectedJsonValueComparerTest,!JsonDataSetTest#testConstructor_missingComma_throwsDataSetExceptionNamingTheLineAndColumn"
+----
+
+The test of the line and column of a parse failure is left out, as Jackson 2.9.4 counts the
+column one further.
+
 [#what-ci-does-not-cover]
 == What CI Does Not Cover
 
