@@ -116,6 +116,9 @@ Write a dataset:
 JsonDataSet.write(dataSet, new FileOutputStream("dataset.json"));
 ----
 
+`JsonDataSet.write(dataSet, OutputStream)` writes UTF-8, which cannot hold an unpaired surrogate,
+so it writes `?` in its place; `write(dataSet, Writer)` hands the text to the `Writer` as it is.
+
 A JSON document is read whatever the length of its values: dbUnit lifts the limit that Jackson
 2.15 and later set on the length of a string, such as the Base64 text of a large BLOB that
 `JsonDataSet.write()` wrote, because a dataset is a fixture of the test's own project. The limit
