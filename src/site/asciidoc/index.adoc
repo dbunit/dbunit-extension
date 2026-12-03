@@ -55,6 +55,13 @@ We will gladly help you as needed with your ideas and contributions and look to 
 // the link:https://github.com/dbunit/dbunit-extension/issues?q=is%3Aissue+milestone%3A3.5.1%20type%3ABug[bug list]
 // for the snapshot contents (and subsequent updates).
 
+|TBD
+|Release 3.5.4 available.
+Refer to the link:changes.html#a3.5.4[changes report],
+the link:https://github.com/dbunit/dbunit-extension/issues?q=is%3Aissue+milestone%3A3.5.4%20type%3AFeature[feature list], and
+the link:https://github.com/dbunit/dbunit-extension/issues?q=is%3Aissue+milestone%3A3.5.4%20type%3ABug[bug list]
+for the release contents.
+
 |2026-11-17
 |Release 3.5.3 available.
 It has DefaultPrepAndExpectedTestCase verification fixes
