@@ -58,7 +58,7 @@ Make design and usability explicit angles, not only bugs. Look for:
 
 Read the classes earlier reviews dwelt on too, last if needed. In row re-check mode, re-read each row's code at the head. A row's facts and line numbers go stale; say so when they have moved, and say so when a probe disproves the row.
 
-Pick sweeps from `references/sweeps.md` to fit the range. Usually that means a round trip for any reader or writer change, a mutation sweep for new rules, and EngineTestKit probes for lifecycle code.
+Pick sweeps from `references/sweeps.md` to fit the range. Usually that means a round trip for any reader or writer change, a mutation sweep for new rules, and EngineTestKit probes for lifecycle code. Always run the rules check of the `dbunit-review-rules` skill on the range; its ERROR hits are findings too.
 
 ## 4. Prove every behavioral claim
 
