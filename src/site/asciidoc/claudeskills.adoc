@@ -86,6 +86,14 @@ You can say: the plan, and the findings and options to process, such as "per you
 recommendations". It asks for a choice that is missing. +
 Example: "process findings plan 12 per your recommendations".
 
+`dbunit-review-rules`:: Checks a commit range against the written rules: commit messages
+and placement, `changes.xml` entries, Java and test conventions, site AsciiDoc traps and
+line endings. It reports and changes nothing unless you ask. +
+You can say: a branch or pull request, another base, and "for a merge" (or `--strict`),
+which makes leftover `fixup!`, `amend!` and `squash!` commits errors instead of notes.
+Without them, it checks the current branch since `main`. +
+Example: "do the commits on this branch follow the rules?"
+
 [#branch-and-issue-upkeep]
 == Branch and Issue Upkeep
 
@@ -111,7 +119,8 @@ Example: "check the issue status before the release".
 
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
-* *Before a merge:* `dbunit-review-commits-squash` tidies the history.
+* *Before a merge:* `dbunit-review-rules` checks the commits against the rules, and
+  `dbunit-review-commits-squash` tidies the history.
 * *Around a release:* `dbunit-review-issues-status` reconciles issues and milestones. See
   link:releasing.html[Releasing].
 
@@ -131,5 +140,6 @@ use them to locate things, and check what they report before relying on it.
 == Changing a Skill
 
 Skills are source files: change them on a branch and commit them like any other change,
-with `ai` as the commit scope. See link:commits.html[Commit Requirements].
+with `ai` as the commit scope. See link:commits.html[Commit Requirements]. After a change
+to the `check_rules.py` script of `dbunit-review-rules`, run its `test_check_rules.py`.
 Update this page when you add or remove a skill, or change what one does.
