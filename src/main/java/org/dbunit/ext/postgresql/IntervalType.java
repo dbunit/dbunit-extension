@@ -28,6 +28,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.AbstractDataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 
@@ -68,6 +69,10 @@ public class IntervalType extends AbstractDataType {
     }
 
     public Object typeCast(Object arg0) throws TypeCastException {
+        if (arg0 == null || arg0 == ITable.NO_VALUE)
+        {
+            return null;
+        }
         return arg0.toString();
     }
 

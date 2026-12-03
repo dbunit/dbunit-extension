@@ -29,6 +29,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.AbstractDataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.slf4j.Logger;
@@ -98,7 +99,11 @@ public class GenericEnumType extends AbstractDataType {
      */
     public Object typeCast(Object arg0) throws TypeCastException
     {
-        return arg0 == null ? null : arg0.toString();
+        if (arg0 == null || arg0 == ITable.NO_VALUE)
+        {
+            return null;
+        }
+        return arg0.toString();
     }
 
     private Object getEnum(Object value, Connection connection) throws TypeCastException {

@@ -13,6 +13,11 @@
   </properties>
 
   <body>
+    <release version="3.5.4-SNAPSHOT" date="TBD" description="Vendor data type fixes: compare a full XML cell with no value as null">
+      <action dev="jeffjensen" type="fix" issue="1061" system="github" due-to="jeffjensen">
+          Fix the vendor data types of the PostgreSQL extension (ArrayType, CitextType, GenericEnumType, GeometryType, InetType, IntervalType, JsonType, UuidType) and of the MSSQL extension (DateTimeOffsetType, UniqueIdentifierType) comparing a full XML cell with no value (the none element) as a value instead of as null, so it never matched a database null, or failing to parse it; GeometryType, IntervalType and UniqueIdentifierType also no longer throw a NullPointerException for null.
+      </action>
+    </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
       <action dev="jeffjensen" type="fix" issue="1006" system="github" due-to="jeffjensen">
