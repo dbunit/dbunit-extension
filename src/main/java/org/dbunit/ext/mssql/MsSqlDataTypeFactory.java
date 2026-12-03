@@ -23,10 +23,14 @@ package org.dbunit.ext.mssql;
 import java.sql.Types;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Locale;
+import java.util.Objects;
 
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.DataTypeException;
 import org.dbunit.dataset.datatype.DefaultDataTypeFactory;
+import org.dbunit.dataset.datatype.StringDataType;
+import org.dbunit.dataset.datatype.UuidAwareBytesDataType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,6 +65,30 @@ public class MsSqlDataTypeFactory extends DefaultDataTypeFactory
     public static final int NTEXT_MSSQL_2005 = -16;
 
     /**
+     * Data type for MS SQL Server <code>text</code>, <code>ntext</code> and <code>xml</code>
+     * columns, which SQL Server cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType UNORDERABLE_LONGVARCHAR =
+            new StringDataType("LONGVARCHAR", Types.LONGVARCHAR, false);
+    /**
+     * Data type for MS SQL Server <code>image</code> columns, which SQL Server cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType UNORDERABLE_LONGVARBINARY =
+            new UuidAwareBytesDataType("LONGVARBINARY", Types.LONGVARBINARY, false);
+    /**
+     * Data type for MS SQL Server <code>geography</code> and <code>geometry</code> columns,
+     * which SQL Server cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType UNORDERABLE_VARBINARY =
+            new UuidAwareBytesDataType("VARBINARY", Types.VARBINARY, false);
+
+    /**
      * @see org.dbunit.dataset.datatype.IDbProductRelatable#getValidDbProducts()
      */
     public Collection getValidDbProducts()
@@ -80,6 +108,23 @@ public class MsSqlDataTypeFactory extends DefaultDataTypeFactory
             {
                 return new UniqueIdentifierType();
             }
+        }
+
+        // The JDBC type codes of these columns are shared with columns SQL Server can order by.
+        final String lowerCaseTypeName = Objects.toString(sqlTypeName, "").toLowerCase(Locale.ROOT);
+        switch (lowerCaseTypeName)
+        {
+            case "text":
+            case "ntext":
+            case "xml":
+                return UNORDERABLE_LONGVARCHAR;
+            case "image":
+                return UNORDERABLE_LONGVARBINARY;
+            case "geography":
+            case "geometry":
+                return UNORDERABLE_VARBINARY;
+            default:
+                break;
         }
 
         switch(sqlType) {

@@ -65,6 +65,8 @@ public class BytesDataType extends AbstractDataType
     private static final Pattern inputPattern =
             Pattern.compile("^\\[(.*?)](.*)");
 
+    private final boolean orderable;
+
     /**
      * Constructs a data type with the given SQL type mapping.
      *
@@ -73,7 +75,23 @@ public class BytesDataType extends AbstractDataType
      */
     public BytesDataType(final String name, final int sqlType)
     {
+        this(name, sqlType, true);
+    }
+
+    /**
+     * Constructs a data type with the given SQL type mapping, which a database can or cannot
+     * order by.
+     *
+     * @param name the data type name.
+     * @param sqlType the {@link java.sql.Types} constant this data type maps to.
+     * @param orderable whether a database can order rows by a column of this type, which
+     *            {@link #isOrderable()} returns.
+     * @since 3.5.4
+     */
+    public BytesDataType(final String name, final int sqlType, final boolean orderable)
+    {
         super(name, sqlType, byte[].class, false);
+        this.orderable = orderable;
     }
 
     /**
@@ -165,6 +183,12 @@ public class BytesDataType extends AbstractDataType
 
     ////////////////////////////////////////////////////////////////////////////
     // DataType class
+
+    @Override
+    public boolean isOrderable()
+    {
+        return orderable;
+    }
 
     /**
      * Casts the given value into a byte[] using different strategies. Note that

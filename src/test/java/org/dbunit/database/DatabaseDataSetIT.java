@@ -38,6 +38,7 @@ import org.dbunit.dataset.filter.DefaultColumnFilter;
 import org.dbunit.dataset.filter.ITableFilterSimple;
 import org.dbunit.ext.oracle.OracleBlobDataType;
 import org.dbunit.ext.oracle.OracleClobDataType;
+import org.dbunit.ext.postgresql.JsonType;
 import org.dbunit.util.QualifiedTableName;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -252,6 +253,25 @@ class DatabaseDataSetIT extends AbstractDataSetTest
         final String sql =
                 DatabaseDataSet.getSelectStatement(schemaName, metaData, null, true);
         assertThat(sql).as("select statement").isEqualTo(expected);
+    }
+
+    @Test
+    void testGetSelectStatement_withNoPrimaryKeyJsonColumnAndSortFeatureEnabled_excludesJsonFromOrderBy()
+            throws Exception
+    {
+        final String schemaName = "schema";
+        final String tableName = "table";
+        final Column[] columns = new Column[] {new Column("c1", DataType.UNKNOWN),
+                new Column("json_col", new JsonType("json")),
+                new Column("jsonb_col", new JsonType("jsonb")),};
+        final String expected =
+                "select c1, json_col, jsonb_col from schema.table order by c1, jsonb_col";
+
+        final ITableMetaData metaData = new DefaultTableMetaData(tableName, columns);
+        final String sql =
+                DatabaseDataSet.getSelectStatement(schemaName, metaData, null, true);
+        assertThat(sql).as("A json column has no ordering operator; a jsonb column has one.")
+                .isEqualTo(expected);
     }
 
     @Test

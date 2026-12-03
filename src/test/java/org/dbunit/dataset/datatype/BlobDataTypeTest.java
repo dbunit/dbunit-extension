@@ -100,4 +100,12 @@ class BlobDataTypeTest
         inOrder.verify(mockedResultSet).getBlob(columnIndex);
         inOrder.verify(mockedResultSet).wasNull();
     }
+
+    @Test
+    void testIsOrderable_newInstance_returnsFalse()
+    {
+        assertThat(new BlobDataType().isOrderable())
+                .as("A large object column cannot be ordered by.")
+                .isFalse();
+    }
 }

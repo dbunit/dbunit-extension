@@ -21,13 +21,21 @@
 package org.dbunit.ext.oracle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.sql.Types;
 
+import org.dbunit.Assertion;
+import org.dbunit.dataset.Column;
+import org.dbunit.dataset.DataSetException;
+import org.dbunit.dataset.DefaultTable;
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.AbstractDataTypeFactoryTest;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.IDataTypeFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * @author Manuel Laflamme
@@ -189,6 +197,69 @@ class OracleDataTypeFactoryTest extends AbstractDataTypeFactoryTest
         final DataType actual =
                 createFactory().createDataType(sqlType, sqlTypeName);
         assertThat(actual).as("type").isSameAs(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, LONG", "-4, LONG RAW"})
+    void testCreateDataType_longAndLongRaw_isNotOrderable(final int sqlType,
+            final String sqlTypeName) throws Exception
+    {
+        final DataType actual = createFactory().createDataType(sqlType, sqlTypeName);
+
+        assertThat(actual.isOrderable())
+                .as("Oracle refuses a %s column in an ORDER BY, so the sort-all order must"
+                        + " leave it out.", sqlTypeName)
+                .isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, LONG, LONGVARCHAR", "-4, LONG RAW, LONG RAW"})
+    void testCreateDataType_longAndLongRaw_keepsTheNameAndSqlType(final int sqlType,
+            final String sqlTypeName, final String expectedName) throws Exception
+    {
+        final DataType actual = createFactory().createDataType(sqlType, sqlTypeName);
+
+        assertThat(actual.toString())
+                .as("A %s column keeps its data type name.", sqlTypeName)
+                .isEqualTo(expectedName);
+        assertThat(actual.getSqlType())
+                .as("A %s column keeps its SQL type.", sqlTypeName)
+                .isEqualTo(sqlType);
+    }
+
+    @Test
+    void testCreateDataType_varchar2_isOrderable() throws Exception
+    {
+        final DataType actual = createFactory().createDataType(Types.VARCHAR, "VARCHAR2");
+
+        assertThat(actual.isOrderable())
+                .as("Oracle orders by a VARCHAR2 column, so the sort-all order must keep it.")
+                .isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"12, VARCHAR2", "2005, CLOB"})
+    void testCreateDataType_longColumn_comparesWithVarchar(final int otherSqlType,
+            final String otherSqlTypeName) throws Exception
+    {
+        final DataType longType = createFactory().createDataType(Types.LONGVARCHAR, "LONG");
+        final DataType otherType = createFactory().createDataType(otherSqlType, otherSqlTypeName);
+        final ITable expected = makeDocTable(longType, "text");
+        final ITable actual = makeDocTable(otherType, "text");
+
+        assertThatCode(() -> Assertion.assertEquals(expected, actual))
+                .as("An expected LONG column that cannot be sorted must still compare with a %s"
+                        + " column.", otherSqlTypeName)
+                .doesNotThrowAnyException();
+    }
+
+    private static ITable makeDocTable(final DataType dataType, final Object value)
+            throws DataSetException
+    {
+        final DefaultTable table =
+                new DefaultTable("DOCS", new Column[] {new Column("DOC", dataType)});
+        table.addRow(new Object[] {value});
+        return table;
     }
 
 }

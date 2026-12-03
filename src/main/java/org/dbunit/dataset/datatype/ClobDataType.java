@@ -74,4 +74,18 @@ public class ClobDataType extends StringDataType
 
         statement.setObject(column, typeCast(value), getSqlType());
     }
+
+    /**
+     * Returns {@code false}: many databases, Oracle among them, reject a
+     * character large object column in an {@code ORDER BY} clause. A vendor subclass, such as
+     * the Oracle one, returns the same.
+     *
+     * @return {@code false}.
+     * @since 3.5.4
+     */
+    @Override
+    public boolean isOrderable()
+    {
+        return false;
+    }
 }

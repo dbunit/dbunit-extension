@@ -52,7 +52,22 @@ public class BinaryStreamDataType extends BytesDataType
      */
     public BinaryStreamDataType(final String name, final int sqlType)
     {
-        super(name, sqlType);
+        this(name, sqlType, true);
+    }
+
+    /**
+     * Constructs a data type with the given SQL type mapping, which a database can or cannot
+     * order by.
+     *
+     * @param name the data type name.
+     * @param sqlType the {@link java.sql.Types} constant this data type maps to.
+     * @param orderable whether a database can order rows by a column of this type, which
+     *            {@link #isOrderable()} returns.
+     * @since 3.5.4
+     */
+    public BinaryStreamDataType(final String name, final int sqlType, final boolean orderable)
+    {
+        super(name, sqlType, orderable);
     }
 
     @Override

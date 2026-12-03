@@ -61,9 +61,17 @@ public class OracleDataTypeFactory extends DefaultDataTypeFactory
     /** Data type for Oracle <code>SDO_GEOMETRY</code> columns. */
     public static final DataType ORACLE_SDO_GEOMETRY_TYPE = new OracleSdoGeometryDataType();
 
-    /** Data type for Oracle <code>LONG RAW</code> columns. */
+    /** Data type for Oracle <code>LONG RAW</code> columns, which Oracle cannot order by. */
     public static final DataType LONG_RAW = new BinaryStreamDataType(
-            "LONG RAW", Types.LONGVARBINARY);
+            "LONG RAW", Types.LONGVARBINARY, false);
+
+    /**
+     * Data type for Oracle <code>LONG</code> columns, which Oracle cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType LONG =
+            new StringDataType("LONGVARCHAR", Types.LONGVARCHAR, false);
 
     /** Data type for Oracle <code>ROWID</code> columns. */
     public static final DataType ROWID_TYPE = new StringDataType("ROWID", Types.OTHER);
@@ -139,6 +147,12 @@ public class OracleDataTypeFactory extends DefaultDataTypeFactory
         if (LONG_RAW.toString().equals(sqlTypeName))
         {
             return LONG_RAW;
+        }
+
+        // LONG
+        if ("LONG".equals(sqlTypeName))
+        {
+            return LONG;
         }
 
         // BINARY_DOUBLE/BINARY_FLOAT

@@ -45,6 +45,8 @@ public class StringDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(StringDataType.class);
 
+    private final boolean orderable;
+
     /**
      * Creates a new <code>StringDataType</code>.
      *
@@ -53,11 +55,33 @@ public class StringDataType extends AbstractDataType
      */
     public StringDataType(final String name, final int sqlType)
     {
+        this(name, sqlType, true);
+    }
+
+    /**
+     * Constructs a data type with the given SQL type mapping, which a database can or cannot
+     * order by.
+     *
+     * @param name the data type name.
+     * @param sqlType the {@link java.sql.Types} constant this data type maps to.
+     * @param orderable whether a database can order rows by a column of this type, which
+     *            {@link #isOrderable()} returns.
+     * @since 3.5.4
+     */
+    public StringDataType(final String name, final int sqlType, final boolean orderable)
+    {
         super(name, sqlType, String.class, false);
+        this.orderable = orderable;
     }
 
     ////////////////////////////////////////////////////////////////////////////
     // DataType class
+
+    @Override
+    public boolean isOrderable()
+    {
+        return orderable;
+    }
 
     @Override
     public Object typeCast(final Object value) throws TypeCastException

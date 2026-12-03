@@ -88,4 +88,18 @@ public class BlobDataType extends BytesDataType
 
         statement.setObject(column, typeCast(value), super.getSqlType());
     }
+
+    /**
+     * Returns {@code false}: many databases, Oracle among them, reject a
+     * binary large object column in an {@code ORDER BY} clause. A vendor subclass, such as
+     * the Oracle one, returns the same.
+     *
+     * @return {@code false}.
+     * @since 3.5.4
+     */
+    @Override
+    public boolean isOrderable()
+    {
+        return false;
+    }
 }

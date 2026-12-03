@@ -198,4 +198,30 @@ class PostgresqlJsonIT
                         + " accepts and stores as the same document.")
                 .isEqualTo(OBJECT_MAPPER.readTree("[1,{\"x\":null}]"));
     }
+
+    @Test
+    void testGetTable_noPrimaryKeyJsonColumnAndSortAllColumns_readsTheRows() throws Exception
+    {
+        try (Statement stat = _connection.getConnection().createStatement())
+        {
+            stat.execute("INSERT INTO " + testTable + " VALUES (1, '{\"a\":1}', '{\"b\":2}')");
+        }
+        final DatabaseConfig config = _connection.getConfig();
+        config.setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
+                new PostgresqlDataTypeFactory());
+        config.setProperty(DatabaseConfig.FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY, true);
+        try
+        {
+            final ITable table = _connection.createDataSet().getTable(testTable);
+
+            assertThat(table.getRowCount())
+                    .as("The table has no primary key, so the read orders by every column"
+                            + " PostgreSQL can order by, which leaves out the json column.")
+                    .isEqualTo(1);
+        }
+        finally
+        {
+            config.setProperty(DatabaseConfig.FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY, false);
+        }
+    }
 }

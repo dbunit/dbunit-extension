@@ -120,4 +120,20 @@ class JsonTypeTest extends AbstractPostgresqlStringDataTypeTest
 
         verify(statement).setNull(1, Types.OTHER);
     }
+
+    @Test
+    void testIsOrderable_json_returnsFalse()
+    {
+        assertThat(new JsonType("json").isOrderable())
+                .as("PostgreSQL has no ordering operator for json.")
+                .isFalse();
+    }
+
+    @Test
+    void testIsOrderable_jsonb_returnsTrue()
+    {
+        assertThat(new JsonType("jsonb").isOrderable())
+                .as("PostgreSQL orders jsonb values.")
+                .isTrue();
+    }
 }
