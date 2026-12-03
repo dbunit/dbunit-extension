@@ -34,6 +34,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Types;
 
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -325,5 +326,13 @@ class ArrayTypeTest
                 () -> type.setSqlValue("{{1,2},{3,4}}", 1, statement))
                         .as("setSqlValue() should reject a multi-dimensional array literal.")
                         .isInstanceOf(TypeCastException.class);
+    }
+
+    @Test
+    void testTypeCast_noValue_returnsNull() throws TypeCastException
+    {
+        assertThat(new ArrayType("_int4").typeCast(ITable.NO_VALUE))
+                .as("typeCast(ITable.NO_VALUE) should return null, as for null.")
+                .isNull();
     }
 }

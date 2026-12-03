@@ -28,6 +28,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,5 +104,13 @@ class DateTimeOffsetTypeTest
     {
         assertThrows(TypeCastException.class, () -> type.typeCast(new Object()),
                 "Should not be possible to convert due to invalid string format");
+    }
+
+    @Test
+    void testTypeCast_noValue_returnsNull() throws TypeCastException
+    {
+        assertThat(type.typeCast(ITable.NO_VALUE))
+                .as("typeCast(ITable.NO_VALUE) should return null, as for null.")
+                .isNull();
     }
 }

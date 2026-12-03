@@ -1,6 +1,7 @@
 package org.dbunit.ext.postgresql;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.io.ByteArrayInputStream;
 import java.io.StringReader;
@@ -9,6 +10,7 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.Objects;
 
+import org.dbunit.Assertion;
 import org.dbunit.DatabaseEnvironment;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
@@ -19,6 +21,7 @@ import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.ReplacementDataSet;
 import org.dbunit.dataset.json.JsonDataSet;
 import org.dbunit.dataset.xml.FlatXmlDataSetBuilder;
+import org.dbunit.dataset.xml.XmlDataSet;
 import org.dbunit.operation.DatabaseOperation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -173,5 +176,26 @@ class PostgresqlJsonIT
                 .as("A JSON array cell reaches a jsonb column as JSON, which the database"
                         + " accepts and stores as the same document.")
                 .isEqualTo(OBJECT_MAPPER.readTree("[1,{\"x\":null}]"));
+    }
+
+    @Test
+    void testAssertEqualsByQuery_fullXmlNoneCells_matchDatabaseNulls() throws Exception
+    {
+        try (Statement stat = _connection.getConnection().createStatement())
+        {
+            stat.execute("INSERT INTO " + testTable + " VALUES (1, NULL, NULL)");
+        }
+        _connection.getConfig().setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
+                new PostgresqlDataTypeFactory());
+        // @formatter:off
+        final IDataSet expected = new XmlDataSet(new StringReader("<dataset>"
+                + "<table name=\"JSON_TEST\"><column>ID</column><column>DATA</column><column>DATA_B</column>"
+                + "<row><value>1</value><none/><none/></row></table></dataset>"));
+        // @formatter:on
+
+        assertThatCode(() -> Assertion.assertEqualsByQuery(expected, _connection,
+                "select * from " + testTable, "JSON_TEST", new String[0]))
+                        .as("A full XML cell with no value should equal a null json and jsonb value.")
+                        .doesNotThrowAnyException();
     }
 }

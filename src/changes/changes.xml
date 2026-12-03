@@ -226,6 +226,9 @@
       <action dev="jeffjensen" type="fix" issue="1060" system="github" due-to="jeffjensen">
           Fix JsonDataSet reporting a document that Jackson cannot parse, such as one with a missing comma or a comment, with the message Error reading JSON dataset alone, which a data file loader copies into its own, so the problem and where it is were only in the cause. The message now names Jackson's problem and its line and column, and the cause stays attached.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1061" system="github" due-to="jeffjensen">
+          Fix the vendor data types of the PostgreSQL extension (ArrayType, CitextType, GenericEnumType, GeometryType, InetType, IntervalType, JsonType, UuidType) and of the MSSQL extension (DateTimeOffsetType, UniqueIdentifierType) comparing a full XML cell with no value (the none element) as a value instead of as null, so it never matched a database null, or failing to parse it; GeometryType, IntervalType and UniqueIdentifierType also no longer throw a NullPointerException for null.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

@@ -30,8 +30,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
 
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.TypeCastException;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -63,12 +63,6 @@ class UniqueIdentifierTypeTest
         existingUuid = UUID.randomUUID();
     }
 
-    @AfterEach
-    protected void tearDown() throws Exception
-    {
-        verify(mockResultSet, times(1)).getString(anyInt());
-    }
-
     /**
      * Ensures that an exception occurs if the UUID value is invalid.
      *
@@ -83,6 +77,8 @@ class UniqueIdentifierTypeTest
         assertThrows(TypeCastException.class,
                 () -> uuidType.getSqlValue(1, mockResultSet),
                 "Method should have throw an exception");
+
+        verify(mockResultSet, times(1)).getString(anyInt());
     }
 
     /**
@@ -102,5 +98,21 @@ class UniqueIdentifierTypeTest
         assertThat(result).isEqualTo(existingUuid);
 
         verify(mockResultSet, times(1)).getString(anyInt());
+    }
+
+    @Test
+    void testTypeCast_null_returnsNull() throws TypeCastException
+    {
+        assertThat(uuidType.typeCast(null))
+                .as("typeCast(null) should return null.")
+                .isNull();
+    }
+
+    @Test
+    void testTypeCast_noValue_returnsNull() throws TypeCastException
+    {
+        assertThat(uuidType.typeCast(ITable.NO_VALUE))
+                .as("typeCast(ITable.NO_VALUE) should return null, as for null.")
+                .isNull();
     }
 }
