@@ -23,10 +23,14 @@ package org.dbunit.ext.mssql;
 import java.sql.Types;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Locale;
+import java.util.Objects;
 
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.DataTypeException;
 import org.dbunit.dataset.datatype.DefaultDataTypeFactory;
+import org.dbunit.dataset.datatype.StringDataType;
+import org.dbunit.dataset.datatype.UuidAwareBytesDataType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,6 +65,30 @@ public class MsSqlDataTypeFactory extends DefaultDataTypeFactory
     public static final int NTEXT_MSSQL_2005 = -16;
 
     /**
+     * Data type for MS SQL Server <code>text</code>, <code>ntext</code> and <code>xml</code>
+     * columns, which SQL Server cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType UNORDERABLE_LONGVARCHAR =
+            new UnorderableStringDataType("LONGVARCHAR", Types.LONGVARCHAR);
+    /**
+     * Data type for MS SQL Server <code>image</code> columns, which SQL Server cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType UNORDERABLE_LONGVARBINARY =
+            new UnorderableBytesDataType("LONGVARBINARY", Types.LONGVARBINARY);
+    /**
+     * Data type for MS SQL Server <code>geography</code> and <code>geometry</code> columns,
+     * which SQL Server cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType UNORDERABLE_VARBINARY =
+            new UnorderableBytesDataType("VARBINARY", Types.VARBINARY);
+
+    /**
      * @see org.dbunit.dataset.datatype.IDbProductRelatable#getValidDbProducts()
      */
     public Collection getValidDbProducts()
@@ -82,6 +110,23 @@ public class MsSqlDataTypeFactory extends DefaultDataTypeFactory
             }
         }
 
+        // The JDBC type codes of these columns are shared with columns SQL Server can order by.
+        final String lowerCaseTypeName = Objects.toString(sqlTypeName, "").toLowerCase(Locale.ROOT);
+        switch (lowerCaseTypeName)
+        {
+            case "text":
+            case "ntext":
+            case "xml":
+                return UNORDERABLE_LONGVARCHAR;
+            case "image":
+                return UNORDERABLE_LONGVARBINARY;
+            case "geography":
+            case "geometry":
+                return UNORDERABLE_VARBINARY;
+            default:
+                break;
+        }
+
         switch(sqlType) {
             case NCHAR: return DataType.CHAR; // nchar
             case NVARCHAR: return DataType.VARCHAR; // nvarchar
@@ -89,6 +134,34 @@ public class MsSqlDataTypeFactory extends DefaultDataTypeFactory
             case NTEXT_MSSQL_2005: return DataType.LONGVARCHAR; // ntext
             case DateTimeOffsetType.TYPE: return DATE_TIME_OFFSET_TYPE;
             default: return super.createDataType(sqlType, sqlTypeName);
+        }
+    }
+
+    private static class UnorderableStringDataType extends StringDataType
+    {
+        UnorderableStringDataType(final String name, final int sqlType)
+        {
+            super(name, sqlType);
+        }
+
+        @Override
+        public boolean isOrderable()
+        {
+            return false;
+        }
+    }
+
+    private static class UnorderableBytesDataType extends UuidAwareBytesDataType
+    {
+        UnorderableBytesDataType(final String name, final int sqlType)
+        {
+            super(name, sqlType);
+        }
+
+        @Override
+        public boolean isOrderable()
+        {
+            return false;
         }
     }
 }

@@ -61,9 +61,17 @@ public class OracleDataTypeFactory extends DefaultDataTypeFactory
     /** Data type for Oracle <code>SDO_GEOMETRY</code> columns. */
     public static final DataType ORACLE_SDO_GEOMETRY_TYPE = new OracleSdoGeometryDataType();
 
-    /** Data type for Oracle <code>LONG RAW</code> columns. */
-    public static final DataType LONG_RAW = new BinaryStreamDataType(
+    /** Data type for Oracle <code>LONG RAW</code> columns, which Oracle cannot order by. */
+    public static final DataType LONG_RAW = new UnorderableBinaryStreamDataType(
             "LONG RAW", Types.LONGVARBINARY);
+
+    /**
+     * Data type for Oracle <code>LONG</code> columns, which Oracle cannot order by.
+     *
+     * @since 3.5.4
+     */
+    public static final DataType LONG =
+            new UnorderableStringDataType("LONGVARCHAR", Types.LONGVARCHAR);
 
     /** Data type for Oracle <code>ROWID</code> columns. */
     public static final DataType ROWID_TYPE = new StringDataType("ROWID", Types.OTHER);
@@ -141,6 +149,12 @@ public class OracleDataTypeFactory extends DefaultDataTypeFactory
             return LONG_RAW;
         }
 
+        // LONG
+        if ("LONG".equals(sqlTypeName))
+        {
+            return LONG;
+        }
+
         // BINARY_DOUBLE/BINARY_FLOAT
         // Note that you have to configure your driver appropriate:
         // Oracle-specific property to support IEEE floating-point is enabled setting the following property
@@ -167,6 +181,34 @@ public class OracleDataTypeFactory extends DefaultDataTypeFactory
         }
 
         return super.createDataType(sqlType, sqlTypeName);
+    }
+
+    private static class UnorderableStringDataType extends StringDataType
+    {
+        UnorderableStringDataType(final String name, final int sqlType)
+        {
+            super(name, sqlType);
+        }
+
+        @Override
+        public boolean isOrderable()
+        {
+            return false;
+        }
+    }
+
+    private static class UnorderableBinaryStreamDataType extends BinaryStreamDataType
+    {
+        UnorderableBinaryStreamDataType(final String name, final int sqlType)
+        {
+            super(name, sqlType);
+        }
+
+        @Override
+        public boolean isOrderable()
+        {
+            return false;
+        }
     }
 }
 

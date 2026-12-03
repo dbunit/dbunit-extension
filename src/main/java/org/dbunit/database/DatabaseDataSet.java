@@ -40,8 +40,6 @@ import org.dbunit.dataset.ITableIterator;
 import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.NoSuchTableException;
 import org.dbunit.dataset.OrderedTableNameMap;
-import org.dbunit.dataset.datatype.BlobDataType;
-import org.dbunit.dataset.datatype.ClobDataType;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.filter.ITableFilterSimple;
 import org.dbunit.util.QualifiedTableName;
@@ -146,7 +144,7 @@ public class DatabaseDataSet extends AbstractDataSet
         Column[] sortColumns = primaryKeys;
         if (sortColumns.length == 0 && sortAllColumnsWhenNoPrimaryKey)
         {
-            sortColumns = nonLobColumns(columns);
+            sortColumns = orderableColumns(columns);
         }
 
         // select
@@ -187,29 +185,29 @@ public class DatabaseDataSet extends AbstractDataSet
     }
 
     /**
-     * Filters out CLOB/BLOB columns, which many databases (notably Oracle) reject in an
-     * {@code ORDER BY} clause. Checks by type rather than identity against {@link DataType#CLOB}/
-     * {@link DataType#BLOB} so vendor-specific LOB data types are also excluded, e.g. a
-     * {@code OracleDataTypeFactory}-produced column typed {@code OracleClobDataType} or
-     * {@code OracleBlobDataType}, neither of which equals the generic singleton.
+     * Filters out the columns whose data type a database cannot order by, as
+     * {@link DataType#isOrderable()} says: CLOB and BLOB columns, which many databases (notably
+     * Oracle) reject in an {@code ORDER BY} clause, including the vendor-specific LOB types that
+     * extend {@code ClobDataType} or {@code BlobDataType}, PostgreSQL {@code json} columns,
+     * SQL Server {@code text}, {@code ntext}, {@code image}, {@code xml}, {@code geography} and
+     * {@code geometry} columns, and Oracle {@code LONG} and {@code LONG RAW} columns.
      *
      * @param columns The columns to filter.
      * @return A new array containing every column from <code>columns</code> whose data type is
-     * not a {@link ClobDataType} or {@link BlobDataType}.
+     * orderable.
      */
-    private static Column[] nonLobColumns(Column[] columns)
+    private static Column[] orderableColumns(Column[] columns)
     {
-        List<Column> nonLobColumns = new ArrayList<Column>(columns.length);
+        List<Column> orderableColumns = new ArrayList<Column>(columns.length);
         for (int i = 0; i < columns.length; i++)
         {
             Column column = columns[i];
-            DataType dataType = column.getDataType();
-            if (!(dataType instanceof ClobDataType) && !(dataType instanceof BlobDataType))
+            if (column.getDataType().isOrderable())
             {
-                nonLobColumns.add(column);
+                orderableColumns.add(column);
             }
         }
-        return nonLobColumns.toArray(new Column[0]);
+        return orderableColumns.toArray(new Column[0]);
     }
 
     /**

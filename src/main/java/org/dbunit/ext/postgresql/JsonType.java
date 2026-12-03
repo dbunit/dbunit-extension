@@ -123,6 +123,19 @@ public class JsonType extends AbstractDataType
         return sqlTypeName;
     }
 
+    /**
+     * Returns whether PostgreSQL can order rows by a column of this type: {@code jsonb} has an
+     * ordering operator, {@code json} has none.
+     *
+     * @return {@code false} for {@code json}, {@code true} for {@code jsonb}.
+     * @since 3.5.4
+     */
+    @Override
+    public boolean isOrderable()
+    {
+        return !"json".equals(sqlTypeName);
+    }
+
     private Object getJson(final Object value, final Connection connection)
             throws TypeCastException
     {
