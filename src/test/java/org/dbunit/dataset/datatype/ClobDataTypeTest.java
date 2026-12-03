@@ -1,5 +1,7 @@
 package org.dbunit.dataset.datatype;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
@@ -30,5 +32,13 @@ public class ClobDataTypeTest
         final InOrder inOrder = Mockito.inOrder(mockedResultSet);
         inOrder.verify(mockedResultSet).getClob(columnIndex);
         inOrder.verify(mockedResultSet).wasNull();
+    }
+
+    @Test
+    void testIsOrderable_newInstance_returnsFalse()
+    {
+        assertThat(new ClobDataType().isOrderable())
+                .as("A large object column cannot be ordered by.")
+                .isFalse();
     }
 }

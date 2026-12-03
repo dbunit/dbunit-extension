@@ -214,6 +214,21 @@ public abstract class DataType
     public abstract boolean isDateTime();
 
     /**
+     * Returns whether a database can order rows by a column of this type. The select statement of
+     * a table without a primary key orders its rows by the orderable columns only when
+     * {@link org.dbunit.database.DatabaseConfig#FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY} is
+     * on. A type that a database rejects in an {@code ORDER BY} clause, such as a large object,
+     * returns {@code false}.
+     *
+     * @return {@code true}, unless a subclass returns {@code false}.
+     * @since 3.6.0
+     */
+    public boolean isOrderable()
+    {
+        return true;
+    }
+
+    /**
      * Returns the specified column value from the specified resultset object.
      *
      * @param column the column index to read, starting at 1.
