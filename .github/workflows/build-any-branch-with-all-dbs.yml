@@ -71,6 +71,12 @@ jobs:
       run: >-
         ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} surefire:test
         -DsnakeyamlVersion=1.26 -DargLine= -Dtest=YamlDataFileLoaderTest
+    # The same for Jackson 2.9.4, which the step that tests the JSON reader and writer against it
+    # resolves.
+    - name: Resolve Jackson 2.9.4 into the Maven cache
+      run: >-
+        ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} surefire:test
+        -DjacksonDatabindVersion=2.9.4 -DargLine= -Dtest=JsonDataFileLoaderTest
 
   oldest-supported-versions:
     # Waits for the unit test job so that it, not this job, saves the Maven cache that the jobs of
@@ -127,6 +133,19 @@ jobs:
       run: |
         ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean test-compile
         ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} surefire:test -DsnakeyamlVersion=1.26 -DargLine= "-Dtest=Yaml*Test,Yml*Test,YamlDataFileLoaderTest,!YmlWriterTest#testWriteFlow_withFlowStyleEnabled_writesFlowStyleOutput"
+    # The build compiles and tests against Jackson 2.22, but json.adoc promises 2.9.4 or later, the
+    # first jackson-core with the JsonParser.currentName() that JsonProducer calls. So run the JSON
+    # tests with jackson-databind 2.9.4 on the classes the step above compiled against 2.22, as a
+    # user's project runs the dbUnit jar; the version brings jackson-core 2.9.4 and
+    # jackson-annotations 2.9.0 with it. The run sees a newer API call only where a JSON test makes
+    # it, so give every Jackson call a JSON test. The test of the line and column in a parse
+    # failure is left out: it pins the column that newer Jackson reports, which 2.9.4 counts one
+    # further. Keep the version here in step with that page.
+    - name: Test the JSON reader and writer against Jackson 2.9.4
+      run: >-
+        ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} surefire:test
+        -DjacksonDatabindVersion=2.9.4 -DargLine=
+        "-Dtest=org.dbunit.dataset.json.*Test,IsActualEqualToExpectedJsonValueComparerTest,JsonDataFileLoaderTest,!JsonDataSetTest#testConstructor_missingComma_throwsDataSetExceptionNamingTheLineAndColumn"
 
   ITs:
     needs: [compile-and-unit-test]
