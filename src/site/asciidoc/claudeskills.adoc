@@ -69,6 +69,17 @@ for your decision.
 Review what a skill produced before you push it. You are responsible for the commits and
 comments that go out under your name.
 
+[#issues-and-ci]
+== Issues and CI
+
+`dbunit-ci-diagnose`:: Explains a red or suspicious run of the
+link:github/continuousintegration.html[build workflow]: summarizes every job, names the
+cause of each failure from the repository's known failure signatures, reproduces a failing
+test on its database profile, and proposes a fix. It re-runs a job only when you ask. +
+You can say: a run, pull request, commit or branch. Without one, it takes the runs of
+your local `HEAD`. +
+Example: "why did CI fail for this branch?"
+
 [#code-review]
 == Code Review
 
