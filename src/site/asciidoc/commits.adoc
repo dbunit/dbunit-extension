@@ -59,7 +59,9 @@ file's history.
 type(scope): Capitalized subject
 ----
 
-*Types:* `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `perf`.
+*Types:* `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `perf`,
+`release`. `release` takes no scope and is only for release commits, such as the release prep
+of link:releasing.html[Releasing].
 
 *Scopes:* any database name, `ai`, `annotations`, `assertion`, `pom`, `log`, `docker`,
 `database`, `dataset`, `junit`, `metadata`, `resultset`, `scripts`, `site`, `statement`,

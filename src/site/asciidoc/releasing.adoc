@@ -40,7 +40,7 @@ reference)
 . Update index.adoc
 .. Add entry to release section; ensure correct links
 
-. Commit files "chore(release): Prep x.y.z"
+. Commit files "release: Prep x.y.z"
 
 . Push the commit to main
 
@@ -102,7 +102,7 @@ Review and adjust the text as desired before using.
 
 . Finish preparing the next development iteration
 The release:prepare step above already bumped pom.xml to the new SNAPSHOT version and pushed it.
-The remaining dbUnit-specific files still need a manual follow-up commit, e.g. "build(pom): Prep x.y.z-SNAPSHOT development":
+The remaining dbUnit-specific files still need a manual follow-up commit, "build: Set project version to x.y.z-SNAPSHOT":
 .. Update pom.xml japicmp-maven-plugin configuration: uncomment the comparison of the release just shipped to the new snapshot
 .. Update index.adoc with a new SNAPSHOT news entry
 .. Update changes.xml with a new SNAPSHOT release entry (date="TBD"); required before the Dependabot changelog automation can append entries -- see link:changelog.html[Changelog]
