@@ -62,9 +62,9 @@ review skips that check and says so.
 == What the Skills Leave to You
 
 The skills prepare work and stop before the steps that others see. None of them pushes.
-Creating an issue, changing issue status and rewriting a branch's history happen only
-after you ask for or approve them. Where a choice changes behavior, the skill explains the
-options and waits for your decision.
+Creating an issue, posting review comments, changing issue status and rewriting a branch's
+history happen only after you ask for or approve them. Where a choice changes behavior,
+the skill explains the options and waits for your decision.
 
 Review what a skill produced before you push it. You are responsible for the commits and
 comments that go out under your name.
@@ -120,6 +120,18 @@ which makes leftover `fixup!`, `amend!` and `squash!` commits errors instead of 
 Without them, it checks the current branch since `main`. +
 Example: "do the commits on this branch follow the rules?"
 
+[#pull-requests]
+== Pull Requests
+
+`dbunit-review-pr`:: Reviews a pull request. A readiness check says whether it can merge
+and lists the blockers: CI on every database profile, the repository rules, leftover
+`fixup!` commits and unresolved threads. A full review also reads the change for bugs,
+tests and docs, and drafts comments for a contributor. It never merges or approves. +
+You can say: the pull request number, and "readiness" or "full". Without a depth, a
+question about readiness or your own pull request gets a readiness check, and a request
+to review, or a contributor's pull request, gets a full review. +
+Example: "is PR 931 ready to merge?"
+
 [#branch-and-issue-upkeep]
 == Branch and Issue Upkeep
 
@@ -146,6 +158,8 @@ Example: "check the issue status before the release".
 * *An issue:* `dbunit-issue-create` files it, and `dbunit-issue-work` fixes it.
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
+* *A pull request:* `dbunit-review-pr` judges it, and `dbunit-ci-diagnose` explains a red
+  job.
 * *Before a merge:* `dbunit-review-rules` checks the commits against the rules, and
   `dbunit-review-commits-squash` tidies the history.
 * *Around a release:* `dbunit-review-issues-status` reconciles issues and milestones. See
