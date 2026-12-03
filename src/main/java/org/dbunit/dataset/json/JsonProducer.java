@@ -163,7 +163,7 @@ public class JsonProducer implements IDataSetProducer
             final ObjectMapper mapper = newMapper();
             // a number with a fraction keeps every digit, where a double rounds past about 17
             mapper.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
-            try (JsonParser parser = mapper.createParser(_inputStream))
+            try (JsonParser parser = mapper.getFactory().createParser(_inputStream))
             {
                 parser.configure(JsonParser.Feature.AUTO_CLOSE_SOURCE, _autoCloseInputStream);
                 produceFromParser(parser, mapper);

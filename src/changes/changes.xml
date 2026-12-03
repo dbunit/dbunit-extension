@@ -107,6 +107,18 @@
       <action dev="jeffjensen" type="fix" issue="1062" system="github" due-to="jeffjensen">
           Fix reading a table without a primary key failing when FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY is on and a column has a type the database cannot order by, such as a PostgreSQL json column (could not identify an ordering operator for type json), a SQL Server text, ntext, image, xml, geography or geometry column, or an Oracle LONG or LONG RAW column (ORA-00997): the read now orders only by the columns whose data type is orderable, which a new DataType.isOrderable() says; CLOB and BLOB columns and these vendor types are not.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1063" system="github" due-to="jeffjensen">
+          Fix JsonDataSet failing to read any JSON dataset with a NoSuchMethodError on jackson-databind older than 2.11, as it created its parser with the ObjectMapper.createParser(InputStream) of 2.11: it now creates the parser through the mapper's JsonFactory, so reading works with Jackson 2.9.4 and later, the version the JSON dataset page now states.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1067" system="github" due-to="jeffjensen">
+          Fix RelativeDateTimeParser's pattern-mismatch error pointing to a SourceForge page that no longer resolves. It now points to the relative date section of the dbUnit site.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1068" system="github" due-to="jeffjensen">
+          Fix IsActualEqualToExpectedJsonValueComparer writing the row number of a JSON parse failure in the digits of the default locale, such as Arabic-Indic digits for ar-EG. It now writes ASCII digits, as every other dbUnit message does.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1066" system="github" due-to="jeffjensen">
+          Fix YamlDataSet reading a dataset with SnakeYAML 1.x creating an object of any class that a global tag names, such as !!java.lang.StringBuilder, the hole behind CVE-2022-1471. YamlProducer now reads YAML's standard tags only, so it rejects a global tag on SnakeYAML 1.x as on 2.x. In a dataset that used one, such as !!java.math.BigDecimal 1.5, write the value without the tag, as the column's data type converts it. YAML datasets now need SnakeYAML 1.26 or later, where dbUnit 3.5.3 also worked with older versions, such as 1.21; reading with an older one fails with an error that names the minimum.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
