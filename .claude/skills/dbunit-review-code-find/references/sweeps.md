@@ -6,6 +6,10 @@ Script paths below are relative to `.claude/skills/dbunit-review-code-find/`. Ev
 
 Launch long runs in the background and wait for the completion notice; don't poll.
 
+## The written rules
+
+`python -I -X utf8 .claude/skills/dbunit-review-rules/scripts/check_rules.py . <base> <head>` checks the commit messages, `changes.xml`, the Java and test conventions, the site traps and the line endings of the range. Judge its WARN hits with `.claude/skills/dbunit-review-rules/references/rules-checklist.md`.
+
 ## Probes (the main tool)
 
 A single-file Java program per claim, run with `scripts/run_probe.py`:
