@@ -229,6 +229,9 @@
       <action dev="jeffjensen" type="fix" issue="1061" system="github" due-to="jeffjensen">
           Fix the vendor data types of the PostgreSQL extension (ArrayType, CitextType, GenericEnumType, GeometryType, InetType, IntervalType, JsonType, UuidType) and of the MSSQL extension (DateTimeOffsetType, UniqueIdentifierType) comparing a full XML cell with no value (the none element) as a value instead of as null, so it never matched a database null, or failing to parse it; GeometryType, IntervalType and UniqueIdentifierType also no longer throw a NullPointerException for null.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1062" system="github" due-to="jeffjensen">
+          Fix reading a table without a primary key failing when FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY is on and a column has a type the database cannot order by, such as a PostgreSQL json column (could not identify an ordering operator for type json), a SQL Server text, ntext, image, xml, geography or geometry column, or an Oracle LONG or LONG RAW column (ORA-00997): the read now orders only by the columns whose data type is orderable, which a new DataType.isOrderable() says; CLOB and BLOB columns and these vendor types are not.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

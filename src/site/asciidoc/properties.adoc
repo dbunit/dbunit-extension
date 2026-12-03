@@ -74,7 +74,7 @@ _Note:_ this feature was not compatible with the <<escapepattern,escape pattern>
 |anchor:sortallcolumnswhennoprimarykey[]`FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY`
 |http://www.dbunit.org/features/sortAllColumnsWhenNoPrimaryKey
 |false
-|When a table has no primary key, sort its `SELECT` by every non-LOB column instead of leaving row order database-defined (and thus nondeterministic). CLOB/BLOB columns are always excluded from the sort even when this feature is enabled, since some databases (notably Oracle) reject LOB columns in `ORDER BY`.
+|When a table has no primary key, sort its `SELECT` by every column a database can order by instead of leaving row order database-defined (and thus nondeterministic). Columns whose data type is not orderable (`DataType.isOrderable()`) are always excluded from the sort even when this feature is enabled: CLOB/BLOB columns, since some databases (notably Oracle) reject LOB columns in `ORDER BY`; PostgreSQL `json` columns, which have no ordering operator (`jsonb` columns are sorted); SQL Server `text`, `ntext`, `image`, `xml`, `geography` and `geometry` columns; and Oracle `LONG` and `LONG RAW` columns. The SQL Server and Oracle types are excluded only with `MsSqlDataTypeFactory` and `OracleDataTypeFactory`; with another factory such a column stays in the sort, and the read fails. Without `PostgresqlDataTypeFactory`, dbUnit leaves a `json` column out of the table altogether. Derby `LONG VARCHAR` and `LONG VARCHAR FOR BIT DATA` columns stay in the sort too, as Derby has no factory of its own: for a Derby table without a primary key that has one, leave this feature off or give the table a primary key.
 
 |anchor:skipcyclecheck[]`FEATURE_SKIP_CYCLE_CHECK`
 |http://www.dbunit.org/features/skipCycleCheck

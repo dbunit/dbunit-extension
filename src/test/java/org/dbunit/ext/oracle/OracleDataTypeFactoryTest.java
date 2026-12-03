@@ -28,6 +28,8 @@ import org.dbunit.dataset.datatype.AbstractDataTypeFactoryTest;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.IDataTypeFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * @author Manuel Laflamme
@@ -189,6 +191,44 @@ class OracleDataTypeFactoryTest extends AbstractDataTypeFactoryTest
         final DataType actual =
                 createFactory().createDataType(sqlType, sqlTypeName);
         assertThat(actual).as("type").isSameAs(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, LONG", "-4, LONG RAW"})
+    void testCreateDataType_longAndLongRaw_isNotOrderable(final int sqlType,
+            final String sqlTypeName) throws Exception
+    {
+        final DataType actual = createFactory().createDataType(sqlType, sqlTypeName);
+
+        assertThat(actual.isOrderable())
+                .as("Oracle refuses a %s column in an ORDER BY, so the sort-all order must"
+                        + " leave it out.", sqlTypeName)
+                .isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, LONG, LONGVARCHAR", "-4, LONG RAW, LONG RAW"})
+    void testCreateDataType_longAndLongRaw_keepsTheNameAndSqlType(final int sqlType,
+            final String sqlTypeName, final String expectedName) throws Exception
+    {
+        final DataType actual = createFactory().createDataType(sqlType, sqlTypeName);
+
+        assertThat(actual.toString())
+                .as("A %s column keeps its data type name.", sqlTypeName)
+                .isEqualTo(expectedName);
+        assertThat(actual.getSqlType())
+                .as("A %s column keeps its SQL type.", sqlTypeName)
+                .isEqualTo(sqlType);
+    }
+
+    @Test
+    void testCreateDataType_varchar2_isOrderable() throws Exception
+    {
+        final DataType actual = createFactory().createDataType(Types.VARCHAR, "VARCHAR2");
+
+        assertThat(actual.isOrderable())
+                .as("Oracle orders by a VARCHAR2 column, so the sort-all order must keep it.")
+                .isTrue();
     }
 
 }
