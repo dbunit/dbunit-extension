@@ -1029,24 +1029,51 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@inheritDoc}
      * <p>
      * Captures the row count check baseline, if enabled, before setting up the prep data - see
-     * {@link RowCountCheck#capture(IDatabaseConnection)}.
+     * {@link RowCountCheck#capture(IDatabaseConnection)}. Keeps a baseline this instance
+     * already holds, one that {@code setUp()} or an earlier {@code preTest()} captured and
+     * nothing has verified or discarded, as it predates the prep data set up since. A run on a
+     * reused instance that ends without {@link #cleanupData()} therefore leaves its baseline
+     * to the next run. When setting up fails, discards the baseline.
      */
     @Override
     public void preTest() throws Exception
     {
-        captureRowCountBaseline();
-        setupData();
+        setupDataWithRowCountBaseline();
+    }
+
+    /**
+     * Runs {@link #setupData()} after capturing the row count check baseline, and discards the
+     * baseline when setupData() fails.
+     *
+     * @throws Exception On dbUnit errors.
+     */
+    private void setupDataWithRowCountBaseline() throws Exception
+    {
+        captureRowCountBaselineUnlessHeld();
+        try
+        {
+            setupData();
+        } catch (final Throwable t)
+        {
+            rowCountBaselineTracker.discardBaseline();
+            throw t;
+        }
     }
 
     /**
      * Capture the row count check baseline, using the connection shared with the rest of this
-     * test's lifecycle. A no-op that leaves no baseline captured when the check is disabled.
+     * test's lifecycle. A no-op that leaves no baseline captured when the check is disabled,
+     * and one that keeps the baseline when this instance already holds one.
      *
      * @throws Exception On dbUnit errors.
      * @since 3.6.0
      */
-    private void captureRowCountBaseline() throws Exception
+    private void captureRowCountBaselineUnlessHeld() throws Exception
     {
+        if (rowCountBaselineTracker.hasBaseline())
+        {
+            return;
+        }
         releasingIfAcquiredOnFailure(
                 () -> rowCountBaselineTracker.capture(getReusableConnection()));
     }
@@ -1340,9 +1367,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Verify the row count check baseline, if one was captured, using the connection shared
      * with the rest of this test's lifecycle. A no-op when no baseline was captured - the
-     * check is disabled, capture never ran, {@link #postTest(boolean)} discarded it because
-     * the test steps already failed, or an earlier {@link #cleanupData()} discarded it because
-     * its tear down failed - which does not acquire a connection just to find that out.
+     * check is disabled, capture never ran, {@link #postTest(boolean)} or
+     * {@link #tearDown(Throwable)} discarded it because the test already failed,
+     * {@link #setUp()} or {@link #preTest()} discarded it because the prep failed, or an earlier
+     * {@link #cleanupData()} discarded it because its tear down failed - which does not
+     * acquire a connection just to find that out.
      *
      * @throws Exception On dbUnit errors, including {@link org.dbunit.database.rowcount.UnexpectedRowCountException}
      *             when a table's row count no longer matches the baseline.
@@ -1358,17 +1387,19 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * Legacy JUnit-3-era set-up hook. Not invoked automatically under JUnit 5;
-     * kept for subclasses that drive the lifecycle manually. Runs
-     * {@link #setupData()} on the connection shared with the rest of this
-     * test's lifecycle, leaving the databaseTester's dataset and operation
-     * listener as the caller set them. Takes no row count check baseline, as
-     * only {@link #preTest} takes one, so a test driven through this method
-     * and {@link #tearDown()} alone is not checked by the row count check.
+     * kept for subclasses that drive the lifecycle manually. Captures the row
+     * count check baseline, if enabled, or keeps the one already held, as
+     * {@link #preTest()} does, and then runs {@link #setupData()}, on the
+     * connection shared with the rest of this test's lifecycle, leaving the
+     * databaseTester's dataset and operation listener as the caller set them.
+     * When setupData() fails, discards the baseline, so a later
+     * {@link #tearDown()} does not report the rows of a half done prep on top
+     * of that failure.
      */
     @Override
     protected void setUp() throws Exception
     {
-        setupData();
+        setupDataWithRowCountBaseline();
     }
 
     /**
@@ -1378,8 +1409,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * and releases the shared connection. Calling it after a full
      * {@link #runTest} or {@link #postTest} cycle cleans up a second time, as
      * both already ran cleanupData(), without verifying the row count check
-     * baseline again, which that cleanupData() already used. Without a
-     * baseline, which {@link #setUp()} does not take, it verifies no row count.
+     * baseline again, which that cleanupData() already used. After
+     * {@link #setUp()}, it verifies the baseline that method captured. This
+     * method cannot tell a failed test, so after one it still verifies that
+     * baseline; call {@link #tearDown(Throwable)} with the test failure for a
+     * test that wants no row count failure after it failed.
      * With a teardown operation other than {@code NONE}, that second clean up
      * acquires the connection again, which
      * {@link org.dbunit.database.connection.ClosedFixedConnectionWarning} counts
@@ -1394,8 +1428,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Legacy JUnit-3-era tear-down hook for a test whose failure is already in
      * flight. Runs {@link #cleanupData()} the same way as {@link #tearDown()},
-     * and throws {@code testFailure} afterward, with any clean up failure
-     * attached to it as suppressed rather than replacing it.
+     * except that it first discards the row count check baseline, as
+     * {@code postTest(false)} does, so a failed test gets no row count failure
+     * on top of its own. Throws {@code testFailure} afterward, with any clean
+     * up failure attached to it as suppressed rather than replacing it.
      *
      * @param testFailure
      *            The throwable already in flight from the test body, or
@@ -1414,6 +1450,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             return;
         }
 
+        rowCountBaselineTracker.discardBaseline();
         try
         {
             cleanupData();
