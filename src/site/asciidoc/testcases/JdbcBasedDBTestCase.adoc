@@ -11,7 +11,8 @@ it is `DBTestCase` and `JdbcDatabaseTester` wired together, so you only
 implement `getDriverClass()`, `getConnectionUrl()`, and `getDataSet()`.
 
 The link:../components/rowcountcheck.html[row count check] does not run for a `DBTestCase` subclass,
-whatever `dbunit.rowCountCheck` says. A test that wants it uses
+whatever `dbunit.rowCountCheck` says; with the check on, the first such test in a JVM logs a
+warning that says so. A test that wants it uses
 link:DbUnitExtension.html[DbUnitExtension] instead.
 
 == Example
