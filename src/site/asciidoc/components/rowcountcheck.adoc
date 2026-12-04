@@ -113,9 +113,9 @@ writes into SQL, so every dataset must then name its tables as the database stor
 
 The check is *off by default*, writes no data of its own and ends no transaction: on an
 autocommit-off connection its reads join the transaction the connection's owner has open (see
-<<caveats>>). Turn it on to verify
-a suite's teardown correctness; leave it off for routine runs, since capturing two snapshots
-per test roughly doubles that test's table-counting cost.
+<<caveats>>). Each test it runs for lists the tables and counts the rows of each one twice,
+before the test and after its teardown; link:../bestpractices.html#rowcountcheck[Best Practices]
+says when to run it.
 
 Enable it via the link:../properties.html#rowcountcheck[`FEATURE_ROW_COUNT_CHECK`] feature:
 

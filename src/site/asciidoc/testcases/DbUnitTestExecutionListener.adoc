@@ -289,6 +289,7 @@ already offer applies here too, configured the same way: off by default,
 enabled via `DatabaseConfig.FEATURE_ROW_COUNT_CHECK`
 (or `-Ddbunit.rowCountCheck=true`), or per class/method with
 link:annotations.html#rowcountcheck[`@DbUnitRowCountCheck`].
+link:../bestpractices.html#rowcountcheck[Best Practices] says when to run it.
 
 The baseline is taken before the `@BeforeEach` methods and the check runs after the `@AfterEach`
 methods, so the rows those methods add or remove count toward the test, where `DbUnitExtension`

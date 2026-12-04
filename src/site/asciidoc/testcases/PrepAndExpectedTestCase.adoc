@@ -113,8 +113,8 @@ data is set up, with the count at the end of `cleanupData()`, after the teardown
 failing the test by name when a count moved instead of letting the corruption surface in
 whichever test happens to run next. The legacy `setUp()` and `tearDown()` take and verify no
 baseline, so a subclass driven only through them is not checked. It is off by default; turn it on with
-`DatabaseConfig.FEATURE_ROW_COUNT_CHECK` (or `-Ddbunit.rowCountCheck=true`) when
-verifying a suite's teardown correctness, and see
+`DatabaseConfig.FEATURE_ROW_COUNT_CHECK` (or `-Ddbunit.rowCountCheck=true`);
+link:../bestpractices.html#rowcountcheck[Best Practices] says when to run it. See
 link:../components/rowcountcheck.html[the RowCountCheck page] for what it catches, how
 to exclude legitimately-changing tables, and how to read a failure. On a
 `DefaultPrepAndExpectedTestCase` instance, `setRowCountCheckOverride(RowCountCheckOverride)`
