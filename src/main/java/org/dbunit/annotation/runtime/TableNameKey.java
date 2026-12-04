@@ -42,7 +42,8 @@ class TableNameKey
     /**
      * Returns the form of {@code tableName} to compare and index table names by.
      *
-     * @param tableName The table name, as the annotation or catalog spells it.
+     * @param tableName The table name, as the annotation or verify table definitions class
+     *            spells it.
      * @return The name to compare it by, equal for names differing only in case.
      */
     static String of(final String tableName)

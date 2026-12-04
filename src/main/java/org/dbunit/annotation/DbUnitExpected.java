@@ -68,17 +68,18 @@ import org.dbunit.VerifyTableDefinition;
  * <p>The following forms decide which rules verify each table, so the common cases stay short.
  * dbUnit compares a table only with a {@link VerifyTableDefinition}, so every table of the
  * expected dataset needs one: {@link #verify()} and {@link #verifyTables()} have to name all of
- * them, and a class-level {@link DbUnitConfig#verifyDefinitions() catalog} only supplies each
- * table's rules:
+ * them, and the class-level {@link DbUnitConfig#verifyDefinitions() verify table definitions
+ * classes} only supply each table's rules:
  * <ol>
  *   <li>{@link #verify()} - full per-table rules, inline, for every table of the expected
  *   dataset. Rejected together with {@link #verifyTables()}.</li>
  *   <li>{@link #verifyTables()} - every table of the expected dataset, each with its definition
- *   from the catalog when the catalog defines it and a default {@link VerifyTableDefinition}
- *   when not.</li>
- *   <li>None of the above - every table in the expected dataset, with the catalog's definition
- *   for the tables it defines and a default {@link VerifyTableDefinition} for the others. A
- *   catalog table the expected dataset lacks is not verified.</li>
+ *   from the verify table definitions classes when they define it and a default
+ *   {@link VerifyTableDefinition} when not.</li>
+ *   <li>None of the above - every table in the expected dataset, with the definition from the
+ *   verify table definitions classes for the tables they define and a default
+ *   {@link VerifyTableDefinition} for the others. A table they define that the expected
+ *   dataset lacks is not verified.</li>
  * </ol>
  *
  * <p>The test fails when the expected dataset holds a table that {@link #verify()} or
@@ -136,8 +137,8 @@ public @interface DbUnitExpected
 
     /**
      * Names of the tables to verify, which have to be every table of the expected dataset, with
-     * the rules of the class-level {@link DbUnitConfig#verifyDefinitions() catalog} for a table
-     * it defines and default rules for the others.
+     * the rules of the class-level {@link DbUnitConfig#verifyDefinitions() verify table
+     * definitions classes} for a table they define and default rules for the others.
      *
      * @return The table names, all the tables of the expected dataset; empty (the default)
      *         derives one definition for every table of the expected dataset.

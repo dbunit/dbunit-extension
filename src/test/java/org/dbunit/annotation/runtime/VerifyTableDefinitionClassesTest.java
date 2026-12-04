@@ -38,29 +38,30 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
-class VerifyTableDefinitionCatalogTest
+class VerifyTableDefinitionClassesTest
 {
     @Test
     void testRead_constantsOnlyClass_indexesEveryPublicStaticFinalDefinitionByTableName()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(ConstantsOnlyCatalog.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(ConstantsOnlyDefinitionsClass.class);
 
-        assertThat(catalog.select()).as("Every public static final constant must be indexed.")
-                .containsExactlyInAnyOrder(ConstantsOnlyCatalog.ACCOUNT,
-                        ConstantsOnlyCatalog.CUSTOMER);
+        assertThat(definitionClasses.select())
+                .as("Every public static final constant must be indexed.")
+                .containsExactlyInAnyOrder(ConstantsOnlyDefinitionsClass.ACCOUNT,
+                        ConstantsOnlyDefinitionsClass.CUSTOMER);
     }
 
     @Test
     void testForClasses_calledTwiceWithSameClasses_returnsTheSameCachedInstance()
     {
-        final VerifyTableDefinitionCatalog first =
-                VerifyTableDefinitionCatalog.forClasses(ConstantsOnlyCatalog.class);
-        final VerifyTableDefinitionCatalog second =
-                VerifyTableDefinitionCatalog.forClasses(ConstantsOnlyCatalog.class);
+        final VerifyTableDefinitionClasses first =
+                VerifyTableDefinitionClasses.forClasses(ConstantsOnlyDefinitionsClass.class);
+        final VerifyTableDefinitionClasses second =
+                VerifyTableDefinitionClasses.forClasses(ConstantsOnlyDefinitionsClass.class);
 
         assertThat(second)
-                .as("The same catalog class combination must return the cached instance, not"
+                .as("The same combination of classes must return the cached instance, not"
                         + " re-reflect it every call.")
                 .isSameAs(first);
     }
@@ -68,13 +69,13 @@ class VerifyTableDefinitionCatalogTest
     @Test
     void testForClasses_differentClassCombination_returnsADifferentInstance()
     {
-        final VerifyTableDefinitionCatalog constantsOnly =
-                VerifyTableDefinitionCatalog.forClasses(ConstantsOnlyCatalog.class);
-        final VerifyTableDefinitionCatalog outOfOrder =
-                VerifyTableDefinitionCatalog.forClasses(OutOfOrderCatalog.class);
+        final VerifyTableDefinitionClasses constantsOnly =
+                VerifyTableDefinitionClasses.forClasses(ConstantsOnlyDefinitionsClass.class);
+        final VerifyTableDefinitionClasses outOfOrder =
+                VerifyTableDefinitionClasses.forClasses(OutOfOrderDefinitionsClass.class);
 
         assertThat(outOfOrder)
-                .as("A different catalog class combination must not hit another"
+                .as("A different combination of classes must not hit another"
                         + " combination's cache entry.")
                 .isNotSameAs(constantsOnly);
     }
@@ -82,10 +83,12 @@ class VerifyTableDefinitionCatalogTest
     @Test
     void testForClasses_sameClassesDifferentOrder_treatedAsADifferentCombination()
     {
-        final VerifyTableDefinitionCatalog abOrder =
-                VerifyTableDefinitionCatalog.forClasses(CatalogA.class, CatalogB.class);
-        final VerifyTableDefinitionCatalog baOrder =
-                VerifyTableDefinitionCatalog.forClasses(CatalogB.class, CatalogA.class);
+        final VerifyTableDefinitionClasses abOrder =
+                VerifyTableDefinitionClasses.forClasses(DefinitionsClassA.class,
+                        DefinitionsClassB.class);
+        final VerifyTableDefinitionClasses baOrder =
+                VerifyTableDefinitionClasses.forClasses(DefinitionsClassB.class,
+                        DefinitionsClassA.class);
 
         assertThat(baOrder)
                 .as("forClasses() caches by the exact ordered combination; the same classes in"
@@ -93,20 +96,20 @@ class VerifyTableDefinitionCatalogTest
                 .isNotSameAs(abOrder);
         assertThat(baOrder.select())
                 .as("Regardless of which order got cached first, each ordering must still"
-                        + " resolve its own correct, complete catalog rather than reusing"
+                        + " resolve its own correct, complete definitions rather than reusing"
                         + " whatever the other order's cache entry happened to contain.")
-                .containsExactlyInAnyOrder(CatalogA.ACCOUNT, CatalogB.CUSTOMER);
+                .containsExactlyInAnyOrder(DefinitionsClassA.ACCOUNT, DefinitionsClassB.CUSTOMER);
     }
 
     @Test
     void testRead_constantsDeclaredOutOfAlphabeticalOrder_returnsThemSortedByFieldName()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(OutOfOrderCatalog.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(OutOfOrderDefinitionsClass.class);
 
-        assertThat(catalog.select())
+        assertThat(definitionClasses.select())
                 .as("Class#getFields() does not guarantee declaration order, so constants"
-                        + " must be sorted by field name for a deterministic catalog order"
+                        + " must be sorted by field name for a deterministic definition order"
                         + " across JVMs.")
                 .extracting(VerifyTableDefinition::getTableName)
                 .containsExactly("APPLE", "MANGO", "ZEBRA");
@@ -115,29 +118,30 @@ class VerifyTableDefinitionCatalogTest
     @Test
     void testRead_nonPublicOrNonStaticFieldsOrWrongType_areIgnored()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(MixedAccessCatalog.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(MixedAccessDefinitionsClass.class);
 
-        assertThat(catalog.select())
+        assertThat(definitionClasses.select())
                 .as("Only the public static final VerifyTableDefinition-typed constant must be"
                         + " indexed; a public static final field of any other type must be"
                         + " ignored the same as a non-public or non-static one.")
-                .containsExactly(MixedAccessCatalog.ACCOUNT);
+                .containsExactly(MixedAccessDefinitionsClass.ACCOUNT);
     }
 
     @Test
     void testRead_nonFinalPublicStaticDefinition_warnsNamingTheField()
     {
         final List<ILoggingEvent> warnings = warningsLoggedBy(
-                () -> new VerifyTableDefinitionCatalog(NonFinalDefinitionCatalog.class));
+                () -> new VerifyTableDefinitionClasses(NonFinalConstantDefinitionsClass.class));
 
         assertThat(warnings)
                 .as("A static VerifyTableDefinition field that is not public static final is left"
-                        + " out of the catalog, so it gets one warning.")
+                        + " out of the definitions, so it gets one warning.")
                 .hasSize(1);
         assertThat(warnings.get(0).getFormattedMessage())
-                .as("The warning names the field, the catalog class and what the field must be.")
-                .contains("'CUSTOMER'").contains(NonFinalDefinitionCatalog.class.getName())
+                .as("The warning names the field, the verify table definitions class and what"
+                        + " the field must be.")
+                .contains("'CUSTOMER'").contains(NonFinalConstantDefinitionsClass.class.getName())
                 .contains("public static final");
     }
 
@@ -145,7 +149,7 @@ class VerifyTableDefinitionCatalogTest
     void testRead_staticDefinitionsNotPublicOrNotFinal_warnsForEachFieldAndForNoOther()
     {
         final List<ILoggingEvent> warnings = warningsLoggedBy(
-                () -> new VerifyTableDefinitionCatalog(MixedAccessCatalog.class));
+                () -> new VerifyTableDefinitionClasses(MixedAccessDefinitionsClass.class));
 
         assertThat(warnings).extracting(ILoggingEvent::getFormattedMessage)
                 .as("The package-private and the non-final static fields each get a warning; the"
@@ -157,17 +161,18 @@ class VerifyTableDefinitionCatalogTest
     }
 
     @Test
-    void testRead_catalogWithoutDefinitions_warns()
+    void testRead_definitionsClassWithoutDefinitions_warns()
     {
         final List<ILoggingEvent> warnings = warningsLoggedBy(
-                () -> new VerifyTableDefinitionCatalog(SubCatalogDeclaringNothing.class));
+                () -> new VerifyTableDefinitionClasses(SubDefinitionsClassDeclaringNothing.class));
 
         assertThat(warnings)
-                .as("A catalog class with no definition of its own is probably a mistake, such as"
+                .as("A verify table definitions class with no definition of its own is probably"
+                        + " a mistake, such as"
                         + " a field that is not public static final, so it gets a warning.")
                 .hasSize(1);
         assertThat(warnings.get(0).getFormattedMessage())
-                .contains(SubCatalogDeclaringNothing.class.getName())
+                .contains(SubDefinitionsClassDeclaringNothing.class.getName())
                 .contains("declares no public static final VerifyTableDefinition field");
     }
 
@@ -175,36 +180,39 @@ class VerifyTableDefinitionCatalogTest
     void testRead_publicStaticFinalDefinitions_logsNoWarning()
     {
         final List<ILoggingEvent> warnings = warningsLoggedBy(
-                () -> new VerifyTableDefinitionCatalog(ConstantsOnlyCatalog.class));
+                () -> new VerifyTableDefinitionClasses(ConstantsOnlyDefinitionsClass.class));
 
         assertThat(warnings)
-                .as("A catalog class whose definitions are all public static final is fine.")
+                .as("A verify table definitions class whose definitions are all public static"
+                        + " final is fine.")
                 .isEmpty();
     }
 
     @Test
-    void testForClasses_calledTwiceForACatalogWithALeftOutField_warnsOnce()
+    void testForClasses_calledTwiceForADefinitionsClassWithALeftOutField_warnsOnce()
     {
         final List<ILoggingEvent> warnings = warningsLoggedBy(() ->
         {
-            VerifyTableDefinitionCatalog.forClasses(CachedNonFinalDefinitionCatalog.class);
-            VerifyTableDefinitionCatalog.forClasses(CachedNonFinalDefinitionCatalog.class);
+            VerifyTableDefinitionClasses.forClasses(CachedNonFinalConstantDefinitionsClass.class);
+            VerifyTableDefinitionClasses.forClasses(CachedNonFinalConstantDefinitionsClass.class);
         });
 
         assertThat(warnings)
-                .as("A catalog is read once for the run, so a suite that names it from many test"
+                .as("A verify table definitions class is read once for the run, so a suite that"
+                        + " names it from many test"
                         + " methods gets its warning once.")
                 .hasSize(1);
     }
 
     @Test
-    void testRead_catalogClassExtendsAnotherDeclaringConstants_inheritedConstantsAreNotIncluded()
+    void testRead_definitionsClassExtendsAnotherDeclaringConstants_inheritedConstantsAreNotIncluded()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(SubCatalogDeclaringNothing.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(SubDefinitionsClassDeclaringNothing.class);
 
-        assertThat(catalog.select())
-                .as("Only a catalog class's own declared constants belong to its catalog; an"
+        assertThat(definitionClasses.select())
+                .as("Only the constants a verify table definitions class declares itself are its"
+                        + " definitions; an"
                         + " inherited public static final VerifyTableDefinition constant from"
                         + " an unrelated superclass must not be silently pulled in too.")
                 .isEmpty();
@@ -217,16 +225,16 @@ class VerifyTableDefinitionCatalogTest
         // package-private and in another package, so - unlike a nested fixture in this
         // package - genuinely requires setAccessible(true) to read; looked up by name
         // since a package-private type in another package cannot be named directly here.
-        final Class<?> crossPackageCatalog =
-                Class.forName("org.dbunit.annotation.CrossPackageVerifyTableCatalog");
+        final Class<?> crossPackageDefinitionsClass =
+                Class.forName("org.dbunit.annotation.CrossPackageVerifyTableDefinitionsClass");
 
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(crossPackageCatalog);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(crossPackageDefinitionsClass);
 
-        assertThat(catalog.select())
+        assertThat(definitionClasses.select())
                 .as("A public static final field must be readable even when its declaring"
                         + " class is package-private and in a different package - the field,"
-                        + " not the class, is what getFields() and this catalog's contract"
+                        + " not the class, is what getFields() and the contract of this class"
                         + " require to be public.")
                 .extracting(VerifyTableDefinition::getTableName)
                 .containsExactly("ACCOUNT");
@@ -235,169 +243,177 @@ class VerifyTableDefinitionCatalogTest
     @Test
     void testRead_nullValuedConstant_throwsIllegalStateException()
     {
-        assertThatThrownBy(() -> new VerifyTableDefinitionCatalog(NullConstantCatalog.class))
+        assertThatThrownBy(
+                () -> new VerifyTableDefinitionClasses(NullConstantDefinitionsClass.class))
                 .as("A null-valued VerifyTableDefinition constant must be rejected with a clear"
                         + " message, not a raw NullPointerException.")
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining(NullConstantCatalog.class.getName());
+                .hasMessageContaining(NullConstantDefinitionsClass.class.getName());
     }
 
     @Test
     void testRead_definitionCarryingColumnValueComparers_preservesThemUnchanged()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(ComparerCatalog.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(ComparerDefinitionsClass.class);
 
-        final VerifyTableDefinition[] selected = catalog.select("WITH_COMPARER");
+        final VerifyTableDefinition[] selected = definitionClasses.select("WITH_COMPARER");
 
-        assertThat(selected).as("The catalog constant must be returned unchanged.")
-                .containsExactly(ComparerCatalog.WITH_COMPARER);
+        assertThat(selected).as("The constant must be returned unchanged.")
+                .containsExactly(ComparerDefinitionsClass.WITH_COMPARER);
         assertThat(selected[0].getColumnValueComparers())
                 .as("Column value comparers must be preserved.")
-                .isSameAs(ComparerCatalog.WITH_COMPARER.getColumnValueComparers());
+                .isSameAs(ComparerDefinitionsClass.WITH_COMPARER.getColumnValueComparers());
     }
 
     @Test
-    void testRead_severalCatalogClasses_mergesDefinitionsFromAll()
+    void testRead_severalDefinitionsClasses_mergesDefinitionsFromAll()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(CatalogA.class, CatalogB.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(DefinitionsClassA.class, DefinitionsClassB.class);
 
-        assertThat(catalog.select())
-                .as("Definitions from every catalog class must be merged.")
-                .containsExactlyInAnyOrder(CatalogA.ACCOUNT, CatalogB.CUSTOMER);
+        assertThat(definitionClasses.select())
+                .as("Definitions from every verify table definitions class must be merged.")
+                .containsExactlyInAnyOrder(DefinitionsClassA.ACCOUNT, DefinitionsClassB.CUSTOMER);
     }
 
     @Test
-    void testRead_sameTableNameInTwoCatalogs_throwsNamingBothCatalogs()
+    void testRead_sameTableNameInTwoDefinitionsClasses_throwsNamingBothDefinitionsClasses()
     {
         assertThatThrownBy(
-                () -> new VerifyTableDefinitionCatalog(CatalogA.class, CatalogADuplicate.class))
-                        .as("The same table name in two catalogs must be rejected, naming"
-                                + " both catalog classes.")
+                () -> new VerifyTableDefinitionClasses(DefinitionsClassA.class,
+                        DefinitionsClassADuplicate.class))
+                        .as("The same table name in two verify table definitions classes must be"
+                                + " rejected, naming both classes.")
                         .isInstanceOf(IllegalStateException.class)
-                        .hasMessageContaining(CatalogA.class.getName())
-                        .hasMessageContaining(CatalogADuplicate.class.getName())
+                        .hasMessageContaining(DefinitionsClassA.class.getName())
+                        .hasMessageContaining(DefinitionsClassADuplicate.class.getName())
                         .hasMessageContaining("ACCOUNT");
     }
 
     @Test
-    void testRead_sameTableNameTwiceInOneCatalog_throwsMessageNamingThatCatalogOnce()
+    void testRead_sameTableNameTwiceInOneDefinitionsClass_throwsMessageNamingThatDefinitionsClassOnce()
     {
-        assertThatThrownBy(() -> new VerifyTableDefinitionCatalog(SameClassDuplicateCatalog.class))
-                .as("Two fields naming the same table within one catalog class must be"
+        assertThatThrownBy(
+                () -> new VerifyTableDefinitionClasses(SameClassDuplicateDefinitionsClass.class))
+                .as("Two fields naming the same table within one verify table definitions class"
+                        + " must be"
                         + " rejected with a message naming that one class once, not the"
                         + " confusing 'defined in both X and X'.")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("defined more than once in")
-                .hasMessageContaining(SameClassDuplicateCatalog.class.getName())
+                .hasMessageContaining(SameClassDuplicateDefinitionsClass.class.getName())
                 .hasMessageContaining("ACCOUNT");
     }
 
     @Test
-    void testRead_sameTableNameInDifferentCaseInTwoCatalogs_throwsNamingBothCatalogs()
+    void testRead_sameTableNameInDifferentCaseInTwoDefinitionsClasses_throwsNamingBothDefinitionsClasses()
     {
-        assertThatThrownBy(() -> new VerifyTableDefinitionCatalog(CatalogA.class,
-                CatalogLowerCaseAccount.class))
+        assertThatThrownBy(() -> new VerifyTableDefinitionClasses(DefinitionsClassA.class,
+                DefinitionsClassLowerCaseAccount.class))
                         .as("dbUnit compares table names ignoring case unless told otherwise, so"
                                 + " 'ACCOUNT' and 'account' are the same table, which must be"
                                 + " rejected rather than resolved by declaration order.")
                         .isInstanceOf(IllegalStateException.class)
-                        .hasMessageContaining(CatalogA.class.getName())
-                        .hasMessageContaining(CatalogLowerCaseAccount.class.getName())
+                        .hasMessageContaining(DefinitionsClassA.class.getName())
+                        .hasMessageContaining(DefinitionsClassLowerCaseAccount.class.getName())
                         .hasMessageContaining("account");
     }
 
     @Test
-    void testRead_sameTableNameInDifferentCaseTwiceInOneCatalog_throwsMessageNamingThatCatalogOnce()
+    void testRead_sameTableNameInDifferentCaseTwiceInOneDefinitionsClass_throwsMessageNamingThatDefinitionsClassOnce()
     {
         assertThatThrownBy(
-                () -> new VerifyTableDefinitionCatalog(DifferentCaseDuplicateCatalog.class))
+                () -> new VerifyTableDefinitionClasses(
+                        DifferentCaseDuplicateDefinitionsClass.class))
                         .as("Two fields naming the same table in different case within one"
-                                + " catalog class must be rejected.")
+                                + " verify table definitions class must be rejected.")
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessageContaining("defined more than once in")
-                        .hasMessageContaining(DifferentCaseDuplicateCatalog.class.getName());
+                        .hasMessageContaining(
+                                DifferentCaseDuplicateDefinitionsClass.class.getName());
     }
 
     @Test
     void testSelect_nameInDifferentCaseThanTheDefinition_returnsTheDefinition()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(CatalogA.class, CatalogB.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(DefinitionsClassA.class, DefinitionsClassB.class);
 
-        assertThat(catalog.select("account", "Customer"))
+        assertThat(definitionClasses.select("account", "Customer"))
                 .as("A table is selected by its name ignoring case, as dbUnit finds a table in a"
-                        + " dataset, and the catalog's own definition is returned.")
-                .containsExactly(CatalogA.ACCOUNT, CatalogB.CUSTOMER);
+                        + " dataset, and the definition of its class is returned.")
+                .containsExactly(DefinitionsClassA.ACCOUNT, DefinitionsClassB.CUSTOMER);
     }
 
     @Test
-    void testSelect_nameAbsentFromCatalog_returnsADefaultDefinitionForIt()
+    void testSelect_nameAbsentFromDefinitionsClass_returnsADefaultDefinitionForIt()
     {
-        final VerifyTableDefinitionCatalog catalog = new VerifyTableDefinitionCatalog(
-                ConstantsOnlyCatalog.class);
+        final VerifyTableDefinitionClasses definitionClasses = new VerifyTableDefinitionClasses(
+                ConstantsOnlyDefinitionsClass.class);
 
-        final VerifyTableDefinition[] selected = catalog.select("NOT_IN_CATALOG");
+        final VerifyTableDefinition[] selected = definitionClasses.select("NOT_DEFINED");
 
-        assertThat(selected).as("A table the catalog does not define is verified with default"
-                + " rules, as without a catalog.").hasSize(1);
-        assertThat(selected[0].getTableName()).isEqualTo("NOT_IN_CATALOG");
+        assertThat(selected).as("A table the classes do not define is verified with default"
+                + " rules, as without them.").hasSize(1);
+        assertThat(selected[0].getTableName()).isEqualTo("NOT_DEFINED");
         assertThat(selected[0].getColumnExclusionFilters())
                 .as("A default definition excludes nothing.").isNull();
     }
 
     @Test
-    void testSelect_namedTablesPresentInCatalog_returnsThoseDefinitions()
+    void testSelect_namedTablesPresentInDefinitionsClass_returnsThoseDefinitions()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(CatalogA.class, CatalogB.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(DefinitionsClassA.class, DefinitionsClassB.class);
 
-        assertThat(catalog.select("CUSTOMER"))
+        assertThat(definitionClasses.select("CUSTOMER"))
                 .as("Only the named table's definition must be returned.")
-                .containsExactly(CatalogB.CUSTOMER);
+                .containsExactly(DefinitionsClassB.CUSTOMER);
     }
 
     @Test
-    void testSelect_noNamesGiven_returnsEveryDefinitionInCatalog()
+    void testSelect_noNamesGiven_returnsEveryDefinitionInDefinitionsClass()
     {
-        final VerifyTableDefinitionCatalog catalog =
-                new VerifyTableDefinitionCatalog(CatalogA.class, CatalogB.class);
+        final VerifyTableDefinitionClasses definitionClasses =
+                new VerifyTableDefinitionClasses(DefinitionsClassA.class, DefinitionsClassB.class);
 
-        assertThat(catalog.select())
-                .as("No names given must return every definition in the catalog.")
-                .containsExactlyInAnyOrder(CatalogA.ACCOUNT, CatalogB.CUSTOMER);
+        assertThat(definitionClasses.select())
+                .as("No names given must return every definition of the classes.")
+                .containsExactlyInAnyOrder(DefinitionsClassA.ACCOUNT, DefinitionsClassB.CUSTOMER);
     }
 
     @Test
-    void testForClasses_catalogClassFromAnotherClassLoader_doesNotKeepThatLoaderAlive()
+    void testForClasses_definitionsClassFromAnotherClassLoader_doesNotKeepThatLoaderAlive()
             throws Exception
     {
-        IsolatedClassLoader loader = new IsolatedClassLoader(IsolatedConstantsCatalog.class);
+        IsolatedClassLoader loader =
+                new IsolatedClassLoader(IsolatedConstantsDefinitionsClass.class);
         final WeakReference<ClassLoader> loaderRef = new WeakReference<>(loader);
-        Class<?> isolated = loader.loadClass(IsolatedConstantsCatalog.class.getName());
+        Class<?> isolated = loader.loadClass(IsolatedConstantsDefinitionsClass.class.getName());
 
-        VerifyTableDefinitionCatalog.forClasses(isolated);
+        VerifyTableDefinitionClasses.forClasses(isolated);
         loader = null;
         isolated = null;
 
         assertThat(CollectionProbe.isCollected(loaderRef))
-                .as("Caching a catalog must not pin the class loader that defined its class, as"
+                .as("Caching the definitions must not pin the class loader that defined their"
+                        + " class, as"
                         + " a JVM-lifetime cache keyed by the class would.")
                 .isTrue();
     }
 
     @Test
-    void testForClasses_sameCombinationAskedForFromAnotherThread_returnsTheSameCatalog()
+    void testForClasses_sameCombinationAskedForFromAnotherThread_returnsTheSameInstance()
             throws Exception
     {
-        final VerifyTableDefinitionCatalog[] seen = new VerifyTableDefinitionCatalog[2];
+        final VerifyTableDefinitionClasses[] seen = new VerifyTableDefinitionClasses[2];
         final Thread other = new Thread(() ->
         {
-            seen[1] = VerifyTableDefinitionCatalog.forClasses(ConstantsOnlyCatalog.class);
+            seen[1] = VerifyTableDefinitionClasses.forClasses(ConstantsOnlyDefinitionsClass.class);
         });
 
-        seen[0] = VerifyTableDefinitionCatalog.forClasses(ConstantsOnlyCatalog.class);
+        seen[0] = VerifyTableDefinitionClasses.forClasses(ConstantsOnlyDefinitionsClass.class);
         other.start();
         other.join();
 
@@ -407,34 +423,34 @@ class VerifyTableDefinitionCatalogTest
     }
 
     /**
-     * Returns the warnings the catalog logs while {@code action} runs.
+     * Returns the warnings {@link VerifyTableDefinitionClasses} logs while {@code action} runs.
      */
     private static List<ILoggingEvent> warningsLoggedBy(final Runnable action)
     {
-        final Logger catalogLogger =
-                (Logger) LoggerFactory.getLogger(VerifyTableDefinitionCatalog.class);
+        final Logger definitionClassesLogger =
+                (Logger) LoggerFactory.getLogger(VerifyTableDefinitionClasses.class);
         final ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
-        catalogLogger.addAppender(appender);
+        definitionClassesLogger.addAppender(appender);
         try
         {
             action.run();
         } finally
         {
-            catalogLogger.detachAppender(appender);
+            definitionClassesLogger.detachAppender(appender);
         }
         return appender.list.stream().filter(event -> event.getLevel() == Level.WARN)
                 .collect(Collectors.toList());
     }
 
     /** Public, so a class loader other than the test's can read its constants. */
-    public static class IsolatedConstantsCatalog
+    public static class IsolatedConstantsDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
     }
 
-    static class ConstantsOnlyCatalog
+    static class ConstantsOnlyDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
@@ -442,7 +458,7 @@ class VerifyTableDefinitionCatalogTest
                 new VerifyTableDefinition("CUSTOMER", (String[]) null);
     }
 
-    static class OutOfOrderCatalog
+    static class OutOfOrderDefinitionsClass
     {
         public static final VerifyTableDefinition ZEBRA =
                 new VerifyTableDefinition("ZEBRA", (String[]) null);
@@ -452,7 +468,7 @@ class VerifyTableDefinitionCatalogTest
                 new VerifyTableDefinition("MANGO", (String[]) null);
     }
 
-    static class MixedAccessCatalog
+    static class MixedAccessDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
@@ -469,43 +485,43 @@ class VerifyTableDefinitionCatalogTest
         public static final String WRONG_TYPE = "not a VerifyTableDefinition";
     }
 
-    static class NullConstantCatalog
+    static class NullConstantDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT = null;
     }
 
-    static class ComparerCatalog
+    static class ComparerDefinitionsClass
     {
         public static final VerifyTableDefinition WITH_COMPARER = new VerifyTableDefinition(
                 "WITH_COMPARER", ValueComparers.isActualEqualToExpected,
                 Collections.singletonMap("COL", ValueComparers.isActualGreaterThanExpected));
     }
 
-    static class CatalogA
+    static class DefinitionsClassA
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
     }
 
-    static class CatalogADuplicate
+    static class DefinitionsClassADuplicate
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
     }
 
-    static class CatalogB
+    static class DefinitionsClassB
     {
         public static final VerifyTableDefinition CUSTOMER =
                 new VerifyTableDefinition("CUSTOMER", (String[]) null);
     }
 
-    static class CatalogLowerCaseAccount
+    static class DefinitionsClassLowerCaseAccount
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("account", (String[]) null);
     }
 
-    static class DifferentCaseDuplicateCatalog
+    static class DifferentCaseDuplicateDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT_1 =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
@@ -513,7 +529,7 @@ class VerifyTableDefinitionCatalogTest
                 new VerifyTableDefinition("account", (String[]) null);
     }
 
-    static class SameClassDuplicateCatalog
+    static class SameClassDuplicateDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT_1 =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
@@ -521,18 +537,18 @@ class VerifyTableDefinitionCatalogTest
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
     }
 
-    static class BaseCatalogWithConstant
+    static class BaseDefinitionsClassWithConstant
     {
         @SuppressWarnings("unused")
         public static final VerifyTableDefinition INHERITED =
                 new VerifyTableDefinition("INHERITED", (String[]) null);
     }
 
-    static class SubCatalogDeclaringNothing extends BaseCatalogWithConstant
+    static class SubDefinitionsClassDeclaringNothing extends BaseDefinitionsClassWithConstant
     {
     }
 
-    static class NonFinalDefinitionCatalog
+    static class NonFinalConstantDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
@@ -541,7 +557,7 @@ class VerifyTableDefinitionCatalogTest
                 new VerifyTableDefinition("CUSTOMER", (String[]) null);
     }
 
-    static class CachedNonFinalDefinitionCatalog
+    static class CachedNonFinalConstantDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);

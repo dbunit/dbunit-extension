@@ -308,8 +308,8 @@ class TestCaseLifecycle
     /**
      * Configures {@link #testCase} with the files and the tables to verify the annotations
      * declare. When they declare no tables, a {@link DefaultPrepAndExpectedTestCase} takes them
-     * from the expected datasets it loads anyway, with the rules of the class-level catalogs, with
-     * {@link PrepAndExpectedTestData#verifyingExpectedTables(String[], String[],
+     * from the expected datasets it loads anyway, with the rules of the verify table definitions
+     * classes, with {@link PrepAndExpectedTestData#verifyingExpectedTables(String[], String[],
      * VerifyTableDefinition[])}, instead of this class parsing the expected files a first time
      * just to list their tables; any other test case is given the tables derived here.
      */
@@ -321,7 +321,7 @@ class TestCaseLifecycle
                 && testCase instanceof DefaultPrepAndExpectedTestCase)
         {
             testCase.configureTest(PrepAndExpectedTestData.verifyingExpectedTables(prepDataFiles,
-                    expectedDataFiles, configuration.getCatalogDefinitions()));
+                    expectedDataFiles, configuration.getDefinitionsFromClasses()));
             return;
         }
         testCase.configureTest(configuration.getVerifyTableDefinitions(effectiveDataFileLoader()),

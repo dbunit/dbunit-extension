@@ -201,7 +201,7 @@ This page covers the class's shape. For full usage — static shared instances,
 test-specific factory methods, and wiring `ValueComparer` instances per table — see
 link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase].
 
-For selecting a shared `VerifyTableDefinition` catalog class by table name
-from an annotation-driven test, see
-link:../testcases/annotations.html#catalog[the catalog section] of DbUnit
-Annotations.
+For selecting a shared `VerifyTableDefinition` constant by table name from an
+annotation-driven test, see
+link:../testcases/annotations.html#definitions-classes[Verify Table Definitions Classes] of
+DbUnit Annotations.

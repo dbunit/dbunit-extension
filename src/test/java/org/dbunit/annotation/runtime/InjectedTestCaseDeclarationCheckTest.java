@@ -55,18 +55,20 @@ class InjectedTestCaseDeclarationCheckTest
             mock(DefaultPrepAndExpectedTestCase.class);
 
     @Test
-    void testRequireSupportedBy_otherTestCaseAndOnlyFilesAndCatalogDeclared_accepts()
+    void testRequireSupportedBy_otherTestCaseAndOnlyFilesAndDefinitionsClassDeclared_accepts()
     {
-        assertThatCode(() -> check(FilesAndCatalog.class, otherTestCase))
-                .as("Files, a catalog and a base directory need nothing but the lifecycle calls.")
+        assertThatCode(() -> check(FilesAndDefinitionsClass.class, otherTestCase))
+                .as("Files, a verify table definitions class and a base directory need nothing"
+                        + " but the lifecycle calls.")
                 .doesNotThrowAnyException();
     }
 
     @Test
-    void testRequireSupportedBy_defaultTestCaseAndOnlyFilesAndCatalogDeclared_accepts()
+    void testRequireSupportedBy_defaultTestCaseAndOnlyFilesAndDefinitionsClassDeclared_accepts()
     {
-        assertThatCode(() -> check(FilesAndCatalog.class, defaultTestCase))
-                .as("The test's files and catalog are what an injected test case is given.")
+        assertThatCode(() -> check(FilesAndDefinitionsClass.class, defaultTestCase))
+                .as("The test's files and verify table definitions class are what an injected"
+                        + " test case is given.")
                 .doesNotThrowAnyException();
     }
 
@@ -100,7 +102,7 @@ class InjectedTestCaseDeclarationCheckTest
     {
         when(defaultTestCase.getDataFileLoader()).thenReturn(mock(DataFileLoader.class));
 
-        assertThatCode(() -> checkLoader(FilesAndCatalog.class, defaultTestCase))
+        assertThatCode(() -> checkLoader(FilesAndDefinitionsClass.class, defaultTestCase))
                 .as("A test case built with a loader can read the files the test names.")
                 .doesNotThrowAnyException();
     }
@@ -108,7 +110,7 @@ class InjectedTestCaseDeclarationCheckTest
     @Test
     void testRequireDataFileLoader_defaultTestCaseWithoutLoaderAndFilesDeclared_rejects()
     {
-        assertThatThrownBy(() -> checkLoader(FilesAndCatalog.class, defaultTestCase))
+        assertThatThrownBy(() -> checkLoader(FilesAndDefinitionsClass.class, defaultTestCase))
                 .as("dbUnit does not give an injected test case a loader, so one with none cannot"
                         + " read the files the test names.")
                 .isInstanceOf(IllegalStateException.class)
@@ -133,7 +135,7 @@ class InjectedTestCaseDeclarationCheckTest
     @Test
     void testRequireDataFileLoader_otherTestCase_acceptsAsItTellsDbUnitOfNoLoader()
     {
-        assertThatCode(() -> checkLoader(FilesAndCatalog.class, otherTestCase))
+        assertThatCode(() -> checkLoader(FilesAndDefinitionsClass.class, otherTestCase))
                 .as("Only a DefaultPrepAndExpectedTestCase tells dbUnit of its loader, so there is"
                         + " nothing to check of any other.")
                 .doesNotThrowAnyException();
@@ -250,7 +252,7 @@ class InjectedTestCaseDeclarationCheckTest
     @DbUnitPrep("prep.xml")
     @DbUnitExpected(value = "expected.xml", verifyTables = "ACCOUNT")
     @DbUnitConfig(dataSetBaseDir = "/some/dir")
-    private static class FilesAndCatalog
+    private static class FilesAndDefinitionsClass
     {
     }
 

@@ -40,7 +40,7 @@ import org.dbunit.util.fileloader.FileExtensionDataFileLoader;
  * {@link DataFileLoader} loads dataset files, how to obtain a tester via
  * {@link DatabaseTesterFactory} when no field supplies one, which
  * {@link DefaultPrepAndExpectedTestCase} subclass runs the test,
- * {@link DatabaseConfig} properties, and the shared table-definition catalog.
+ * {@link DatabaseConfig} properties, and the verify table definitions classes.
  *
  * <p>This annotation takes effect only on a test class that registers
  * {@link org.dbunit.junit.jupiter.DbUnitExtension}, with {@code @DbUnitTest} or
@@ -174,23 +174,24 @@ public @interface DbUnitConfig
     DbUnitProperty[] properties() default {};
 
     /**
-     * One or more catalog classes to read shared {@link VerifyTableDefinition} constants from:
-     * plain classes exposing {@code public static final VerifyTableDefinition} fields. The
-     * catalog supplies the rules of the tables a test verifies, which are the tables of its
-     * expected dataset: a table the catalog does not
-     * define is verified with default rules, and a catalog table the expected dataset lacks is
-     * not verified. See {@link DbUnitExpected} for the forms. dbUnit warns of a static field of
-     * that type that is not public and final, which it leaves out, and of a catalog class with
-     * no such field at all.
+     * One or more verify table definitions classes to read shared {@link VerifyTableDefinition}
+     * constants from: plain classes exposing {@code public static final VerifyTableDefinition}
+     * fields. Their definitions supply the rules of the tables a test verifies, which are the
+     * tables of its expected dataset: a table they do not define is verified with default rules,
+     * and a table they define that the expected dataset lacks is not verified. See
+     * {@link DbUnitExpected} for the forms. dbUnit warns of a static field of that type that is
+     * not public and final, which it leaves out, and of a verify table definitions class with no
+     * such field at all.
      *
-     * <p>A catalog is read once and shared by every test naming it in the test JVM (the whole run
-     * under a single fork), its {@link VerifyTableDefinition} objects included. A test must never change them, through
+     * <p>A verify table definitions class is read once and shared by every test naming it in the
+     * test JVM (the whole run under a single fork), its {@link VerifyTableDefinition} objects
+     * included. A test must never change them, through
      * their setters such as {@code setSortOnFilteredColumnsOnly()} or
      * {@code setVerifyTableDefinitionVerifier()} included, and a
      * {@link org.dbunit.assertion.comparer.value.ValueComparer} or verifier inside one must be
      * stateless; otherwise the result of a later test depends on the order the tests ran in.
      *
-     * @return The catalog classes; empty (the default) means "not set".
+     * @return The verify table definitions classes; empty (the default) means "not set".
      */
     Class<?>[] verifyDefinitions() default {};
 
