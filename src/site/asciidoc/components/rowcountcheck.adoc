@@ -193,7 +193,9 @@ needs nothing more than the feature (or the system property) enabled. A `Databas
 and a test that calls a tester's `onSetup()` and `onTearDown()` itself are not checked, whatever the
 feature or the system property says: they pass whether or not they leave rows behind. That includes
 a `DefaultPrepAndExpectedTestCase` subclass driven only through its legacy `setUp()` and
-`tearDown()`, which take and verify no baseline. Move such a test to `DbUnitExtension` to have it
+`tearDown()`, which take and verify no baseline. With the check on, the first test in a JVM that
+the `setUp()` and `tearDown()` of `DatabaseTestCase` drive logs a warning that names its class and
+says that the check does not run for it. Move such a test to `DbUnitExtension` to have it
 checked; a `DefaultPrepAndExpectedTestCase` subclass can call `preTest()` and `postTest()` instead.
 Both integration points share the same
 `org.dbunit.database.rowcount.RowCountBaselineTracker`, the class that captures a baseline, verifies
