@@ -39,8 +39,8 @@ import org.slf4j.LoggerFactory;
  * {@link org.dbunit.database.CachingConnectionProvider} has no such owner: nothing else holds
  * the connection it just created, and the next call creates another. A test case used for one
  * test leaves one open after it, and one reused across tests keeps one and leaves another each
- * time a step fails, so a long run can exhaust the database's connections while its tests
- * pass.
+ * time a failure, such as a failed clean up, makes it forget that one, so a long run can
+ * exhaust the database's connections, even while its tests pass.
  *
  * <p>Only a {@link JdbcDatabaseTester} is judged, through
  * {@link JdbcDatabaseTester#isReusingConnection()}. Another tester, such as a
@@ -135,8 +135,9 @@ public class LeftOpenConnectionWarning implements Consumer<IDatabaseConnection>
                 + " CachingConnectionProvider, so it creates a new connection on every call and"
                 + " nothing closes the one left open: a test case used for one test leaves a"
                 + " connection open after it, and one reused across tests keeps one and leaves"
-                + " another open each time a step fails, so a long run can exhaust the"
-                + " database's connections. Build the tester with a CachingConnectionProvider,"
+                + " another open each time a failure, such as a failed clean up, makes it"
+                + " forget that one, so a long run can exhaust the database's connections."
+                + " Build the tester with a CachingConnectionProvider,"
                 + " so it hands out one connection that its owner closes when the run ends, or"
                 + " let dbUnit close the connection: use an operation listener that closes"
                 + " connections, and leave closeConnectionAfterTest true on a test case that has"

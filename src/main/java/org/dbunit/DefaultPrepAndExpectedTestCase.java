@@ -99,9 +99,13 @@ import org.slf4j.LoggerFactory;
  * {@link JdbcDatabaseTester} without a CachingConnectionProvider or a
  * {@link DataSourceDatabaseTester} over a connection pool, nothing closes the
  * connection left open. An instance used for one test leaves one open after
- * it. An instance reused across tests keeps one for its next test and leaves
- * another open each time a step fails, because a failing step makes this
- * class forget the connection so that the next step acquires another.
+ * it. An instance reused across tests keeps one for its next test, and leaves
+ * another open each time a failure makes this class forget the connection so
+ * that the next step acquires another. The tear down operation or the row
+ * count check failing does that, as does a failure to set up a new
+ * connection, or of a step that acquired it while configuring the test or
+ * capturing the row count baseline. A failure of the test steps, of the
+ * verification or of the setup operation alone keeps the connection.
  * This class logs a warning when it detects a {@link JdbcDatabaseTester}
  * without a CachingConnectionProvider in that situation.
  * <p>
@@ -3369,8 +3373,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * still expect to reuse. False requires a databaseTester that hands out
      * the same connection on repeated calls: with one that hands out a new
      * connection each time, nothing closes the connection left open after a
-     * test, and a step that fails leaves open the connection this instance
-     * forgets. A warning is logged when databaseTester is a
+     * test, nor one this instance forgets after a failure, such as a failed
+     * clean up. A warning is logged when databaseTester is a
      * {@link JdbcDatabaseTester} without a CachingConnectionProvider.
      *
      * @see #closeConnectionAfterTest
