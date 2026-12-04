@@ -29,7 +29,7 @@ The summary lists the failing tests. Before calling one a real failure, check th
 
 ## compile, checkstyle, javadoc
 
-Real failures of the code. Reproduce in a snapshot: `./mvnw clean test-compile`, `./mvnw checkstyle:check` (the project's rules; `checkstyle:checkstyle` alone uses a default rule set), `./mvnw javadoc:javadoc` in a fresh copy (an up-to-date check can skip it and report success).
+Real failures of the code. Reproduce in a snapshot: `./mvnw clean test-compile`, `./mvnw checkstyle:check` (the rules of `checkstyle.xml` on the main sources; every build also runs it in the `compile` phase), `./mvnw javadoc:javadoc` in a fresh copy (an up-to-date check can skip it and report success).
 
 ## The oldest-supported-versions job
 

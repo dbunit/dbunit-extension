@@ -31,10 +31,10 @@
     <!-- General values -->
     <!-- Bytecode level of the shipped jar, for consumer compatibility. -->
     <compileSource>1.8</compileSource>
-    <!-- Minimum JDK to build/test dbUnit itself: junit-jupiter 6.x class files
-         require Java 17 to load (verified: bytecode major version 61), so this
-         must stay >= 17 regardless of compileSource above. -->
-    <enforcerJavaVersion>17</enforcerJavaVersion>
+    <!-- Minimum JDK to build/test dbUnit itself, regardless of compileSource above: the class
+         files of Checkstyle (checkstyleVersion) require Java 21 to load (bytecode major version
+         65), and those of junit-jupiter 6.x require Java 17. -->
+    <enforcerJavaVersion>21</enforcerJavaVersion>
     <checkstyle.excludes>org/dbunit/util/concurrent/*.java</checkstyle.excludes>
     <mavenVersion>3.0.4</mavenVersion>
     <!-- non-UTC timezone for testing -->
@@ -49,6 +49,7 @@
     <antVersion>1.10.18</antVersion>
     <assertj.version>3.25.1</assertj.version>
     <assertjCoreVersion>3.27.7</assertjCoreVersion>
+    <!-- A Checkstyle release that requires a newer Java needs enforcerJavaVersion raised too. -->
     <checkstyleVersion>14.3.0</checkstyleVersion>
     <gsbaseVersion>2.0.1</gsbaseVersion>
     <jacksonDatabindVersion>2.22.3</jacksonDatabindVersion>
@@ -736,8 +737,10 @@
             </dependency>
           </dependencies>
           <configuration>
-            <!-- <configLocation>/checkstyle/checkstyle-build-ruleset.xml</configLocation> -->
-            <!-- <propertiesLocation>/checkstyle/checkstyle-maven.properties</propertiesLocation> -->
+            <configLocation>${basedir}/checkstyle.xml</configLocation>
+            <!-- TODO Fix the Checkstyle violations in the test sources and enable. Then update
+                 the sentence of javastyle.adoc that says the test sources are not checked. -->
+            <!-- <includeTestSourceDirectory>true</includeTestSourceDirectory> -->
             <failsOnError>true</failsOnError>
             <resourceIncludes>**/*.properties, **/*.xml</resourceIncludes>
             <excludeGeneratedSources>true</excludeGeneratedSources>
@@ -749,7 +752,7 @@
               <id>checkstyle_in_build</id>
               <phase>compile</phase>
               <goals>
-                <goal>checkstyle</goal>
+                <goal>check</goal>
               </goals>
             </execution>
           </executions>
@@ -1145,13 +1148,10 @@
         <artifactId>maven-pmd-plugin</artifactId>
       </plugin>
 -->
-<!--
-      TODO fix all the issues and enable committed
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-checkstyle-plugin</artifactId>
       </plugin>
--->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>

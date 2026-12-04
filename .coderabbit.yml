@@ -2,8 +2,9 @@
 language: en-US
 
 tone_instructions: >-
-  Prioritize correctness and the CLAUDE.md invariants over style. Checkstyle, PMD, SpotBugs
-  and Modernizer already fail the build on style/modernization, so don't re-flag those.
+  Prioritize correctness and the CLAUDE.md invariants over style. Checkstyle (the import
+  rules on the main sources) and Modernizer already fail the build on those, so don't
+  re-flag them.
   Non-final classes and "== not !=" with an else are deliberate.
 
 reviews:
