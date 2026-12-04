@@ -40,9 +40,9 @@ import org.dbunit.util.fileloader.FileExtensionDataFileLoader;
 /**
  * Immutable configuration resolved from one test element's {@code org.dbunit.annotation}
  * instances, ready for {@link AnnotatedTestExecutor} to drive - no dataset has been applied to
- * a database yet, but every dataset path is normalized, every catalog has been read, and every
- * reflective instantiation that can fail (a comparer or factory with no accessible no-arg
- * constructor, conflicting attributes) has already happened.
+ * a database yet, but every dataset path is normalized, every verify table definitions class
+ * has been read, and every reflective instantiation that can fail (a comparer or factory with
+ * no accessible no-arg constructor, conflicting attributes) has already happened.
  *
  * <p>Not intended for direct use by test code; this is machinery consumed by a binding such as
  * {@code DbUnitExtension} or a Spring {@code TestExecutionListener}. Building one is
@@ -68,8 +68,9 @@ public class AnnotatedTestConfiguration
     private final String[] expectedDataFiles;
     // null when the annotations declare none, to be derived from the expected datasets later.
     private final VerifyTableDefinition[] verifyTableDefinitions;
-    // the rules of the class-level catalogs, for the tables derived from the expected datasets.
-    private final VerifyTableDefinition[] catalogDefinitions;
+    // the rules of the verify table definitions classes, for the tables derived from the
+    // expected datasets.
+    private final VerifyTableDefinition[] definitionsFromClasses;
     private final boolean tearDownDeclared;
     private final DatabaseOperation tearDownOperation;
     private final Properties databaseConfigProperties;
@@ -86,7 +87,7 @@ public class AnnotatedTestConfiguration
             final DatabaseOperation setUpOperation,
             final String[] expectedDataFiles,
             final VerifyTableDefinition[] verifyTableDefinitions,
-            final VerifyTableDefinition[] catalogDefinitions,
+            final VerifyTableDefinition[] definitionsFromClasses,
             final boolean tearDownDeclared, final DatabaseOperation tearDownOperation,
             final Properties databaseConfigProperties, final FailureHandler failureHandler,
             final Class<? extends DatabaseTesterFactory> databaseTesterFactory,
@@ -102,7 +103,7 @@ public class AnnotatedTestConfiguration
         this.setUpOperation = setUpOperation;
         this.expectedDataFiles = expectedDataFiles;
         this.verifyTableDefinitions = verifyTableDefinitions;
-        this.catalogDefinitions = catalogDefinitions;
+        this.definitionsFromClasses = definitionsFromClasses;
         this.tearDownDeclared = tearDownDeclared;
         this.tearDownOperation = tearDownOperation;
         this.databaseConfigProperties = databaseConfigProperties;
@@ -127,7 +128,8 @@ public class AnnotatedTestConfiguration
      *            absent.
      * @return The resolved configuration.
      * @throws IllegalStateException If two mutually exclusive attributes are both set, or if
-     *             a named provider, catalog, or comparer class cannot be instantiated.
+     *             a named provider, verify table definitions, or comparer class cannot be
+     *             instantiated.
      */
     public static AnnotatedTestConfiguration from(final Class<?> testClass,
             final DbUnitConfig config, final DbUnitPrep prep, final DbUnitSetUpOperation setup,
@@ -157,7 +159,8 @@ public class AnnotatedTestConfiguration
      *            absent.
      * @return The resolved configuration.
      * @throws IllegalStateException If two mutually exclusive attributes are both set, or if
-     *             a named provider, catalog, or comparer class cannot be instantiated.
+     *             a named provider, verify table definitions, or comparer class cannot be
+     *             instantiated.
      */
     public static AnnotatedTestConfiguration from(final Class<?> prepDeclaringClass,
             final Class<?> expectedDeclaringClass, final DbUnitConfig config,
@@ -205,9 +208,9 @@ public class AnnotatedTestConfiguration
                 ? new VerifyTableDefinition[0]
                 : verifyResolver.resolveDeclared(config.getVerifyDefinitions(), expected,
                         expectedDataFiles).orElse(null);
-        final VerifyTableDefinition[] catalogDefinitions = !hasExpected
+        final VerifyTableDefinition[] definitionsFromClasses = !hasExpected
                 ? new VerifyTableDefinition[0]
-                : verifyResolver.catalogDefinitions(config.getVerifyDefinitions());
+                : verifyResolver.definitionsFromClasses(config.getVerifyDefinitions());
 
         final Properties databaseConfigProperties =
                 new DatabaseConfigPropertiesResolver().resolve(config.getProperties());
@@ -228,7 +231,7 @@ public class AnnotatedTestConfiguration
 
         return new AnnotatedTestConfiguration(dataFileLoader, dataFileLoaderDeclared,
                 prepDataFiles, prepDeclared, setupDeclared, setUpOperation, expectedDataFiles,
-                verifyTableDefinitions, catalogDefinitions, tearDownDeclared, tearDownOperation,
+                verifyTableDefinitions, definitionsFromClasses, tearDownDeclared, tearDownOperation,
                 databaseConfigProperties, failureHandler, databaseTesterFactory,
                 prepAndExpectedTestCaseClass, rowCountCheckDeclared, rowCountCheckEnabled,
                 rowCountCheckExclude);
@@ -251,7 +254,8 @@ public class AnnotatedTestConfiguration
      * @param lookup Finds the annotations that apply to the test, and the classes declaring them.
      * @return The resolved configuration.
      * @throws IllegalStateException If two mutually exclusive attributes are both set, or if
-     *             a named provider, catalog, or comparer class cannot be instantiated.
+     *             a named provider, verify table definitions, or comparer class cannot be
+     *             instantiated.
      */
     public static AnnotatedTestConfiguration from(final AnnotationLookup lookup)
     {
@@ -270,7 +274,8 @@ public class AnnotatedTestConfiguration
      *            class, a new one for each request of any other.
      * @return The resolved configuration.
      * @throws IllegalStateException If two mutually exclusive attributes are both set, or if
-     *             a named provider, catalog, or comparer class cannot be instantiated.
+     *             a named provider, verify table definitions, or comparer class cannot be
+     *             instantiated.
      */
     public static AnnotatedTestConfiguration from(final AnnotationLookup lookup,
             final DataFileLoaderInstances dataFileLoaders)
@@ -388,8 +393,8 @@ public class AnnotatedTestConfiguration
      * expected datasets - see {@link #getVerifyTableDefinitions(DataFileLoader)} - or, by a
      * binding whose {@code PrepAndExpectedTestCase} loads those datasets itself, from the
      * dataset it has loaded, so the files are not parsed twice. In both, the rules of a table
-     * are its definition in the class-level catalogs - see {@link #getCatalogDefinitions()} -
-     * and the default ones for a table they do not define.
+     * are its definition in the verify table definitions classes - see
+     * {@link #getDefinitionsFromClasses()} - and the default ones for a table they do not define.
      *
      * @return True when the table definitions are to be derived from the expected datasets;
      *         false when the annotations declare them, or no {@code @DbUnitExpected} was
@@ -417,23 +422,23 @@ public class AnnotatedTestConfiguration
         if (verifyTableDefinitions == null)
         {
             return new VerifyTableDefinitionResolver().deriveFromExpectedDatasets(
-                    expectedDataLoader, expectedDataFiles, catalogDefinitions);
+                    expectedDataLoader, expectedDataFiles, definitionsFromClasses);
         }
         return verifyTableDefinitions.clone();
     }
 
     /**
-     * Returns the definitions of the class-level {@code @DbUnitConfig(verifyDefinitions)}
-     * catalogs, the rules of the tables derived from the expected datasets when
-     * {@link #derivesVerifyTableDefinitions()}: a table a catalog defines is verified with its
-     * definition, any other with the default rules.
+     * Returns the definitions of the verify table definitions classes that
+     * {@code @DbUnitConfig(verifyDefinitions)} names, the rules of the tables derived from the
+     * expected datasets when {@link #derivesVerifyTableDefinitions()}: a table they define is
+     * verified with its definition, any other with the default rules.
      *
-     * @return The catalogs' definitions; empty when the test declares no catalog, or
-     *         no {@code @DbUnitExpected} was declared.
+     * @return The definitions of those classes; empty when the test names none, or no
+     *         {@code @DbUnitExpected} was declared.
      */
-    public VerifyTableDefinition[] getCatalogDefinitions()
+    public VerifyTableDefinition[] getDefinitionsFromClasses()
     {
-        return catalogDefinitions.clone();
+        return definitionsFromClasses.clone();
     }
 
     /**

@@ -57,7 +57,8 @@ class MergedDbUnitConfigTest
                 .isEqualTo(DefaultPrepAndExpectedTestCase.class);
         assertThat(merged.getDataSetBaseDir()).as("No base directory is set.").isEmpty();
         assertThat(merged.getProperties()).as("No property is set.").isEmpty();
-        assertThat(merged.getVerifyDefinitions()).as("No catalog is set.").isEmpty();
+        assertThat(merged.getVerifyDefinitions()).as("No verify table definitions class is set.")
+                .isEmpty();
     }
 
     @Test

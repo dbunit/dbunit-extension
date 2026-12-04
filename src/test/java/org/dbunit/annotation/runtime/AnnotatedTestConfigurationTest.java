@@ -611,7 +611,8 @@ class AnnotatedTestConfigurationTest
         assertThatThrownBy(() -> AnnotatedTestConfiguration
                 .from(WithBadComparer.class, null, null, null, expected, null, null))
                         .as("A ValueComparer with no accessible no-arg constructor must be"
-                                + " rejected, naming both ways out: a catalog class, and a"
+                                + " rejected, naming both ways out: a verify table definitions"
+                                + " class, and a"
                                 + " subclass with a no-arg constructor.")
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessageStartingWith("DbUnitVerifyTable.defaultComparer names a"
@@ -620,7 +621,7 @@ class AnnotatedTestConfigurationTest
                                 + IsActualWithinToleranceOfExpectedTimestampValueComparer.class
                                         .getName()
                                 + " has no accessible no-arg constructor")
-                        .hasMessageContaining("catalog class")
+                        .hasMessageContaining("verify table definitions class")
                         .hasMessageContaining("subclass with a public no-arg constructor");
     }
 
@@ -635,7 +636,7 @@ class AnnotatedTestConfigurationTest
 
         assertThat(config.getVerifyTableDefinitions()[0].getColumnValueComparers())
                 .as("A subclass of a configured comparer that fixes its constructor arguments"
-                        + " must be usable inline, without a catalog class.")
+                        + " must be usable inline, without a verify table definitions class.")
                 .hasSize(1)
                 .hasEntrySatisfying("POSTED_TS", comparer -> assertThat(comparer)
                         .isInstanceOf(WithinOneMinuteNewer.class));
@@ -698,112 +699,120 @@ class AnnotatedTestConfigurationTest
                 .from(WithVerifyAndVerifyTables.class, null, null, null, expected, null, null))
                         .as("verify() together with verifyTables() must be rejected instead of"
                                 + " silently dropping verifyTables(), since verifyTables() only"
-                                + " narrows a catalog and verify() declares none.")
+                                + " narrows the verify table definitions classes and verify()"
+                                + " declares none.")
                         .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
-    void testFrom_classLevelCatalogMissingATableOfTheExpectedDataset_derivedTableGetsDefaultRules()
+    void testFrom_classLevelDefinitionsClassMissingATableOfTheExpectedDataset_derivedTableGetsDefaultRules()
             throws Exception
     {
-        final DbUnitConfig config = AccountOnlyCatalog.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected = method(AccountOnlyCatalog.class, "method")
+        final DbUnitConfig config =
+                AccountOnlyDefinitionsClass.class.getAnnotation(DbUnitConfig.class);
+        final DbUnitExpected expected = method(AccountOnlyDefinitionsClass.class, "method")
                 .getAnnotation(DbUnitExpected.class);
 
         final AnnotatedTestConfiguration resolved = AnnotatedTestConfiguration
-                .from(AccountOnlyCatalog.class, config, null, null, expected, null, null);
+                .from(AccountOnlyDefinitionsClass.class, config, null, null, expected, null, null);
 
         final VerifyTableDefinition[] definitions = resolved.getVerifyTableDefinitions();
         assertThat(definitions).extracting(VerifyTableDefinition::getTableName)
                 .as("The expected dataset decides which tables are verified.")
                 .containsExactlyInAnyOrder("ACCOUNT", "CUSTOMER");
-        assertThat(definitions).as("The catalog's own definition is used for the table it"
-                + " defines.").contains(Catalog.ACCOUNT);
+        assertThat(definitions).as("The definition of the verify table definitions class is used"
+                + " for the table it defines.").contains(DefinitionsClass.ACCOUNT);
     }
 
     @Test
-    void testFrom_classLevelCatalogDefinesATableTheExpectedDatasetLacks_doesNotVerifyIt()
+    void testFrom_classLevelDefinitionsClassDefinesATableTheExpectedDatasetLacks_doesNotVerifyIt()
             throws Exception
     {
-        final DbUnitConfig config = AuditCatalog.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected = method(AuditCatalog.class, "method")
+        final DbUnitConfig config = AuditDefinitionsClass.class.getAnnotation(DbUnitConfig.class);
+        final DbUnitExpected expected = method(AuditDefinitionsClass.class, "method")
                 .getAnnotation(DbUnitExpected.class);
 
         final AnnotatedTestConfiguration resolved = AnnotatedTestConfiguration
-                .from(AuditCatalog.class, config, null, null, expected, null, null);
+                .from(AuditDefinitionsClass.class, config, null, null, expected, null, null);
 
         assertThat(resolved.getVerifyTableDefinitions())
                 .extracting(VerifyTableDefinition::getTableName)
-                .as("A catalog table the expected dataset lacks must not fail the test: the"
-                        + " catalog supplies rules, the dataset decides the tables.")
+                .as("A table the verify table definitions class defines that the expected dataset"
+                        + " lacks must not fail the test: the class supplies rules, the dataset"
+                        + " decides the tables.")
                 .containsExactlyInAnyOrder("ACCOUNT", "CUSTOMER");
         assertThat(resolved.derivesVerifyTableDefinitions())
                 .as("The tables still come from the expected dataset.").isTrue();
-        assertThat(resolved.getCatalogDefinitions())
-                .as("The catalog's definitions are the rules those tables are verified with.")
-                .contains(Catalog.ACCOUNT, Catalog.CUSTOMER);
+        assertThat(resolved.getDefinitionsFromClasses())
+                .as("The definitions of the verify table definitions class are the rules those"
+                        + " tables are verified with.")
+                .contains(DefinitionsClass.ACCOUNT, DefinitionsClass.CUSTOMER);
     }
 
     @Test
     void testFrom_classLevelVerifyDefinitions_usedWhenMethodLevelEmpty() throws Exception
     {
         final DbUnitConfig config =
-                ClassLevelCatalog.class.getAnnotation(DbUnitConfig.class);
-        final DbUnitExpected expected = method(ClassLevelCatalog.class, "method")
+                ClassLevelDefinitionsClass.class.getAnnotation(DbUnitConfig.class);
+        final DbUnitExpected expected = method(ClassLevelDefinitionsClass.class, "method")
                 .getAnnotation(DbUnitExpected.class);
 
         final AnnotatedTestConfiguration resolved = AnnotatedTestConfiguration
-                .from(ClassLevelCatalog.class, config, null, null, expected, null, null);
+                .from(ClassLevelDefinitionsClass.class, config, null, null, expected, null, null);
 
         assertThat(resolved.getVerifyTableDefinitions())
-                .as("A class-level catalog must be used when the method declares none of"
+                .as("A class-level verify table definitions class must be used when the method"
+                        + " declares none of"
                         + " its own.")
-                .containsExactlyInAnyOrder(Catalog.ACCOUNT, Catalog.CUSTOMER);
+                .containsExactlyInAnyOrder(DefinitionsClass.ACCOUNT, DefinitionsClass.CUSTOMER);
     }
 
     @Test
-    void testFrom_classLevelVerifyDefinitionsNarrowedByMethodLevelVerifyTables_selectsNamedTablesFromClassCatalog()
+    void testFrom_classLevelVerifyDefinitionsNarrowedByMethodLevelVerifyTables_selectsNamedTablesFromTheDefinitionsClass()
             throws Exception
     {
-        // The documented flagship catalog pattern (annotations.adoc's "Shared
-        // VerifyTableDefinition Catalog" example): a class-level catalog, with each method
+        // The documented flagship pattern (the example of the "Verify Table Definitions
+        // Classes" section of annotations.adoc): a class-level verify table definitions class,
+        // with each method
         // narrowing it to the tables it cares about via a bare verifyTables() - no method-level
         // verifyDefinitions() or verify() at all.
-        final DbUnitConfig config = ClassLevelCatalogNarrowedByMethodVerifyTables.class
+        final DbUnitConfig config = ClassLevelDefinitionsClassNarrowedByMethodVerifyTables.class
                 .getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                method(ClassLevelCatalogNarrowedByMethodVerifyTables.class, "method")
+                method(ClassLevelDefinitionsClassNarrowedByMethodVerifyTables.class, "method")
                         .getAnnotation(DbUnitExpected.class);
 
         final AnnotatedTestConfiguration resolved = AnnotatedTestConfiguration.from(
-                ClassLevelCatalogNarrowedByMethodVerifyTables.class, config, null, null,
+                ClassLevelDefinitionsClassNarrowedByMethodVerifyTables.class, config, null, null,
                 expected, null, null);
 
         assertThat(resolved.getVerifyTableDefinitions())
                 .as("A bare method-level verifyTables() must select from and narrow the"
-                        + " class-level catalog - the exact same catalog constant, not a"
+                        + " class-level verify table definitions class - the exact same constant,"
+                        + " not a"
                         + " freshly synthesized default VerifyTableDefinition that would"
-                        + " silently drop any exclude/comparer configuration a real catalog"
-                        + " entry carries.")
-                .containsExactly(Catalog.CUSTOMER);
+                        + " silently drop any exclude/comparer configuration a real constant"
+                        + " carries.")
+                .containsExactly(DefinitionsClass.CUSTOMER);
     }
 
     @Test
-    void testFrom_classLevelCatalogAndMethodLevelVerify_methodLevelVerifyWinsWithoutThrowing()
+    void testFrom_classLevelDefinitionsClassAndMethodLevelVerify_methodLevelVerifyWinsWithoutThrowing()
             throws Exception
     {
-        final DbUnitConfig config = ClassLevelCatalogWithMethodLevelVerify.class
+        final DbUnitConfig config = ClassLevelDefinitionsClassWithMethodLevelVerify.class
                 .getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                method(ClassLevelCatalogWithMethodLevelVerify.class, "method")
+                method(ClassLevelDefinitionsClassWithMethodLevelVerify.class, "method")
                         .getAnnotation(DbUnitExpected.class);
 
         final AnnotatedTestConfiguration resolved = AnnotatedTestConfiguration.from(
-                ClassLevelCatalogWithMethodLevelVerify.class, config, null, null, expected,
+                ClassLevelDefinitionsClassWithMethodLevelVerify.class, config, null, null, expected,
                 null, null);
 
         assertThat(resolved.getVerifyTableDefinitions())
-                .as("A method-level verify() must win over a class-level catalog rather than"
+                .as("A method-level verify() must win over a class-level verify table"
+                        + " definitions class rather than"
                         + " throwing the ambiguous-conflict exception meant for"
                         + " @DbUnitExpected's own verify()+verifyDefinitions() combination.")
                 .extracting(VerifyTableDefinition::getTableName)
@@ -1176,7 +1185,7 @@ class AnnotatedTestConfigurationTest
     }
 
     @DbUnitConfig(verifyDefinitions = AccountOnly.class)
-    static class AccountOnlyCatalog
+    static class AccountOnlyDefinitionsClass
     {
         @DbUnitExpected("expected.xml")
         void method()
@@ -1186,11 +1195,11 @@ class AnnotatedTestConfigurationTest
 
     static class AccountOnly
     {
-        public static final VerifyTableDefinition ACCOUNT = Catalog.ACCOUNT;
+        public static final VerifyTableDefinition ACCOUNT = DefinitionsClass.ACCOUNT;
     }
 
-    @DbUnitConfig(verifyDefinitions = {Catalog.class, AuditOnly.class})
-    static class AuditCatalog
+    @DbUnitConfig(verifyDefinitions = {DefinitionsClass.class, AuditOnly.class})
+    static class AuditDefinitionsClass
     {
         @DbUnitExpected("expected.xml")
         void method()
@@ -1204,8 +1213,8 @@ class AnnotatedTestConfigurationTest
                 new VerifyTableDefinition("AUDIT", (String[]) null);
     }
 
-    @DbUnitConfig(verifyDefinitions = Catalog.class)
-    static class ClassLevelCatalog
+    @DbUnitConfig(verifyDefinitions = DefinitionsClass.class)
+    static class ClassLevelDefinitionsClass
     {
         @DbUnitExpected("expected.xml")
         void method()
@@ -1213,7 +1222,7 @@ class AnnotatedTestConfigurationTest
         }
     }
 
-    static class Catalog
+    static class DefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);
@@ -1221,8 +1230,8 @@ class AnnotatedTestConfigurationTest
                 new VerifyTableDefinition("CUSTOMER", (String[]) null);
     }
 
-    @DbUnitConfig(verifyDefinitions = Catalog.class)
-    static class ClassLevelCatalogNarrowedByMethodVerifyTables
+    @DbUnitConfig(verifyDefinitions = DefinitionsClass.class)
+    static class ClassLevelDefinitionsClassNarrowedByMethodVerifyTables
     {
         @DbUnitExpected(value = "expected.xml", verifyTables = "CUSTOMER")
         void method()
@@ -1230,8 +1239,8 @@ class AnnotatedTestConfigurationTest
         }
     }
 
-    @DbUnitConfig(verifyDefinitions = Catalog.class)
-    static class ClassLevelCatalogWithMethodLevelVerify
+    @DbUnitConfig(verifyDefinitions = DefinitionsClass.class)
+    static class ClassLevelDefinitionsClassWithMethodLevelVerify
     {
         @DbUnitExpected(value = "expected.xml", verify = @DbUnitVerifyTable("ACCOUNT"))
         void method()

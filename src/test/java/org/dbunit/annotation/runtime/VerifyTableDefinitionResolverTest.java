@@ -133,7 +133,7 @@ class VerifyTableDefinitionResolverTest
     }
 
     @Test
-    void testDeriveFromExpectedDatasets_catalogDefinesSomeTables_usesItsDefinitionsAndDefaultsForTheRest()
+    void testDeriveFromExpectedDatasets_definitionsClassDefinesSomeTables_usesItsDefinitionsAndDefaultsForTheRest()
             throws Exception
     {
         final DataFileLoader loader = loaderOfTables("ACCOUNT", "LEDGER");
@@ -146,14 +146,15 @@ class VerifyTableDefinitionResolverTest
         assertThat(definitions).extracting(VerifyTableDefinition::getTableName)
                 .containsExactly("ACCOUNT", "LEDGER");
         assertThat(definitions[1])
-                .as("A table the catalog defines is verified with the catalog's own definition.")
+                .as("A table the verify table definitions class defines is verified with its"
+                        + " own definition.")
                 .isSameAs(ledgerRules);
         assertThat(definitions[0].getColumnExclusionFilters())
                 .as("A table it does not define is verified with the default rules.").isNull();
     }
 
     @Test
-    void testDeriveFromExpectedDatasets_catalogDefinesATableTheDatasetLacks_doesNotVerifyIt()
+    void testDeriveFromExpectedDatasets_definitionsClassDefinesATableTheDatasetLacks_doesNotVerifyIt()
             throws Exception
     {
         final DataFileLoader loader = loaderOfTables("ACCOUNT");
@@ -163,13 +164,14 @@ class VerifyTableDefinitionResolverTest
                 new String[] {"expected.xml"}, new VerifyTableDefinition[] {audit});
 
         assertThat(definitions).extracting(VerifyTableDefinition::getTableName)
-                .as("The expected dataset decides which tables are verified, the catalog only"
+                .as("The expected dataset decides which tables are verified, the verify table"
+                        + " definitions class only"
                         + " supplies rules.")
                 .containsExactly("ACCOUNT");
     }
 
     @Test
-    void testDeriveFromExpectedDatasets_catalogSpellsTheTableNameInAnotherCase_usesItsDefinition()
+    void testDeriveFromExpectedDatasets_definitionsClassSpellsTheTableNameInAnotherCase_usesItsDefinition()
             throws Exception
     {
         final DataFileLoader loader = loaderOfTables("account");
@@ -200,50 +202,53 @@ class VerifyTableDefinitionResolverTest
     }
 
     @Test
-    void testResolveDeclared_verifyTablesNamedInDifferentCaseThanTheCatalog_selectsTheCatalogsDefinition()
+    void testResolveDeclared_verifyTablesNamedInDifferentCaseThanTheDefinitionsClass_selectsItsDefinition()
     {
         final DbUnitExpected expected =
                 WithLowerCaseTable.class.getAnnotation(DbUnitExpected.class);
 
         final VerifyTableDefinition[] definitions = resolver.resolveDeclared(
-                new Class<?>[] {UpperCaseAccountCatalog.class}, expected,
+                new Class<?>[] {UpperCaseAccountDefinitionsClass.class}, expected,
                 new String[] {"expected.xml"}).get();
 
         assertThat(definitions)
-                .as("verifyTables selects from the catalog ignoring case, the way dbUnit finds a"
+                .as("verifyTables selects from the verify table definitions class ignoring case,"
+                        + " the way dbUnit finds a"
                         + " table in a dataset.")
-                .containsExactly(UpperCaseAccountCatalog.ACCOUNT);
+                .containsExactly(UpperCaseAccountDefinitionsClass.ACCOUNT);
     }
 
     @Test
-    void testResolveDeclared_verifyTablesNamesATableTheCatalogLacks_getsADefaultDefinition()
+    void testResolveDeclared_verifyTablesNamesATableTheDefinitionsClassLacks_getsADefaultDefinition()
     {
         final DbUnitExpected expected =
                 WithVerifyTables.class.getAnnotation(DbUnitExpected.class);
 
         final VerifyTableDefinition[] definitions = resolver.resolveDeclared(
-                new Class<?>[] {UpperCaseAccountCatalog.class}, expected,
+                new Class<?>[] {UpperCaseAccountDefinitionsClass.class}, expected,
                 new String[] {"expected.xml"}).get();
 
         assertThat(definitions).extracting(VerifyTableDefinition::getTableName)
                 .containsExactly("ACCOUNT", "LEDGER");
-        assertThat(definitions[0]).as("The table the catalog defines keeps its definition.")
-                .isSameAs(UpperCaseAccountCatalog.ACCOUNT);
+        assertThat(definitions[0])
+                .as("The table the verify table definitions class defines keeps its definition.")
+                .isSameAs(UpperCaseAccountDefinitionsClass.ACCOUNT);
     }
 
     @Test
-    void testResolveDeclared_inlineVerifyAndCatalog_inlineVerifyWins()
+    void testResolveDeclared_inlineVerifyAndDefinitionsClass_inlineVerifyWins()
     {
         final DbUnitExpected expected =
                 InlineAccount.class.getAnnotation(DbUnitExpected.class);
 
         final VerifyTableDefinition[] definitions = resolver.resolveDeclared(
-                new Class<?>[] {UpperCaseAccountCatalog.class}, expected,
+                new Class<?>[] {UpperCaseAccountDefinitionsClass.class}, expected,
                 new String[] {"expected.xml"}).get();
 
         assertThat(definitions).hasSize(1);
-        assertThat(definitions[0]).as("The inline rules are the test's own, not the catalog's.")
-                .isNotSameAs(UpperCaseAccountCatalog.ACCOUNT);
+        assertThat(definitions[0])
+                .as("The inline rules are the test's own, not those of the class.")
+                .isNotSameAs(UpperCaseAccountDefinitionsClass.ACCOUNT);
     }
 
     @Test
@@ -258,20 +263,21 @@ class VerifyTableDefinitionResolverTest
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("@DbUnitExpected sets both verify() and verifyTables(); set only"
                         + " one. verify() declares the rules of its tables, verifyTables() takes"
-                        + " them from a catalog.");
+                        + " them from the verify table definitions classes.");
     }
 
     @Test
-    void testCatalogDefinitions_catalogClasses_returnsEveryDefinitionTheyHold()
+    void testDefinitionsFromClasses_definitionsClasses_returnsEveryDefinitionTheyHold()
     {
-        assertThat(resolver.catalogDefinitions(new Class<?>[] {UpperCaseAccountCatalog.class}))
-                .containsExactly(UpperCaseAccountCatalog.ACCOUNT);
+        assertThat(resolver.definitionsFromClasses(
+                new Class<?>[] {UpperCaseAccountDefinitionsClass.class}))
+                .containsExactly(UpperCaseAccountDefinitionsClass.ACCOUNT);
     }
 
     @Test
-    void testCatalogDefinitions_noCatalogClass_returnsNone()
+    void testDefinitionsFromClasses_noDefinitionsClass_returnsNone()
     {
-        assertThat(resolver.catalogDefinitions(new Class<?>[0])).isEmpty();
+        assertThat(resolver.definitionsFromClasses(new Class<?>[0])).isEmpty();
     }
 
     @Test
@@ -360,7 +366,7 @@ class VerifyTableDefinitionResolverTest
                         + " that dbUnit cannot instantiate. ValueComparer class "
                         + IsActualWithinToleranceOfExpectedTimestampValueComparer.class.getName()
                         + " has no accessible no-arg constructor.")
-                .hasMessageContaining("catalog class")
+                .hasMessageContaining("verify table definitions class")
                 .hasCauseInstanceOf(NoSuchMethodException.class);
     }
 
@@ -437,7 +443,9 @@ class VerifyTableDefinitionResolverTest
         return loader;
     }
 
-    /** Resolves what the annotations spell out, with no class-level catalog declared. */
+    /**
+     * Resolves what the annotations spell out, with no verify table definitions class declared.
+     */
     private Optional<VerifyTableDefinition[]> resolveDeclared(final DbUnitExpected expected,
             final String[] expectedDataFiles)
     {
@@ -508,7 +516,7 @@ class VerifyTableDefinitionResolverTest
     }
 
     /** Public, so the resolver can read its constants whatever package the test runs in. */
-    public static class UpperCaseAccountCatalog
+    public static class UpperCaseAccountDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", (String[]) null);

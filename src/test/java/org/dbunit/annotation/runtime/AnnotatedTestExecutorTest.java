@@ -3898,14 +3898,16 @@ class AnnotatedTestExecutorTest
     }
 
     @Test
-    void testBeforeTest_classLevelCatalogAndInjectedDefaultTestCase_handsItTheCatalogsRules()
+    void testBeforeTest_classLevelDefinitionsClassAndInjectedDefaultTestCase_handsItTheDefinitionsClassRules()
             throws Exception
     {
-        final DbUnitConfig config = WithCatalogAndExpected.class.getAnnotation(DbUnitConfig.class);
+        final DbUnitConfig config =
+                WithDefinitionsClassAndExpected.class.getAnnotation(DbUnitConfig.class);
         final DbUnitExpected expected =
-                WithCatalogAndExpected.class.getAnnotation(DbUnitExpected.class);
+                WithDefinitionsClassAndExpected.class.getAnnotation(DbUnitExpected.class);
         final AnnotatedTestConfiguration configuration = AnnotatedTestConfiguration
-                .from(WithCatalogAndExpected.class, config, null, null, expected, null, null);
+                .from(WithDefinitionsClassAndExpected.class, config, null, null, expected, null,
+                        null);
         final DefaultPrepAndExpectedTestCase injected = injectedDefaultTestCase();
         final AnnotatedTestExecutor executor =
                 new AnnotatedTestExecutor(configuration, tester, injected);
@@ -3917,11 +3919,12 @@ class AnnotatedTestExecutorTest
         verify(injected).configureTest(testData.capture());
         assertThat(testData.getValue())
                 .as("The Default test case still takes the tables from the expected dataset it"
-                        + " loads, with the class-level catalog's definitions as the rules of the"
+                        + " loads, with the definitions of the verify table definitions class as"
+                        + " the rules of the"
                         + " tables they define, so the dataset is parsed once.")
                 .isEqualTo(PrepAndExpectedTestData.verifyingExpectedTables(new String[0],
                         configuration.getExpectedDataFiles(),
-                        new VerifyTableDefinition[] {RulesCatalog.ACCOUNT}));
+                        new VerifyTableDefinition[] {RulesDefinitionsClass.ACCOUNT}));
     }
 
     @Test
@@ -6626,14 +6629,14 @@ class AnnotatedTestExecutorTest
     {
     }
 
-    @DbUnitConfig(verifyDefinitions = RulesCatalog.class)
+    @DbUnitConfig(verifyDefinitions = RulesDefinitionsClass.class)
     @DbUnitExpected("expected.xml")
-    static class WithCatalogAndExpected
+    static class WithDefinitionsClassAndExpected
     {
     }
 
     /** Public, so the resolver can read its constants whatever package the test runs in. */
-    public static class RulesCatalog
+    public static class RulesDefinitionsClass
     {
         public static final VerifyTableDefinition ACCOUNT =
                 new VerifyTableDefinition("ACCOUNT", new String[] {"UPDATED_AT"});

@@ -39,8 +39,9 @@ import org.dbunit.database.DatabaseConfig;
  * arguments - the timestamp-tolerance comparers, for example
  * {@code isActualWithinOneMinuteNewerOfExpectedTimestamp}; naming one of those here fails
  * fast with an {@link IllegalStateException} naming the two ways to use it: as a
- * {@code VerifyTableDefinition} constant written in Java in a catalog class, or through a
- * subclass whose public no-arg constructor passes the arguments on, which works inline:
+ * {@code VerifyTableDefinition} constant written in Java in a verify table definitions class,
+ * or through a subclass whose public no-arg constructor passes the arguments on, which works
+ * inline:
  * <pre>{@code
  * public class WithinOneMinuteNewer
  *         extends IsActualWithinToleranceOfExpectedTimestampValueComparer {
@@ -53,7 +54,7 @@ import org.dbunit.database.DatabaseConfig;
  * <p>The instantiated comparer is cached for as long as its class stays loaded, keyed by
  * class, and reused by every later {@code @DbUnitColumnComparer}/{@link DbUnitVerifyTable#defaultComparer()}
  * naming the same class, rather than reflectively constructed anew for every test method - the
- * same once-and-reused-forever caching a catalog class gets.
+ * same once-and-reused-forever caching a verify table definitions class gets.
  * One instance therefore serves every test naming the class, in whatever order
  * they run, so a custom {@link ValueComparer} named here must be stateless: a pure function that
  * keeps nothing between calls and has no dependency on mutable external state that could

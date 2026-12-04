@@ -189,14 +189,14 @@ class MergedDbUnitConfig
     }
 
     /**
-     * Returns the catalog classes of the nearest declaration that sets any.
+     * Returns the verify table definitions classes of the nearest declaration that sets any.
      *
-     * @return The catalog classes; empty when no declaration sets any.
+     * @return The verify table definitions classes; empty when no declaration sets any.
      */
     Class<?>[] getVerifyDefinitions()
     {
-        return nearestSet(DbUnitConfig::verifyDefinitions, catalogs -> catalogs.length > 0,
-                new Class<?>[0]).clone();
+        return nearestSet(DbUnitConfig::verifyDefinitions,
+                definitionsClasses -> definitionsClasses.length > 0, new Class<?>[0]).clone();
     }
 
     private <T> T nearestSet(final Function<DbUnitConfig, T> attribute,

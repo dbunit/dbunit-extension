@@ -88,19 +88,20 @@ class DbUnitExtensionAnnotationIT
     private static final String PK_TABLE = "PK_TABLE";
 
     @Test
-    void testAfterTestExecution_classLevelCatalogAndBareExpected_appliesTheCatalogsRulesToTheDatasetsTables()
+    void testAfterTestExecution_classLevelDefinitionsClassAndBareExpected_appliesTheDefinitionsClassRulesToTheDatasetsTables()
             throws Exception
     {
         final DatabaseEnvironment environment = DatabaseEnvironment.getInstance();
         try
         {
             final IDatabaseConnection connection = environment.getConnection();
-            CatalogRulesSample.databaseTester = new DefaultDatabaseTester(connection);
-            CatalogRulesSample.databaseTester
+            DefinitionsClassRulesSample.databaseTester = new DefaultDatabaseTester(connection);
+            DefinitionsClassRulesSample.databaseTester
                     .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
 
             EngineTestKit.engine("junit-jupiter")
-                    .selectors(selectClass(CatalogRulesSample.class)).execute().testEvents()
+                    .selectors(selectClass(DefinitionsClassRulesSample.class)).execute()
+                    .testEvents()
                     .assertStatistics(stats -> stats.started(1).succeeded(1));
         } finally
         {
@@ -645,11 +646,12 @@ class DbUnitExtensionAnnotationIT
     }
 
     /**
-     * The expected dataset decides which tables are verified, and this catalog supplies the
+     * The expected dataset decides which tables are verified, and this verify table definitions
+     * class supplies the
      * rules of the one it defines: only the table's COLUMN0 is compared, so the value the sample
      * leaves in COLUMN1, which the expected file does not hold, passes.
      */
-    public static class ComparesOnlyColumn0Catalog
+    public static class ComparesOnlyColumn0DefinitionsClass
     {
         public static final VerifyTableDefinition TEST_TABLE_RULES = new VerifyTableDefinition(
                 TEST_TABLE, (String[]) null, new String[] {"COLUMN0"}, (ValueComparer) null,
@@ -657,8 +659,8 @@ class DbUnitExtensionAnnotationIT
     }
 
     @ExtendWith(DbUnitExtension.class)
-    @DbUnitConfig(verifyDefinitions = ComparesOnlyColumn0Catalog.class)
-    static class CatalogRulesSample
+    @DbUnitConfig(verifyDefinitions = ComparesOnlyColumn0DefinitionsClass.class)
+    static class DefinitionsClassRulesSample
     {
         @DbUnitTester
         static IDatabaseTester databaseTester;
@@ -667,7 +669,7 @@ class DbUnitExtensionAnnotationIT
         @DbUnitPrep("annotation-it-prep.xml")
         @DbUnitExpected("annotation-it-expected.xml")
         @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
-        void testMutateToAValueTheExpectedFileLacks_catalogComparesOnlyColumn0() throws Exception
+        void testMutateToAValueTheExpectedFileLacks_definitionsClassComparesOnlyColumn0() throws Exception
         {
             try (Statement statement =
                     databaseTester.getConnection().getConnection().createStatement())

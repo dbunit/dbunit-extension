@@ -42,15 +42,16 @@ import org.dbunit.util.fileloader.DataFileLoader;
 /**
  * Resolves {@code @DbUnitExpected}'s verification spec - its inline {@code verify()}
  * {@link DbUnitVerifyTable}s or its {@code verifyTables()} names, with the rules of the
- * {@link DbUnitConfig#verifyDefinitions()} class-level catalogs - into the
+ * {@link DbUnitConfig#verifyDefinitions()} verify table definitions classes - into the
  * {@link VerifyTableDefinition}[] {@link AnnotatedTestConfiguration} carries.
  *
  * <p>Precedence, first match wins: {@code verify()}, then {@code verifyTables()}, then one
  * definition per table found in the expected datasets. The test case compares a table only with
  * a definition and fails when the expected datasets hold a table that none names, so
  * {@code verify()} and {@code verifyTables()} have to name every table of the datasets, as the
- * third form does by deriving one for each. A catalog only supplies each table's rules, and a
- * table it does not define gets a default definition. Declaring {@code verify()} together with
+ * third form does by deriving one for each. The verify table definitions classes only supply
+ * each table's rules, and a table they do not define gets a default definition. Declaring
+ * {@code verify()} together with
  * {@code verifyTables()}, or the same table twice, is rejected. So is a {@code @DbUnitExpected}
  * whose {@code value()} is an empty array, whatever else it declares, since the tables it
  * verifies are compared to that dataset.
@@ -62,8 +63,9 @@ class VerifyTableDefinitionResolver
 {
     private static final String COMPARER_CONSTRUCTOR_HINT = "It is likely a configured instance"
             + " built with constructor arguments, which an annotation cannot express. Either"
-            + " declare it as a VerifyTableDefinition constant in a catalog class, or name a"
-            + " subclass with a public no-arg constructor that passes the arguments to super(...).";
+            + " declare it as a VerifyTableDefinition constant in a verify table definitions"
+            + " class, or name a subclass with a public no-arg constructor that passes the"
+            + " arguments to super(...).";
 
     private static final ClassValue<ValueComparer> COMPARERS = new ClassValue<ValueComparer>()
     {
@@ -87,8 +89,9 @@ class VerifyTableDefinitionResolver
      * to {@link #deriveFromExpectedDatasets(DataFileLoader, String[], VerifyTableDefinition[])},
      * so the loader can be the one the test case that will compare those datasets actually uses.
      *
-     * @param classLevelCatalogs The catalog classes {@code @DbUnitConfig(verifyDefinitions)}
-     *            declares, which supply the rules of the tables {@code verifyTables()} names;
+     * @param definitionsClasses The verify table definitions classes
+     *            {@code @DbUnitConfig(verifyDefinitions)} declares, which supply the rules of
+     *            the tables {@code verifyTables()} names;
      *            empty when none.
      * @param expected The resolved {@code @DbUnitExpected} (never {@code null} - this runs only
      *            when it is present).
@@ -98,7 +101,7 @@ class VerifyTableDefinitionResolver
      * @throws IllegalStateException If {@code value()} is an empty array, or the spec is
      *             contradictory.
      */
-    Optional<VerifyTableDefinition[]> resolveDeclared(final Class<?>[] classLevelCatalogs,
+    Optional<VerifyTableDefinition[]> resolveDeclared(final Class<?>[] definitionsClasses,
             final DbUnitExpected expected, final String[] expectedDataFiles)
     {
         if (expectedDataFiles.length == 0)
@@ -116,7 +119,8 @@ class VerifyTableDefinitionResolver
         {
             throw new IllegalStateException("@DbUnitExpected sets both verify() and"
                     + " verifyTables(); set only one. verify() declares the rules of its"
-                    + " tables, verifyTables() takes them from a catalog.");
+                    + " tables, verifyTables() takes them from the verify table definitions"
+                    + " classes.");
         }
         requireNoDuplicateTableNames(verifyTables);
         if (verify.length > 0)
@@ -138,24 +142,24 @@ class VerifyTableDefinitionResolver
         }
         if (verifyTables.length > 0)
         {
-            return Optional.of(VerifyTableDefinitionCatalog.forClasses(classLevelCatalogs)
+            return Optional.of(VerifyTableDefinitionClasses.forClasses(definitionsClasses)
                     .select(verifyTables));
         }
         return Optional.empty();
     }
 
     /**
-     * Returns the definitions of the class-level catalogs, the rules of the tables derived from
-     * the expected datasets - see
+     * Returns the definitions of the verify table definitions classes, the rules of the tables
+     * derived from the expected datasets - see
      * {@link #deriveFromExpectedDatasets(DataFileLoader, String[], VerifyTableDefinition[])}.
      *
-     * @param classLevelCatalogs The catalog classes {@code @DbUnitConfig(verifyDefinitions)}
-     *            declares; empty when none.
-     * @return Every definition the catalogs hold; empty when there are none.
+     * @param definitionsClasses The verify table definitions classes
+     *            {@code @DbUnitConfig(verifyDefinitions)} declares; empty when none.
+     * @return Every definition the classes hold; empty when there are none.
      */
-    VerifyTableDefinition[] catalogDefinitions(final Class<?>[] classLevelCatalogs)
+    VerifyTableDefinition[] definitionsFromClasses(final Class<?>[] definitionsClasses)
     {
-        return VerifyTableDefinitionCatalog.forClasses(classLevelCatalogs).select();
+        return VerifyTableDefinitionClasses.forClasses(definitionsClasses).select();
     }
 
     private void requireNoDuplicateTableNames(final String[] verifyTables)
@@ -205,7 +209,8 @@ class VerifyTableDefinitionResolver
 
     /**
      * Derives one definition per table found in {@code expectedDataFiles}, read with
-     * {@code dataFileLoader}: the catalog's for a table it defines, a default one for the
+     * {@code dataFileLoader}: the definition from the verify table definitions classes for a
+     * table they define, a default one for the
      * others. Parses the files here, just to enumerate table names, for a
      * {@code PrepAndExpectedTestCase} that cannot derive them from the expected dataset it
      * loads itself, which only a {@code DefaultPrepAndExpectedTestCase} does - see
@@ -219,17 +224,17 @@ class VerifyTableDefinitionResolver
      *
      * @param dataFileLoader The loader to read the expected datasets with.
      * @param expectedDataFiles The resolved expected dataset paths.
-     * @param catalogDefinitions The definitions of the class-level catalogs, the rules of the
-     *            tables they define; the other tables get a default definition.
+     * @param definitionsFromClasses The definitions of the verify table definitions classes, the
+     *            rules of the tables they define; the other tables get a default definition.
      * @return One definition per table, in first-seen order.
      */
     VerifyTableDefinition[] deriveFromExpectedDatasets(final DataFileLoader dataFileLoader,
-            final String[] expectedDataFiles, final VerifyTableDefinition[] catalogDefinitions)
+            final String[] expectedDataFiles, final VerifyTableDefinition[] definitionsFromClasses)
     {
-        final Map<String, VerifyTableDefinition> catalogByTableNameKey = new HashMap<>();
-        for (final VerifyTableDefinition definition : catalogDefinitions)
+        final Map<String, VerifyTableDefinition> fromClassesByTableNameKey = new HashMap<>();
+        for (final VerifyTableDefinition definition : definitionsFromClasses)
         {
-            catalogByTableNameKey.put(TableNameKey.of(definition.getTableName()), definition);
+            fromClassesByTableNameKey.put(TableNameKey.of(definition.getTableName()), definition);
         }
         final Set<String> tableNames = new LinkedHashSet<>();
         for (final String path : expectedDataFiles)
@@ -252,14 +257,14 @@ class VerifyTableDefinitionResolver
         int i = 0;
         for (final String tableName : tableNames)
         {
-            final VerifyTableDefinition inCatalog =
-                    catalogByTableNameKey.get(TableNameKey.of(tableName));
-            if (inCatalog == null)
+            final VerifyTableDefinition fromClasses =
+                    fromClassesByTableNameKey.get(TableNameKey.of(tableName));
+            if (fromClasses == null)
             {
                 definitions[i++] = new VerifyTableDefinition(tableName, (String[]) null);
             } else
             {
-                definitions[i++] = inCatalog;
+                definitions[i++] = fromClasses;
             }
         }
         return definitions;
@@ -267,8 +272,9 @@ class VerifyTableDefinitionResolver
 
     /**
      * Caches a comparer instance for as long as its class lives - the same once-and-reused
-     * caching {@link VerifyTableDefinitionCatalog#forClasses} already applies to a catalog
-     * combination, for the same reason: this resolves fresh on every test method, and a suite
+     * caching {@link VerifyTableDefinitionClasses#forClasses} already applies to a combination
+     * of verify table definitions classes, for the same reason: this resolves fresh on every test
+     * method, and a suite
      * naming the same comparer class from many methods would otherwise reflectively construct a
      * new, functionally-identical instance every time. The instance is held by the class
      * itself, through a {@link ClassValue}, so it goes away with the class and its class loader

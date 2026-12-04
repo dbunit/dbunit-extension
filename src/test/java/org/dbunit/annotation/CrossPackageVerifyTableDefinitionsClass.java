@@ -23,13 +23,13 @@ package org.dbunit.annotation;
 import org.dbunit.VerifyTableDefinition;
 
 /**
- * A package-private top-level catalog class, deliberately declared outside
+ * A package-private top-level verify table definitions class, deliberately declared outside
  * {@code org.dbunit.annotation.runtime} - unlike a nested fixture in that package,
- * reading this class's public field via reflection from {@code VerifyTableDefinitionCatalog}
+ * reading this class's public field via reflection from {@code VerifyTableDefinitionClasses}
  * genuinely requires {@code setAccessible(true)}, since the declaring class itself is not
  * public and the reader is in a different package.
  */
-class CrossPackageVerifyTableCatalog
+class CrossPackageVerifyTableDefinitionsClass
 {
     public static final VerifyTableDefinition ACCOUNT =
             new VerifyTableDefinition("ACCOUNT", (String[]) null);
