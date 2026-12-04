@@ -52,27 +52,29 @@ formatting):
 is intentionally minimal:
 
 * Import hygiene: `AvoidStarImport`, `IllegalImport`, `RedundantImport`, `UnusedImports`.
-* Public-scope JavaDoc presence and style: `JavadocType`, `JavadocStyle` — see
-  link:javadoc.html[JavaDoc Conventions] for what to actually write.
 
 `org/dbunit/util/concurrent/*.java` is excluded from these checks (the
 `checkstyle.excludes` property in `pom.xml`), as vendored/adapted code held to a
 different bar than the rest of the codebase.
 
-Checkstyle is wired only under Maven's `reporting` section today — it produces a report
-you can view via `mvnw site`, but no lifecycle-phase execution binds a `check` goal
-anywhere in `pom.xml`, so a Checkstyle violation does *not* fail `mvnw verify`,
-`mvnw install`, or CI. Follow the ruleset anyway; don't rely on the build to catch a
-violation for you.
+Every build checks the main sources against these rules in the `compile` phase, locally and
+in CI, and fails on a violation. To run only the check:
+
+[source,shell]
+----
+./mvnw checkstyle:check
+----
+
+The test sources are not checked yet, as they still have violations. Follow the rules there
+anyway. `mvnw site` also produces a Checkstyle report.
 
 [#modernizer]
 == Modernizer
 
-`modernizer-maven-plugin` runs during the `verify` phase with `failOnViolations=true`:
-unlike Checkstyle, a Modernizer violation *does* fail the build. It flags use of an API
-that has a more modern equivalent for the project's target Java version (for example, an
-old collections idiom with a direct newer replacement) and requires switching to the
-modern form.
+`modernizer-maven-plugin` runs during the `verify` phase with `failOnViolations=true`, so
+a violation fails the build. It flags use of an API that has a more modern equivalent for
+the project's target Java version (for example, an old collections idiom with a direct
+newer replacement) and requires switching to the modern form.
 
 [#lombok]
 == Lombok
