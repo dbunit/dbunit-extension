@@ -32,6 +32,9 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.dbunit.DatabaseEnvironment;
 import org.dbunit.DatabaseProfile;
@@ -52,6 +55,7 @@ import org.dbunit.annotation.DbUnitTearDownOperation;
 import org.dbunit.annotation.DbUnitTestCase;
 import org.dbunit.annotation.DbUnitTester;
 import org.dbunit.annotation.DbUnitVerifyTable;
+import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.database.CachingConnectionProvider;
 import org.dbunit.database.IDatabaseConnection;
@@ -60,8 +64,12 @@ import org.dbunit.operation.DatabaseOperation;
 import org.dbunit.operation.DbUnitOperation;
 import org.dbunit.util.fileloader.FlatXmlDataFileLoader;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.testkit.engine.EngineExecutionResults;
 import org.junit.platform.testkit.engine.EngineTestKit;
 
 /**
@@ -455,6 +463,113 @@ class DbUnitExtensionAnnotationIT
         }
     }
 
+    @Test
+    void testTestFactory_threeDynamicTestsEachAddingARow_prepLoadsOnceAndVerifiesAfterTheLast()
+            throws Exception
+    {
+        final DatabaseEnvironment environment = DatabaseEnvironment.getInstance();
+        try
+        {
+            final IDatabaseConnection connection = environment.getConnection();
+            AddingRowsFactorySample.databaseTester = new DefaultDatabaseTester(connection);
+            AddingRowsFactorySample.databaseTester
+                    .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+            final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                    .selectors(selectClass(AddingRowsFactorySample.class)).execute();
+
+            results.testEvents().assertStatistics(stats -> stats.started(3).succeeded(3));
+            assertThat(containerFailures(results))
+                    .as("The dynamic tests share one prep, and the verification sees the rows of"
+                            + " all three.")
+                    .isEmpty();
+        } finally
+        {
+            AddingRowsFactorySample.databaseTester = null;
+            deleteAllRowsQuietly(environment, TEST_TABLE);
+            environment.closeConnection();
+        }
+    }
+
+    @Test
+    void testTestFactory_dynamicTestsWriteNothing_factoryContainerFailsTheVerification()
+            throws Exception
+    {
+        final DatabaseEnvironment environment = DatabaseEnvironment.getInstance();
+        try
+        {
+            final IDatabaseConnection connection = environment.getConnection();
+            WritingNothingFactorySample.databaseTester = new DefaultDatabaseTester(connection);
+            WritingNothingFactorySample.databaseTester
+                    .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+            final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                    .selectors(selectClass(WritingNothingFactorySample.class)).execute();
+
+            results.testEvents().assertStatistics(stats -> stats.started(3).succeeded(3));
+            assertThat(containerFailures(results))
+                    .as("The verification runs once for the factory method and fails its"
+                            + " container.")
+                    .singleElement().isInstanceOf(DbComparisonFailure.class);
+        } finally
+        {
+            WritingNothingFactorySample.databaseTester = null;
+            deleteAllRowsQuietly(environment, TEST_TABLE);
+            environment.closeConnection();
+        }
+    }
+
+    @Test
+    void testTestFactory_dynamicTestFails_verificationStillRuns() throws Exception
+    {
+        final DatabaseEnvironment environment = DatabaseEnvironment.getInstance();
+        try
+        {
+            final IDatabaseConnection connection = environment.getConnection();
+            FailingFactorySample.databaseTester = new DefaultDatabaseTester(connection);
+            FailingFactorySample.databaseTester
+                    .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+            final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                    .selectors(selectClass(FailingFactorySample.class)).execute();
+
+            results.testEvents().assertStatistics(stats -> stats.started(1).failed(1));
+            assertThat(containerFailures(results))
+                    .as("A failed dynamic test does not skip the verification of the factory"
+                            + " method.")
+                    .singleElement().isInstanceOf(DbComparisonFailure.class);
+        } finally
+        {
+            FailingFactorySample.databaseTester = null;
+            deleteAllRowsQuietly(environment, TEST_TABLE);
+            environment.closeConnection();
+        }
+    }
+
+    private static List<Throwable> containerFailures(final EngineExecutionResults results)
+    {
+        return results.containerEvents().failed().stream()
+                .map(event -> event.getRequiredPayload(TestExecutionResult.class))
+                .map(result -> result.getThrowable().orElse(null)).collect(Collectors.toList());
+    }
+
+    private static DynamicTest addRow(final IDatabaseTester databaseTester, final int number)
+    {
+        final String name = "row" + number;
+        return DynamicTest.dynamicTest(name, () ->
+        {
+            final IDatabaseConnection connection = databaseTester.getConnection();
+            assertThat(rowCount(connection, TEST_TABLE))
+                    .as("The dynamic test sees the prep row and the rows added before it.")
+                    .isEqualTo(number);
+            try (Statement statement = connection.getConnection().createStatement())
+            {
+                statement.execute("INSERT INTO " + TEST_TABLE + " (COLUMN0, COLUMN1) VALUES ('"
+                        + name + "', 'dynamic')");
+            }
+        });
+    }
+
     private static IDatabaseTester newJdbcDatabaseTester(final DatabaseEnvironment environment)
             throws Exception
     {
@@ -800,6 +915,66 @@ class DbUnitExtensionAnnotationIT
                     .as("The dataset the @BeforeEach method gave the tester must not be set up:"
                             + " the test names no @DbUnitPrep file.")
                     .isZero();
+        }
+    }
+
+    @ExtendWith(DbUnitExtension.class)
+    static class AddingRowsFactorySample
+    {
+        @DbUnitTester
+        static IDatabaseTester databaseTester;
+
+        @TestFactory
+        @DbUnitPrep("annotation-it-prep.xml")
+        @DbUnitExpected(value = "annotation-it-factory-expected.xml",
+                verify = @DbUnitVerifyTable(value = TEST_TABLE,
+                        include = {"COLUMN0", "COLUMN1"}))
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
+        Stream<DynamicTest> testFactory_threeDynamicTests_eachAddsARow()
+        {
+            return IntStream.rangeClosed(1, 3).mapToObj(number -> addRow(databaseTester, number));
+        }
+    }
+
+    @ExtendWith(DbUnitExtension.class)
+    static class WritingNothingFactorySample
+    {
+        @DbUnitTester
+        static IDatabaseTester databaseTester;
+
+        @TestFactory
+        @DbUnitPrep("annotation-it-prep.xml")
+        @DbUnitExpected(value = "annotation-it-expected.xml",
+                verify = @DbUnitVerifyTable(value = TEST_TABLE,
+                        include = {"COLUMN0", "COLUMN1"}))
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
+        Stream<DynamicTest> testFactory_threeDynamicTests_writeNothing()
+        {
+            return IntStream.rangeClosed(1, 3)
+                    .mapToObj(number -> DynamicTest.dynamicTest("idle" + number, () ->
+                    {
+                    }));
+        }
+    }
+
+    @ExtendWith(DbUnitExtension.class)
+    static class FailingFactorySample
+    {
+        @DbUnitTester
+        static IDatabaseTester databaseTester;
+
+        @TestFactory
+        @DbUnitPrep("annotation-it-prep.xml")
+        @DbUnitExpected(value = "annotation-it-expected.xml",
+                verify = @DbUnitVerifyTable(value = TEST_TABLE,
+                        include = {"COLUMN0", "COLUMN1"}))
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
+        Stream<DynamicTest> testFactory_oneDynamicTest_fails()
+        {
+            return Stream.of(DynamicTest.dynamicTest("failing", () ->
+            {
+                throw new AssertionError("The dynamic test fails on purpose.");
+            }));
         }
     }
 
