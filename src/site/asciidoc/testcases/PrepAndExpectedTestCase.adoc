@@ -111,8 +111,13 @@ link:../components/rowcountcheck.html[RowCountCheck] is an opt-in diagnostic for
 this: it compares every table's row count at the start of `preTest()`, before any prep
 data is set up, with the count at the end of `cleanupData()`, after the teardown operation,
 failing the test by name when a count moved instead of letting the corruption surface in
-whichever test happens to run next. The legacy `setUp()` and `tearDown()` take and verify no
-baseline, so a subclass driven only through them is not checked. It is off by default; turn it on with
+whichever test happens to run next. The legacy `setUp()` and `tearDown()` take and verify a
+baseline the same way, and a test that calls both `setUp()` and `preTest()` keeps the first
+baseline, taken before any prep data. A run on a reused instance that ends without
+`cleanupData()`, which `postTest()`, `runTest()` and `tearDown()` call, leaves its baseline to
+the next run. Plain `tearDown()` cannot tell a failed test, so it also reports a row
+that a failed test left behind; pass the failure to `tearDown(Throwable)` to skip the check for
+that test. It is off by default; turn it on with
 `DatabaseConfig.FEATURE_ROW_COUNT_CHECK` (or `-Ddbunit.rowCountCheck=true`);
 link:../bestpractices.html#rowcountcheck[Best Practices] says when to run it. See
 link:../components/rowcountcheck.html[the RowCountCheck page] for what it catches, how

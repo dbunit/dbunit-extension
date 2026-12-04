@@ -3295,6 +3295,166 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testSetUp_rowCountCheckEnabled_capturesTheBaselineBeforeSettingUpData() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final DatabaseOperation setUpOperation = Mockito.mock(DatabaseOperation.class);
+        tc.setRowCountCheck(mockRowCountCheck);
+        databaseTester.setSetUpOperation(setUpOperation);
+
+        tc.setUp();
+
+        final InOrder inOrder = Mockito.inOrder(mockRowCountCheck, setUpOperation);
+        inOrder.verify(mockRowCountCheck).capture(Mockito.any());
+        inOrder.verify(setUpOperation).execute(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void testTearDown_rowCountCheckEnabledAndARowLeftBehind_throwsUnexpectedRowCountException()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        testCase.setUp();
+
+        final Throwable thrown = catchThrowable(() -> testCase.tearDown());
+
+        assertThat(thrown)
+                .as("A test driven through the legacy hooks must fail for a row left behind.")
+                .isInstanceOf(UnexpectedRowCountException.class);
+    }
+
+    @Test
+    void testSetUp_setupDataFails_discardsTheBaselineSoTearDownVerifiesNothing() throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        final DatabaseUnitException prepFailure = new DatabaseUnitException("The prep failed.");
+        testCase.setSetUpOperation(new FailingDatabaseOperation(prepFailure));
+
+        assertThatThrownBy(() -> testCase.setUp()).as("The prep failure propagates unchanged.")
+                .isSameAs(prepFailure);
+
+        assertThatCode(() -> testCase.tearDown())
+                .as("The rows of a half done prep are no finding on top of the prep failure.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testTearDownThrowable_testFailedAndARowLeftBehind_throwsOnlyTheTestFailure()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        testCase.setUp();
+        final AssertionError testFailure = new AssertionError("The test failed.");
+
+        final Throwable thrown = catchThrowable(() -> testCase.tearDown(testFailure));
+
+        assertThat(thrown).as("The test failure in flight must be the one thrown.")
+                .isSameAs(testFailure);
+        assertThat(thrown.getSuppressed())
+                .as("A failed test gets no row count failure on top of its own.").isEmpty();
+    }
+
+    @Test
+    void testTearDown_afterRunTest_verifiesNoRowCountAgain() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any())).thenReturn(baseline);
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.runTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {}, () -> null);
+
+        tc.tearDown();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(1)).verify(Mockito.eq(baseline),
+                Mockito.any());
+    }
+
+    @Test
+    void testSetUp_rowCountCheckDisabled_capturesNoBaseline() throws Exception
+    {
+        final MockDatabaseConnection connectionGainingARow = makeConnectionWhoseTableGainsARow();
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(connectionGainingARow));
+        testCase.setRowCountCheckOverride(new RowCountCheckOverride(false, new String[0]));
+
+        testCase.setUp();
+        testCase.tearDown();
+
+        Mockito.verify(connectionGainingARow, Mockito.never()).getRowCount(Mockito.anyString());
+    }
+
+    @Test
+    void testPreTest_rowCountCheckEnabledAfterSetUp_keepsTheBaselineOfSetUp() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = makeMockRowCountCheckWithABaseline();
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.setUp();
+
+        tc.preTest();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(1)).capture(Mockito.any());
+    }
+
+    @Test
+    void testSetUp_rowCountCheckEnabledAfterPreTest_keepsTheBaselineOfPreTest() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = makeMockRowCountCheckWithABaseline();
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+
+        tc.setUp();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(1)).capture(Mockito.any());
+    }
+
+    @Test
+    void testPreTest_rowCountCheckEnabledAfterPostTest_capturesAFreshBaseline() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = makeMockRowCountCheckWithABaseline();
+        tc.setRowCountCheck(mockRowCountCheck);
+        tc.preTest();
+        tc.postTest();
+
+        tc.preTest();
+
+        Mockito.verify(mockRowCountCheck, Mockito.times(2)).capture(Mockito.any());
+    }
+
+    @Test
+    void testPreTest_setupDataFails_discardsTheBaselineSoCleanupDataVerifiesNothing()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        final DatabaseUnitException prepFailure = new DatabaseUnitException("The prep failed.");
+        testCase.setSetUpOperation(new FailingDatabaseOperation(prepFailure));
+
+        assertThatThrownBy(() -> testCase.preTest()).as("The prep failure propagates unchanged.")
+                .isSameAs(prepFailure);
+
+        assertThatCode(() -> testCase.cleanupData())
+                .as("The rows of a half done prep are no finding on top of the prep failure.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testSetUp_setupDataFailsAfterPreTest_discardsTheBaselineOfPreTest() throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase testCase = makeCheckedTestCaseWhoseTableGainsARow();
+        testCase.preTest();
+        final DatabaseUnitException prepFailure = new DatabaseUnitException("The prep failed.");
+        testCase.setSetUpOperation(new FailingDatabaseOperation(prepFailure));
+
+        assertThatThrownBy(() -> testCase.setUp()).as("The prep failure propagates unchanged.")
+                .isSameAs(prepFailure);
+
+        assertThatCode(() -> testCase.cleanupData())
+                .as("A failed prep leaves the database in an unknown state, so no row count is"
+                        + " verified.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void testVerifyData_withVerifyTableDefinitions_verifiesActualTableFromConnection()
             throws Exception
     {
@@ -4920,6 +5080,25 @@ class DefaultPrepAndExpectedTestCaseTest
         spied.setupDataSet(new DefaultTable("LEAKY"));
         Mockito.lenient().doReturn(0).doReturn(1).when(spied).getRowCount("LEAKY");
         return spied;
+    }
+
+    private static RowCountCheck makeMockRowCountCheckWithABaseline() throws Exception
+    {
+        final RowCountCheck mockRowCountCheck = Mockito.mock(RowCountCheck.class);
+        final RowCountSnapshot baseline =
+                new RowCountSnapshot(Collections.singletonMap("ACCOUNT", 5));
+        Mockito.when(mockRowCountCheck.capture(Mockito.any())).thenReturn(baseline);
+        return mockRowCountCheck;
+    }
+
+    private DefaultPrepAndExpectedTestCase makeCheckedTestCaseWhoseTableGainsARow()
+            throws Exception
+    {
+        final MockDatabaseConnection connectionGainingARow = makeConnectionWhoseTableGainsARow();
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(connectionGainingARow));
+        testCase.setRowCountCheckOverride(new RowCountCheckOverride(true, new String[0]));
+        return testCase;
     }
 
     private static DefaultPrepAndExpectedTestCase makeTestCaseWithListener(

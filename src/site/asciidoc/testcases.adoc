@@ -58,11 +58,10 @@ below or your own `IDatabaseTester`.
 
 The link:components/rowcountcheck.html[row count check] does not run for a
 `DBTestCase` subclass driven through its `setUp()` and `tearDown()`, whatever
-`dbunit.rowCountCheck` says. That includes a `DefaultPrepAndExpectedTestCase`
-subclass driven that way, as its legacy `setUp()` and `tearDown()` take no
-baseline. Use link:testcases/DbUnitExtension.html[DbUnitExtension], or call
-`preTest()` and `postTest()` of a `DefaultPrepAndExpectedTestCase`, for a test
-that wants it.
+`dbunit.rowCountCheck` says. A `DefaultPrepAndExpectedTestCase` subclass is the
+exception: its legacy `setUp()` and `tearDown()` take and verify a baseline. Use
+link:testcases/DbUnitExtension.html[DbUnitExtension] or a
+`DefaultPrepAndExpectedTestCase` for a test that wants the check.
 
 [cols="1,3", options="header"]
 |===
