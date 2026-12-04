@@ -13,7 +13,10 @@
   </properties>
 
   <body>
-    <release version="3.6.0-SNAPSHOT" date="TBD" description="In development">
+    <release version="3.6.0-SNAPSHOT" date="TBD" description="Building dbUnit needs JDK 21 or later and fails on a Checkstyle violation, while the jar still runs on Java 8">
+      <action dev="jeffjensen" type="update" issue="1064" system="github" due-to="jeffjensen">
+          Require JDK 21 or later, raised from 17, to build and test dbUnit, and run the Checkstyle check goal with checkstyle.xml on the main sources in the compile phase of every build, so a violation fails the build locally and in CI. The jar still targets the Java 8 release. The check does not cover the test sources yet. Update the Building, Java Style, and JavaDoc pages to match.
+      </action>
     </release>
     <release version="3.5.4" date="Dec 16, 2026" description="Dataset format fixes for reading and writing JSON, YAML, XML, and Excel, also with older Jackson and SnakeYAML versions or a missing optional library; vendor data type, type cast, and locale-dependent formatting fixes; DefaultPrepAndExpectedTestCase, DatabaseTestCase, and operation fixes for the shared connection, clean up failures, and comparer keys; and fixes for DbUnitExtension registered twice, the operation listener after a failure, DatabaseConfig short names, sorting a table without a primary key, and the site's notes and tips">
       <action dev="jeffjensen" type="fix" issue="1061" system="github" due-to="jeffjensen">
