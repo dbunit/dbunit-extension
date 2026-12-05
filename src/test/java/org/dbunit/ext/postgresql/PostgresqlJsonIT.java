@@ -1,12 +1,16 @@
 package org.dbunit.ext.postgresql;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
+import java.io.ByteArrayInputStream;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.Objects;
 
+import org.dbunit.Assertion;
 import org.dbunit.DatabaseEnvironment;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
@@ -15,7 +19,9 @@ import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.ReplacementDataSet;
+import org.dbunit.dataset.json.JsonDataSet;
 import org.dbunit.dataset.xml.FlatXmlDataSetBuilder;
+import org.dbunit.dataset.xml.XmlDataSet;
 import org.dbunit.operation.DatabaseOperation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -145,5 +151,77 @@ class PostgresqlJsonIT
                 .as("DATA (json) row 1 should be null.").isNull();
         assertThat(actualTable.getValue(1, "DATA_B"))
                 .as("DATA_B (jsonb) row 1 should be null.").isNull();
+    }
+
+    @Test
+    void testJsonDataSet_withObjectAndArrayCells_storesTheJsonThroughDatabase() throws Exception
+    {
+        assertThat(_connection).as("didn't get a connection.").isNotNull();
+        final DatabaseConfig config = _connection.getConfig();
+        config.setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
+                new PostgresqlDataTypeFactory());
+        final String json = "{\"JSON_TEST\": [{\"ID\": 1,"
+                + " \"DATA\": {\"type\": \"click\", \"n\": 1}, \"DATA_B\": [1, {\"x\": null}]}]}";
+        final IDataSet dataSet =
+                new JsonDataSet(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+
+        DatabaseOperation.CLEAN_INSERT.execute(_connection, dataSet);
+
+        final ITable actualTable = _connection.createDataSet().getTable(testTable);
+        assertThat(OBJECT_MAPPER.readTree(String.valueOf(actualTable.getValue(0, "DATA"))))
+                .as("A JSON object cell reaches a json column as JSON, which the database"
+                        + " accepts and stores as the same document.")
+                .isEqualTo(OBJECT_MAPPER.readTree("{\"type\":\"click\",\"n\":1}"));
+        assertThat(OBJECT_MAPPER.readTree(String.valueOf(actualTable.getValue(0, "DATA_B"))))
+                .as("A JSON array cell reaches a jsonb column as JSON, which the database"
+                        + " accepts and stores as the same document.")
+                .isEqualTo(OBJECT_MAPPER.readTree("[1,{\"x\":null}]"));
+    }
+
+    @Test
+    void testAssertEqualsByQuery_fullXmlNoneCells_matchDatabaseNulls() throws Exception
+    {
+        try (Statement stat = _connection.getConnection().createStatement())
+        {
+            stat.execute("INSERT INTO " + testTable + " VALUES (1, NULL, NULL)");
+        }
+        _connection.getConfig().setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
+                new PostgresqlDataTypeFactory());
+        // @formatter:off
+        final IDataSet expected = new XmlDataSet(new StringReader("<dataset>"
+                + "<table name=\"JSON_TEST\"><column>ID</column><column>DATA</column><column>DATA_B</column>"
+                + "<row><value>1</value><none/><none/></row></table></dataset>"));
+        // @formatter:on
+
+        assertThatCode(() -> Assertion.assertEqualsByQuery(expected, _connection,
+                "select * from " + testTable, "JSON_TEST", new String[0]))
+                        .as("A full XML cell with no value should equal a null json and jsonb value.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testGetTable_noPrimaryKeyJsonColumnAndSortAllColumns_readsTheRows() throws Exception
+    {
+        try (Statement stat = _connection.getConnection().createStatement())
+        {
+            stat.execute("INSERT INTO " + testTable + " VALUES (1, '{\"a\":1}', '{\"b\":2}')");
+        }
+        final DatabaseConfig config = _connection.getConfig();
+        config.setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
+                new PostgresqlDataTypeFactory());
+        config.setProperty(DatabaseConfig.FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY, true);
+        try
+        {
+            final ITable table = _connection.createDataSet().getTable(testTable);
+
+            assertThat(table.getRowCount())
+                    .as("The table has no primary key, so the read orders by every column"
+                            + " PostgreSQL can order by, which leaves out the json column.")
+                    .isEqualTo(1);
+        }
+        finally
+        {
+            config.setProperty(DatabaseConfig.FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY, false);
+        }
     }
 }

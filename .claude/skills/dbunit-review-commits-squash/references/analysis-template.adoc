@@ -1,0 +1,84 @@
+= Commit squash analysis: <base>..<branch>
+:toc: macro
+:toclevels: 2
+
+Analysis only, written <date>. Nothing in the repo or on GitHub was changed.
+
+* Range: `<base>` (`<base sha>`) .. `<branch>` (`<head sha>`), <n> commits, linear.
+* Authors: <maintainer> <n>, <contributor> <n>, Claude <n>.
+* Release tags: none inside the range. Patches already on a release branch: <list, or none>; they stay as they are.
+* Rules: the "Commits" section of `CLAUDE.md` (history rewrites, authors, messages). Squash only churn on one topic.
+
+toc::[]
+
+== 1. Method
+
+* Numbers are positions in `git log --reverse <base>..<branch>` at `<head sha>` (1 = `<sha>`, <n> = `<sha>`). A later round renumbers and writes older numbers as `o<n>`.
+* Signals: blame links (`L rewrites T: n lines`, the changelog counted apart), follow-up wording, halves of one issue, late docs and tests, regression fixes, code added then removed, same-file reading, helper leads.
+* Land: early means at the first member (the later members move back); late means at the last member (the earlier members move forward).
+* Proof: each group replayed alone and all together with `git merge-tree` in a throwaway clone; every commit whose tree is new compiled with `<build command>`, checkout verified.
+
+== 2. Same-author candidates
+
+[cols="1,2,1,5,4,1,4,2",options="header"]
+|===
+|Id |Commits |Author |Why (topic, and how the later members redo the first) |Evidence, land, replay, compile |Claude Recommendation |Skip Reason |Status
+
+|A1
+|80 `<sha>`, 81 `<sha>`
+|<author>
+|One fix: <component and behavior>. 81 fixes the method that 80 adds.
+|81 rewrites 80: 5 lines. Neighbors. Early (80): clean; compiles.
+|Do
+|
+|TODO
+
+|A2
+|<n> `<sha>`, <n> `<sha>`
+|<author>
+|<two problems that share a feature>
+|<evidence>
+|Skip
+|Two problems (<problem>, <problem>), each its own commit.
+|TODO
+|===
+
+== 3. Cross-author candidates (need the maintainer's approval per pair)
+
+The author who carries the substance stays the author (`@by=`), and the other author gets a `Co-Authored-By` trailer.
+
+[cols="1,2,5,4,1,4,2",options="header"]
+|===
+|Id |Commits (authors) |Why it would be good |Evidence, land, replay, compile |Claude Recommendation |Skip Reason |Status
+
+|X1
+|<n> `<sha>` (<author>), <n> `<sha>` (<author>)
+|<one bug at its two sites>
+|<evidence>
+|Do
+|
+|TODO
+|===
+
+== 4. Considered and left out
+
+* <pairs>: same topic, but <blocked by blame | conflicts at n | would erase a contributor's credit | different problems>.
+
+== 5. Helper agent results
+
+* `search` (<tool calls>, <minutes>): <what it found, and which leads became rows>.
+* `grep`: <...>.
+* `docs`: <...>.
+
+== 6. Dry run and compile
+
+* Do set together: <n> -> <m> commits, conflicts outside the changelog 0, changelog-only conflict steps <k>, final tree = tip tree.
+* Compile: <k> commits with a new tree, all compile (or: which fail, and why).
+* Pick-one conflicts: <group> and <group> share <n>.
+* Not checked: <...>.
+
+== 7. Applied <date>: <groups>
+
+* Backup: `backup/<branch>-<yyyymmdd>-pre<round>` = `<old tip>`.
+* `<branch>` = `<new tip>`: <m> commits, tree identical; authors <counts>. Each group has its oldest member's author date.
+* Every commit after the first group has a new SHA. The Status cells hold the SHAs of `<new tip>`.

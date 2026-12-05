@@ -20,19 +20,17 @@
  */
 package org.dbunit.operation;
 
-import org.dbunit.annotation.DbUnitSetup;
-import org.dbunit.annotation.DbUnitTearDown;
-
 /**
- * Enumerates the database operations available for use with {@link DbUnitSetup} and
- * {@link DbUnitTearDown} annotations.
+ * Enumerates the database operations available for use with
+ * {@link org.dbunit.annotation.DbUnitSetUpOperation DbUnitSetUpOperation} and
+ * {@link org.dbunit.annotation.DbUnitTearDownOperation DbUnitTearDownOperation} annotations.
  *
  * <p>Each constant maps to the corresponding {@link DatabaseOperation} constant.
  *
  * @author Jeff Jensen
  * @since 3.6.0
- * @see DbUnitSetup
- * @see DbUnitTearDown
+ * @see org.dbunit.annotation.DbUnitSetUpOperation
+ * @see org.dbunit.annotation.DbUnitTearDownOperation
  */
 public enum DbUnitOperation
 {

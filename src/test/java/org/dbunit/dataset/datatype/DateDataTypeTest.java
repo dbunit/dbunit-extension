@@ -34,6 +34,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
+import org.dbunit.DefaultTimeZone;
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +48,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
  * @version $Revision$
  */
 @ExtendWith(MockitoExtension.class)
+@DefaultTimeZone("Europe/Berlin")
 class DateDataTypeTest extends AbstractDataTypeTest
 {
     private final static DataType THIS_TYPE = DataType.DATE;
@@ -106,6 +108,35 @@ class DateDataTypeTest extends AbstractDataTypeTest
         {
             assertThat(THIS_TYPE.typeCast(values[i])).as("typecast " + i)
                     .isEqualTo(expected[i]);
+        }
+    }
+
+    @Test
+    void testTypeCast_isoTimestampWithoutOffset_returnsTheDateOfTheWrittenTime() throws Exception
+    {
+        final Object actual = THIS_TYPE.typeCast("2024-01-15T23:30:00");
+
+        assertThat(((java.sql.Date) actual).toLocalDate())
+                .as("The date of the time as written, in the JVM's zone.")
+                .isEqualTo(LocalDate.of(2024, 1, 15));
+    }
+
+    @Test
+    @DefaultTimeZone("America/Chicago")
+    void testTypeCast_isoTimestampWithOffset_returnsTheWrittenDate() throws Exception
+    {
+        final String[] values = {"2024-01-15T23:30:00-08:00", "2024-01-15 23:30:00 -0800",
+                "2024-01-15T00:30:00+01:00", "2024-01-15T23:30:00Z",
+                " 2024-01-15 23:30:00 -0800", "2024-01-15\t-0800", "2024-01-15:-0800"};
+
+        for (final String value : values)
+        {
+            final Object actual = THIS_TYPE.typeCast(value);
+
+            assertThat(((java.sql.Date) actual).toLocalDate())
+                    .as("A DATE column keeps the date as written, whatever the offset and the"
+                            + " JVM's zone: " + value + ".")
+                    .isEqualTo(LocalDate.of(2024, 1, 15));
         }
     }
 

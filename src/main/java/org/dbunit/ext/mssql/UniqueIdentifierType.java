@@ -25,6 +25,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.util.UUID;
 
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.AbstractDataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 
@@ -48,6 +49,10 @@ public class UniqueIdentifierType extends AbstractDataType {
 
     @Override
     public Object typeCast(Object value) throws TypeCastException {
+        if (value == null || value == ITable.NO_VALUE)
+        {
+            return null;
+        }
         return value.toString();
     }
 

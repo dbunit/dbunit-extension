@@ -28,6 +28,8 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.dbunit.DataSourceDatabaseTester;
 import org.dbunit.DatabaseEnvironment;
@@ -37,17 +39,21 @@ import org.dbunit.IDatabaseTester;
 import org.dbunit.IOperationListener;
 import org.dbunit.annotation.DbUnitExpected;
 import org.dbunit.annotation.DbUnitPrep;
-import org.dbunit.annotation.DbUnitTearDown;
+import org.dbunit.annotation.DbUnitTearDownOperation;
 import org.dbunit.annotation.DbUnitTester;
 import org.dbunit.annotation.DbUnitVerifyTable;
+import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.operation.DbUnitOperation;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.testkit.engine.EngineExecutionResults;
 import org.junit.platform.testkit.engine.EngineTestKit;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -84,7 +90,7 @@ class DbUnitTestExecutionListenerIT
 
             final IDatabaseConnection verifyConnection = environment.getConnection();
             assertThat(TestTableRows.count(verifyConnection, TEST_TABLE))
-                    .as("@DbUnitTearDown(operation = DELETE_ALL), driven through"
+                    .as("@DbUnitTearDownOperation(DELETE_ALL), driven through"
                             + " DbUnitTestExecutionListener via a real SpringExtension-managed"
                             + " test, must have cleaned up.")
                     .isZero();
@@ -111,7 +117,8 @@ class DbUnitTestExecutionListenerIT
             assertThat(TestTableRows.count(verifyConnection, TEST_TABLE))
                     .as("The tester resolved from the sole IDatabaseTester ApplicationContext"
                             + " bean - no @DbUnitTester/@DbUnitTestCase field at all - must still"
-                            + " drive prep, verify, and @DbUnitTearDown(DELETE_ALL) end to end.")
+                            + " drive prep, verify, and @DbUnitTearDownOperation(DELETE_ALL) end"
+                            + " to end.")
                     .isZero();
         } finally
         {
@@ -144,7 +151,7 @@ class DbUnitTestExecutionListenerIT
                     .as("Only the third method declares an @DbUnitExpected its test body does not"
                             + " meet, so only it may fail: Spring's TestContext serves all three"
                             + " methods, and each must get its own @DbUnitPrep, @DbUnitExpected"
-                            + " and @DbUnitTearDown rather than the first method's.")
+                            + " and @DbUnitTearDownOperation rather than the first method's.")
                     .containsExactly("testThirdMethod_expectedNeverMet_failsVerification()");
         } finally
         {
@@ -180,7 +187,8 @@ class DbUnitTestExecutionListenerIT
                     .assertStatistics(stats -> stats.started(1).succeeded(1));
 
             assertThat(TestTableRows.count(environment.getConnection(), TEST_TABLE))
-                    .as("The enclosing class's @DbUnitTearDown(DELETE_ALL) must apply to the"
+                    .as("The enclosing class's @DbUnitTearDownOperation(DELETE_ALL) must apply to"
+                            + " the"
                             + " @Nested class's test, driven through the enclosing instance's"
                             + " @DbUnitTester field.")
                     .isZero();
@@ -190,6 +198,113 @@ class DbUnitTestExecutionListenerIT
             TestTableRows.deleteAllQuietly(environment, TEST_TABLE);
             environment.closeConnection();
         }
+    }
+
+    @Test
+    void testTestFactory_threeDynamicTestsEachAddingARow_prepLoadsOnceAndVerifiesAfterTheLast()
+            throws Exception
+    {
+        final DatabaseEnvironment environment = DatabaseEnvironment.getInstance();
+        try
+        {
+            final IDatabaseConnection connection = environment.getConnection();
+            AddingRowsFactorySample.databaseTester = new DefaultDatabaseTester(connection);
+            AddingRowsFactorySample.databaseTester
+                    .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+            final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                    .selectors(selectClass(AddingRowsFactorySample.class)).execute();
+
+            results.testEvents().assertStatistics(stats -> stats.started(3).succeeded(3));
+            assertThat(containerFailures(results))
+                    .as("The dynamic tests share one prep, and the verification sees the rows of"
+                            + " all three.")
+                    .isEmpty();
+        } finally
+        {
+            AddingRowsFactorySample.databaseTester = null;
+            TestTableRows.deleteAllQuietly(environment, TEST_TABLE);
+            environment.closeConnection();
+        }
+    }
+
+    @Test
+    void testTestFactory_dynamicTestsWriteNothing_factoryContainerFailsTheVerification()
+            throws Exception
+    {
+        final DatabaseEnvironment environment = DatabaseEnvironment.getInstance();
+        try
+        {
+            final IDatabaseConnection connection = environment.getConnection();
+            WritingNothingFactorySample.databaseTester = new DefaultDatabaseTester(connection);
+            WritingNothingFactorySample.databaseTester
+                    .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+            final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                    .selectors(selectClass(WritingNothingFactorySample.class)).execute();
+
+            results.testEvents().assertStatistics(stats -> stats.started(3).succeeded(3));
+            assertThat(containerFailures(results))
+                    .as("The verification runs once for the factory method and fails its"
+                            + " container.")
+                    .singleElement().isInstanceOf(DbComparisonFailure.class);
+        } finally
+        {
+            WritingNothingFactorySample.databaseTester = null;
+            TestTableRows.deleteAllQuietly(environment, TEST_TABLE);
+            environment.closeConnection();
+        }
+    }
+
+    @Test
+    void testTestFactory_dynamicTestFails_verificationStillRuns() throws Exception
+    {
+        final DatabaseEnvironment environment = DatabaseEnvironment.getInstance();
+        try
+        {
+            final IDatabaseConnection connection = environment.getConnection();
+            FailingFactorySample.databaseTester = new DefaultDatabaseTester(connection);
+            FailingFactorySample.databaseTester
+                    .setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+            final EngineExecutionResults results = EngineTestKit.engine("junit-jupiter")
+                    .selectors(selectClass(FailingFactorySample.class)).execute();
+
+            results.testEvents().assertStatistics(stats -> stats.started(1).failed(1));
+            assertThat(containerFailures(results))
+                    .as("A failed dynamic test does not skip the verification of the factory"
+                            + " method.")
+                    .singleElement().isInstanceOf(DbComparisonFailure.class);
+        } finally
+        {
+            FailingFactorySample.databaseTester = null;
+            TestTableRows.deleteAllQuietly(environment, TEST_TABLE);
+            environment.closeConnection();
+        }
+    }
+
+    private static List<Throwable> containerFailures(final EngineExecutionResults results)
+    {
+        return results.containerEvents().failed().stream()
+                .map(event -> event.getRequiredPayload(TestExecutionResult.class))
+                .map(result -> result.getThrowable().orElse(null)).collect(Collectors.toList());
+    }
+
+    private static DynamicTest addRow(final IDatabaseTester databaseTester, final int number)
+    {
+        final String name = "row" + number;
+        return DynamicTest.dynamicTest(name, () ->
+        {
+            final IDatabaseConnection connection = databaseTester.getConnection();
+            assertThat(TestTableRows.count(connection, TEST_TABLE))
+                    .as("The dynamic test sees the prep row and the rows added before it.")
+                    .isEqualTo(number);
+            try (Statement statement = connection.getConnection().createStatement())
+            {
+                statement.execute("INSERT INTO " + TEST_TABLE + " (COLUMN0, COLUMN1) VALUES ('"
+                        + name + "', 'dynamic')");
+            }
+        });
     }
 
     @Configuration
@@ -207,7 +322,7 @@ class DbUnitTestExecutionListenerIT
 
         @Test
         @DbUnitPrep(ItDataSets.PREP)
-        @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
         void testPrepSeedsRow_dbUnitTesterField_rowVisibleToTestMethod() throws Exception
         {
             try (Statement statement = databaseTester.getConnection().getConnection()
@@ -236,7 +351,7 @@ class DbUnitTestExecutionListenerIT
         @Test
         @Order(1)
         @DbUnitPrep(ItDataSets.PREP)
-        @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
         void testFirstMethod_prepSeedsTestTable_testTableHasTheRow() throws Exception
         {
             assertThat(TestTableRows.count(databaseTester.getConnection(), TEST_TABLE))
@@ -247,7 +362,7 @@ class DbUnitTestExecutionListenerIT
         @Test
         @Order(2)
         @DbUnitPrep(ItDataSets.PK_PREP)
-        @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
         void testSecondMethod_prepSeedsPkTable_onlyItsOwnPrepWasLoaded() throws Exception
         {
             assertThat(TestTableRows.count(databaseTester.getConnection(), PK_TABLE))
@@ -265,7 +380,7 @@ class DbUnitTestExecutionListenerIT
         @DbUnitExpected(value = ItDataSets.EXPECTED,
                 verify = @DbUnitVerifyTable(value = TEST_TABLE,
                         include = {"COLUMN0", "COLUMN1"}))
-        @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
         void testThirdMethod_expectedNeverMet_failsVerification()
         {
             // changes nothing, so TEST_TABLE still holds the prep's "before" value where
@@ -276,7 +391,7 @@ class DbUnitTestExecutionListenerIT
     @ExtendWith(SpringExtension.class)
     @ContextConfiguration(classes = EmptyConfig.class)
     @DbUnitSpringTest
-    @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+    @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
     static class NestedSample
     {
         static IDatabaseTester sharedTester;
@@ -312,6 +427,72 @@ class DbUnitTestExecutionListenerIT
         }
     }
 
+    @ExtendWith(SpringExtension.class)
+    @ContextConfiguration(classes = EmptyConfig.class)
+    @DbUnitSpringTest
+    static class AddingRowsFactorySample
+    {
+        @DbUnitTester
+        static IDatabaseTester databaseTester;
+
+        @TestFactory
+        @DbUnitPrep(ItDataSets.PREP)
+        @DbUnitExpected(value = ItDataSets.FACTORY_EXPECTED,
+                verify = @DbUnitVerifyTable(value = TEST_TABLE,
+                        include = {"COLUMN0", "COLUMN1"}))
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
+        Stream<DynamicTest> testFactory_threeDynamicTests_eachAddsARow()
+        {
+            return IntStream.rangeClosed(1, 3).mapToObj(number -> addRow(databaseTester, number));
+        }
+    }
+
+    @ExtendWith(SpringExtension.class)
+    @ContextConfiguration(classes = EmptyConfig.class)
+    @DbUnitSpringTest
+    static class WritingNothingFactorySample
+    {
+        @DbUnitTester
+        static IDatabaseTester databaseTester;
+
+        @TestFactory
+        @DbUnitPrep(ItDataSets.PREP)
+        @DbUnitExpected(value = ItDataSets.EXPECTED,
+                verify = @DbUnitVerifyTable(value = TEST_TABLE,
+                        include = {"COLUMN0", "COLUMN1"}))
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
+        Stream<DynamicTest> testFactory_threeDynamicTests_writeNothing()
+        {
+            return IntStream.rangeClosed(1, 3)
+                    .mapToObj(number -> DynamicTest.dynamicTest("idle" + number, () ->
+                    {
+                    }));
+        }
+    }
+
+    @ExtendWith(SpringExtension.class)
+    @ContextConfiguration(classes = EmptyConfig.class)
+    @DbUnitSpringTest
+    static class FailingFactorySample
+    {
+        @DbUnitTester
+        static IDatabaseTester databaseTester;
+
+        @TestFactory
+        @DbUnitPrep(ItDataSets.PREP)
+        @DbUnitExpected(value = ItDataSets.EXPECTED,
+                verify = @DbUnitVerifyTable(value = TEST_TABLE,
+                        include = {"COLUMN0", "COLUMN1"}))
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
+        Stream<DynamicTest> testFactory_oneDynamicTest_fails()
+        {
+            return Stream.of(DynamicTest.dynamicTest("failing", () ->
+            {
+                throw new AssertionError("The dynamic test fails on purpose.");
+            }));
+        }
+    }
+
     @Configuration
     static class TesterBeanConfig
     {
@@ -334,7 +515,7 @@ class DbUnitTestExecutionListenerIT
         @DbUnitExpected(value = ItDataSets.EXPECTED,
                 verify = @DbUnitVerifyTable(value = TEST_TABLE,
                         include = {"COLUMN0", "COLUMN1"}))
-        @DbUnitTearDown(operation = DbUnitOperation.DELETE_ALL)
+        @DbUnitTearDownOperation(DbUnitOperation.DELETE_ALL)
         void testUpdateRow_preppedRowAndTesterBean_matchesExpectedDataSet(
                 @Autowired final IDatabaseTester databaseTester) throws Exception
         {

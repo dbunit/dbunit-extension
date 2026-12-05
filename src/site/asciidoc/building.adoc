@@ -5,8 +5,11 @@ Felipe Leme
 
 Building DbUnit requires:
 
-* link:http://www.oracle.com/technetwork/java/javase/downloads/index.html[Java SE SDK 8+]
+* link:https://adoptium.net/[JDK 21 or later]
 * Git client
+
+Build with JDK 21 or later, which the build tools need. The build targets the Java 8
+release (`--release 8`), so the jar it produces runs on Java 8.
 
 DbUnit ships with the https://maven.apache.org/wrapper/[Maven Wrapper] at the repository
 root — `mvnw` for Unix/macOS/Git Bash, `mvnw.cmd` for Windows — so installing Maven
@@ -21,7 +24,7 @@ Once having Java and Git, build DbUnit by just typing `./mvnw`! The items below 
 
 == Generating the JAR
 
-. Install the Java SE SDK and a Git client.
+. Install JDK 21 or later and a Git client.
 . Obtain DbUnit code, either current or released source (see *Quick Links* on left menu)
 . On the root directory, simply type `./mvnw` in the command line.
 The jar file generates in the target directory.
@@ -47,11 +50,9 @@ required plugin versions, and that referenced profile IDs actually exist.
 `src/site/asciidoc` puts an apostrophe or a letter directly after inline code (a possessive or
 plural of a class name) or leaves a backtick without its partner, since Asciidoctor then shows a
 stray backtick. The failure names the file and line and says how to reword the sentence.
-|Checkstyle |`site` (reporting only) |*No.* The ruleset in `checkstyle.xml` is wired only
-under the `reporting` section — no execution binds a `check` goal to any lifecycle
-phase, so a violation shows up in the generated report (`./mvnw site`) but does not fail
-`./mvnw verify`/`./mvnw install`/CI. Follow link:codingstandards/javastyle.html[Java Style &
-Tooling]'s rules anyway; don't rely on the build to catch all violations.
+|Checkstyle |`compile` phase (the `check` goal) |*Yes* — fails on a violation of
+`checkstyle.xml` in the main sources. Skip locally with `-Dcheckstyle.skip=true`. See
+link:codingstandards/javastyle.html#checkstyle[Java Style & Tooling].
 |JaCoCo |`test`/`verify` (report generation) |No — produces a coverage report, does not
 gate the build on a coverage threshold.
 |japicmp |`site` (reporting only) |No — compares the current API against a prior
@@ -63,11 +64,19 @@ Surefire also has a skip property, `-DsurefirePluginSkip=true`, used internally 
 release profiles (tests already ran earlier in the pipeline by the time those profiles
 build); it isn't something typically used with local builds.
 
-Both Surefire and Failsafe force `-Duser.timezone=Europe/Berlin` on every test run, so
-timestamp/timezone-sensitive behavior is exercised the same way in CI regardless of the
-runner's own locale. A test launched directly from an IDE skips this unless its run
-configuration sets the same system property — see
+Surefire forces `-Duser.timezone=Europe/Berlin` for the unit tests (the `test.timezone`
+property in `pom.xml`), so timestamp/timezone-sensitive unit tests behave the same on every
+machine and in CI, whatever the runner's own time zone. Failsafe sets no time zone, so the
+integration tests run in the time zone of the machine. To use another zone, pass
+`-Dtest.timezone=<zone>` for the unit tests or `-DargLine=-Duser.timezone=<zone>` for the
+integration tests. A test launched directly from an IDE runs in the machine's zone unless its
+run configuration sets `-Duser.timezone` — see
 link:codingstandards/testconventions.html[Test Conventions].
+
+An empty `-Dtest.timezone=` runs the unit tests in the machine's zone.
+`NonUtcDefaultTimeZoneTest` then fails on purpose when that zone has a raw offset of 0 (UTC,
+and London, Dublin and Lisbon even in summer), because tests of time zone arithmetic, such as
+`TimestampDataTypeTest`, pass in such a zone but check nothing about it.
 
 == Generating the Site
 
