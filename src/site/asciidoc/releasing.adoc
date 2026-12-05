@@ -13,6 +13,9 @@ These must be committed and pushed before running release:prepare, since the plu
 
 == Release Steps
 
+. Review the branch before and after the prep commit below, with the skills and in the order of
+link:claudeskills.html#before-a-merge-or-a-release[What to Run Before a Merge or a Release], if you use Claude Code.
+
 . Confirm the commit to release is green on the
 link:https://github.com/dbunit/dbunit-extension/actions/workflows/build-any-branch-with-all-dbs.yml[build-any-branch-with-all-dbs.yml]
 workflow across all database profiles: the build that release:prepare runs below only exercises the default profile, so it will not catch a database-specific regression.
