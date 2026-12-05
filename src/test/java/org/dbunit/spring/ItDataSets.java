@@ -32,6 +32,10 @@ class ItDataSets
     /** The same row with {@code COLUMN1} set to {@code after}. */
     static final String EXPECTED = "/org/dbunit/junit/jupiter/annotation-it-expected.xml";
 
+    /** The prep row and the rows {@code row1} to {@code row3}, each with {@code dynamic}. */
+    static final String FACTORY_EXPECTED =
+            "/org/dbunit/junit/jupiter/annotation-it-factory-expected.xml";
+
     /** One {@code PK_TABLE} row. */
     static final String PK_PREP = "/org/dbunit/junit/jupiter/annotation-it-pk-prep.xml";
 

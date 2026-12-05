@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.rowcount.RowCountCheckNotRunWarning;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.operation.DatabaseOperation;
 import org.junit.jupiter.api.extension.InvocationInterceptor;
@@ -46,6 +47,8 @@ public abstract class DatabaseTestCase implements InvocationInterceptor {
     private IDatabaseTester tester;
 
     private IOperationListener operationListener;
+
+    private boolean inItsOwnSetUpOrTearDown;
 
     private final String name;
 
@@ -178,18 +181,29 @@ public abstract class DatabaseTestCase implements InvocationInterceptor {
      * Prepares the database, using the database tester, connection, and dataset from
      * {@link #getDatabaseTester()}, {@link #getConnection()}, and {@link #getDataSet()}.
      *
+     * <p>The row count check does not run for a test that this method and {@link #tearDown()}
+     * drive. When the configuration of a connection that the tester retrieves here or in the
+     * teardown turns the check on, dbUnit logs a warning that says so, once in the JVM.
+     *
      * @throws Exception if the setup operation fails.
      */
     protected void setUp() throws Exception
     {
         logger.debug("setUp() - start");
 
-        final IDatabaseTester databaseTester = getDatabaseTester();
-        assertNotNull(databaseTester, "DatabaseTester is not set");
-        databaseTester.setSetUpOperation(getSetUpOperation());
-        databaseTester.setDataSet(getDataSet());
-        databaseTester.setOperationListener(getOperationListener());
-        databaseTester.onSetup();
+        inItsOwnSetUpOrTearDown = true;
+        try
+        {
+            final IDatabaseTester databaseTester = getDatabaseTester();
+            assertNotNull(databaseTester, "DatabaseTester is not set");
+            databaseTester.setSetUpOperation(getSetUpOperation());
+            databaseTester.setDataSet(getDataSet());
+            databaseTester.setOperationListener(getOperationListener());
+            databaseTester.onSetup();
+        } finally
+        {
+            inItsOwnSetUpOrTearDown = false;
+        }
     }
 
     /**
@@ -250,12 +264,19 @@ public abstract class DatabaseTestCase implements InvocationInterceptor {
 
     private void runTearDownOperation() throws Exception
     {
-        final IDatabaseTester databaseTester = getDatabaseTester();
-        assertNotNull(databaseTester, "DatabaseTester is not set");
-        databaseTester.setTearDownOperation(getTearDownOperation());
-        databaseTester.setDataSet(getDataSet());
-        databaseTester.setOperationListener(getOperationListener());
-        databaseTester.onTearDown();
+        inItsOwnSetUpOrTearDown = true;
+        try
+        {
+            final IDatabaseTester databaseTester = getDatabaseTester();
+            assertNotNull(databaseTester, "DatabaseTester is not set");
+            databaseTester.setTearDownOperation(getTearDownOperation());
+            databaseTester.setDataSet(getDataSet());
+            databaseTester.setOperationListener(getOperationListener());
+            databaseTester.onTearDown();
+        } finally
+        {
+            inItsOwnSetUpOrTearDown = false;
+        }
     }
 
     /**
@@ -268,12 +289,26 @@ public abstract class DatabaseTestCase implements InvocationInterceptor {
      * as one shared with other tests, therefore overrides this method to return the listener
      * that tester should keep. The default listener also calls
      * {@link #setUpDatabaseConfig(DatabaseConfig)} whenever the tester retrieves a connection,
-     * so a replacement that does not, such as {@link IOperationListener#NO_OP_OPERATION_LISTENER},
-     * skips that configuration too.
+     * and during {@link #setUp()} and {@link #tearDown()} warns when that configuration turns on
+     * the row count check, which does not run for this test, so a replacement that does not,
+     * such as {@link IOperationListener#NO_OP_OPERATION_LISTENER}, skips that configuration and
+     * the warning too.
      *
      * @return The {@link IOperationListener} to be used by the {@link IDatabaseTester}.
      * @since 2.4.4
      */
+    /**
+     * Warns, once in the JVM, when {@code config} turns on the row count check, which does not
+     * run for a test that {@link #setUp()} and {@link #tearDown()} drive. The default operation
+     * listener calls it for each connection that the tester retrieves during them.
+     *
+     * @param config The configuration of the connection that the tester retrieved.
+     */
+    void warnIfTheRowCountCheckIsOn(final DatabaseConfig config)
+    {
+        RowCountCheckNotRunWarning.IN_THE_JVM.warnIfEnabled(getClass(), config);
+    }
+
     protected IOperationListener getOperationListener()
     {
         logger.debug("getOperationListener() - start");
@@ -285,6 +320,10 @@ public abstract class DatabaseTestCase implements InvocationInterceptor {
                     // When a new connection has been created then invoke the setUp method
                     // so that user defined DatabaseConfig parameters can be set.
                     setUpDatabaseConfig(connection.getConfig());
+                    if (inItsOwnSetUpOrTearDown)
+                    {
+                        warnIfTheRowCountCheckIsOn(connection.getConfig());
+                    }
                 }
             };
         }

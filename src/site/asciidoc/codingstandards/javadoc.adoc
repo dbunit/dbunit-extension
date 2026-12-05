@@ -4,9 +4,9 @@
 == Overview
 
 Every public class and method gets JavaDoc. It is the primary reference most consumers
-read (the generated link:../apidocs/index.html[JavaDoc site]), and it is what
-Checkstyle's `JavadocType`/`JavadocStyle` checks look for on public scope — see
-link:javastyle.html[Java Style & Tooling] for what is (and is not) automatically checked.
+read (the generated link:../apidocs/index.html[JavaDoc site]). The Checkstyle rules do
+not check JavaDoc today; see link:javastyle.html#checkstyle[Java Style & Tooling] for what
+is automatically checked.
 
 [#file-header]
 == File Header
