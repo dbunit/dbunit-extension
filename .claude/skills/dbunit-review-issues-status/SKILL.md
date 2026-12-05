@@ -26,7 +26,7 @@ The release a branch ships in is the next patch of the release branch it was cut
 An issue is **delivered** when at least one commit that references it is in the first three rows: merged to `origin/main`, in a release tag, or on a release branch. Commits that are only on the branch being worked on do not deliver it, even when they are pushed and in an open pull request.
 
 Every issue also has:
-* **An assignee.**
+* **An assignee**: the GitHub logins that its `changes.xml` actions credit with `due-to`, which are the authors of the commits that own those actions; a commit an AI agent wrote counts as its committer's.
 * **A type.** It follows the delivering commits: `fix` gives Bug, `feat` gives Feature, anything else gives Task. A type already set stays: a migrated issue's type tells its origin better than the commit prefix does.
 * **Labels that fit its commits.**
   * Missing: the issue has none of the labels its commit scopes give (`dataset` gives `area: dataset`, `mariadb` gives `db: mysql`), or, when no scope gives one, no `area:`, `db:` or `format:` label at all. An issue whose commits are all `docs` needs only `documentation`, unless a scope gives an area: no area label fits a site page. A `format:` or `area: dataset/...` label counts for `area: dataset`. When all its commits have one type, the matching type label is needed too (`perf` gives `type: performance`), and a `!` commit needs `type: breaking-change`.
@@ -62,6 +62,7 @@ CLAUDE.md wants an issue's milestone, project Status, and assignee set when a co
    * an issue still open in a released milestone.
 
    Last come the `ALERT:` lines: a pull request that an issue must be linked to and that already has ten issues linked by hand, GitHub's limit. On an open pull request, `link_pr.py` still links with `Closes` lines. On a merged pull request a link made on the issue page fails, so the maintainer must unlink another issue first or leave the issue unlinked. Repeat every alert at the top of the report and in the review's Alerts section.
+4. Run `python -I -X utf8 .claude/skills/dbunit-review-commits-accuracy/scripts/credit_check.py . <base> <branch>`, with the base of the branch's range. It prints an `ASSIGNEE` line, with the `gh issue edit` command that fixes it, for each issue not assigned to the logins its actions credit. Its `CREDIT` lines, a wrong `dev` or `due-to` in `changes.xml`, are for `dbunit-review-commits-accuracy`.
 
 ## 2. Judge each row
 
@@ -76,7 +77,7 @@ The script derives the expected state mechanically. Read the commits before you 
 * **Labels.** The label rule is a heuristic; read the issue before you recommend a change. A label for a format or a database that the bug affects can be right even when the fix touches only shared code: issue 1031 is a datatype bug that shows in the XLS, YAML and JSON formats. Recommend removing a label only when the issue text does not support it either.
 * **Project Status.** "On hold/Waiting" on an issue only on the branch can be the maintainer's choice; ask before you change it.
 * **Development.** A `Closes #<n>` line in the open pull request's description is the fix for an issue only on the branch; GitHub closes the issue when the pull request merges, which is the state the issue should then have. A pull request merged before the issue existed cannot have been linked at merge time; it can be linked on the issue page now. GitHub's documentation says nothing on whether a closing keyword added to an already merged pull request links the issue, so for a merged pull request recommend the link on the issue page.
-* **Assignee.** For a missing assignee, recommend the delivering commit's author when they are a contributor with a GitHub account, and the maintainer otherwise.
+* **Assignee.** The assignees are the logins `credit_check.py` expects: the authors of the commits that own the issue's actions. Someone else's later commit under the same issue adds no assignee. For an issue without an action, recommend the delivering commit's author when they have a GitHub account, and the maintainer otherwise.
 
 ## 3. Write the review
 

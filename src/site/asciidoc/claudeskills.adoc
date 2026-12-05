@@ -52,8 +52,9 @@ Two environment variables hold per-machine settings. Set them under `"env"` in
 ----
 
 `DBUNIT_PLANS_DIR`:: The folder, outside the repository, for the documents the skills
-write: findings plans, commit squash analyses and issue status reviews. When it is unset,
-the skills that write one ask where to put it.
+write: findings plans, commit squash analyses, commit accuracy reviews with their ledger
+of what passed, `commits-accuracy-checked.tsv`, and issue status reviews. When it is
+unset, the skills that write one ask where to put it.
 
 `DBUNIT_JDK8_HOME`:: A JDK 8 for the Java 8 check of a code review. When it is unset, the
 review skips that check and says so.
@@ -124,8 +125,8 @@ Example: "do the commits on this branch follow the rules?"
 == Pull Requests
 
 `dbunit-review-pr`:: Reviews a pull request. A readiness check says whether it can merge
-and lists the blockers: CI on every database profile, the repository rules, leftover
-`fixup!` commits and unresolved threads. A full review also reads the change for bugs,
+and lists the blockers: CI on every database profile, the repository rules, commits not
+yet reviewed for accuracy, leftover `fixup!` commits and unresolved threads. A full review also reads the change for bugs,
 tests and docs, and drafts comments for a contributor. It never merges or approves. +
 You can say: the pull request number, and "readiness" or "full". Without a depth, a
 question about readiness or your own pull request gets a readiness check, and a request
@@ -150,6 +151,14 @@ You can say: a base other than the point where the branch left `main`, and after
 analysis, the groups to apply. +
 Example: "review this branch for squash candidates".
 
+`dbunit-review-commits-accuracy`:: Checks that each commit message and `changes.xml`
+entry of a branch is accurate for what the code does, and records what passed, so that a
+later run covers only new or changed commits. After you approve its findings, it fixes
+them with `amend!` and `fixup!` commits. Run it before every merge to `main`. +
+You can say: a base other than the point where the branch left `main`, and after the
+review, the findings to apply. +
+Example: "are the commit messages and changes.xml accurate for this branch?"
+
 `dbunit-review-issues-status`:: Compares the commits that reference GitHub issues with
 each issue's state, milestone, assignee, type, labels, project Status and linked pull
 request, and writes a review of the differences. It changes GitHub only for the rows you
@@ -167,8 +176,10 @@ Example: "check the issue status before the release".
   `dbunit-review-code-fix` executes it.
 * *A pull request:* `dbunit-review-pr` judges it, `dbunit-review-address` answers the
   feedback, and `dbunit-ci-diagnose` explains a red job.
-* *Before a merge:* `dbunit-review-rules` checks the commits against the rules, and
-  `dbunit-review-commits-squash` tidies the history.
+* *Before a merge:* `dbunit-review-commits-squash` tidies the history,
+  `dbunit-review-commits-accuracy` checks that the messages and `changes.xml` match the
+  changes, `dbunit-review-rules` checks the commits against the rules, and
+  `dbunit-review-pr` says whether the pull request is ready.
 * *Around a release:* `dbunit-review-issues-status` reconciles issues and milestones. See
   link:releasing.html[Releasing].
 
@@ -189,5 +200,7 @@ use them to locate things, and check what they report before relying on it.
 
 Skills are source files: change them on a branch and commit them like any other change,
 with `ai` as the commit scope. See link:commits.html[Commit Requirements]. After a change
-to the `check_rules.py` script of `dbunit-review-rules`, run its `test_check_rules.py`.
+to the `check_rules.py` script of `dbunit-review-rules`, run its `test_check_rules.py`,
+and after a change to `accuracy_ledger.py` of `dbunit-review-commits-accuracy`, run its
+`test_accuracy_ledger.py`.
 Update this page when you add or remove a skill, or change what one does.

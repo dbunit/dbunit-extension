@@ -1,7 +1,7 @@
 ---
 argument-hint: '[branch or pull request] [base] [for a merge|--strict]'
 name: dbunit-review-rules
-description: Checks a dbUnit commit range (a branch, a pull request head, or a branch before its merge) against the repository's written rules - commit message format, commit placement, changes.xml entries, Java and test conventions, site AsciiDoc traps and line endings - with a script for the mechanical rules and a checklist for the ones that need judgement. It reports; it changes nothing unless asked. Use it whenever the user asks in the dbUnit repo whether commits, a branch or a pull request follow the dbUnit rules or the CLAUDE.md conventions, to lint commit messages or changes.xml, or as the rules step of another dbUnit skill (dbunit-review-pr, dbunit-issue-work, dbunit-review-code-find). Do not use it to find behavioral bugs (dbunit-review-code-find) or to review commits for squashing (dbunit-review-commits-squash).
+description: Checks a dbUnit commit range (a branch, a pull request head, or a branch before its merge) against the repository's written rules - commit message format, commit placement, changes.xml entries, Java and test conventions, site AsciiDoc traps and line endings - with a script for the mechanical rules and a checklist for the ones that need judgement. It reports; it changes nothing unless asked. Use it whenever the user asks in the dbUnit repo whether commits, a branch or a pull request follow the dbUnit rules or the CLAUDE.md conventions, to lint commit messages or changes.xml, or as the rules step of another dbUnit skill (dbunit-review-pr, dbunit-issue-work, dbunit-review-code-find). Do not use it to find behavioral bugs (dbunit-review-code-find), to review commits for squashing (dbunit-review-commits-squash), or to check that messages and changes.xml entries are accurate for the changes (dbunit-review-commits-accuracy).
 ---
 
 # Check a dbUnit commit range against the rules
@@ -44,4 +44,4 @@ Make no change, commit, push or comment unless the user asks. When asked, follow
 
 ## What this skill does not do
 
-It does not judge whether the code is right; that is a code review (`dbunit-review-code-find`, or `/code-review` for a quick look). It does not reorder or squash commits (`dbunit-review-commits-squash`), and it does not check issue state on GitHub (`dbunit-review-issues-status`).
+It does not judge whether the code is right; that is a code review (`dbunit-review-code-find`, or `/code-review` for a quick look). It does not reorder or squash commits (`dbunit-review-commits-squash`), and it does not check issue state on GitHub (`dbunit-review-issues-status`). It does not check that a message or a `changes.xml` entry is true of the change (`dbunit-review-commits-accuracy`).
