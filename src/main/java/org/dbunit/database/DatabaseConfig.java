@@ -137,7 +137,9 @@ public class DatabaseConfig
      * {@link org.dbunit.DBTestCase} subclass driven through its {@code setUp()} and
      * {@code tearDown()}, a test that the JUnit Jupiter {@code DbUnitExtension} runs, and a test
      * that calls an {@link org.dbunit.IDatabaseTester}'s {@code onSetup()} and
-     * {@code onTearDown()} itself.
+     * {@code onTearDown()} itself. For a test that the {@code setUp()} and {@code tearDown()} of
+     * {@code DatabaseTestCase} drive, dbUnit logs a warning, once in the JVM, when this feature or
+     * the system property turns the check on.
      */
     public static final String FEATURE_ROW_COUNT_CHECK =
             "http://www.dbunit.org/features/rowCountCheck";

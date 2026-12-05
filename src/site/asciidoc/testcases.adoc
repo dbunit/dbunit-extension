@@ -46,7 +46,8 @@ below or your own `IDatabaseTester`.
 
 The link:components/rowcountcheck.html[row count check] does not run for a
 `DBTestCase` subclass driven through its `setUp()` and `tearDown()`, whatever
-`dbunit.rowCountCheck` says. A `DefaultPrepAndExpectedTestCase` subclass is the
+`dbunit.rowCountCheck` says; with the check on, the first such test in a JVM logs a
+warning that says so. A `DefaultPrepAndExpectedTestCase` subclass is the
 exception: its legacy `setUp()` and `tearDown()` take and verify a baseline. Use
 a `DefaultPrepAndExpectedTestCase` for a test that wants the check.
 
