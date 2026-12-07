@@ -56,7 +56,7 @@ Commits, tests, and issues cite requirement IDs, never the decisions, the plan, 
 . Draft the requirements. Open the decisions document with the first open question (`dbunit-feature-decide`), and turn each decided row into requirement text.
 . Write the design once the requirements stop moving. A design question is a decisions row too.
 . Review both documents (`dbunit-review-feature-docs`). Each finding that needs a choice becomes a decisions row; a fix with nothing to decide goes straight into the document.
-. When no row is open and the trace table has no gap, write the implementation plan against the code as it is then.
+. When no row is open and the trace table has no gap, commit the requirements and the design, and write the implementation plan against the code as it is then (`dbunit-feature-plan`).
 . Build by the plan's phases; the plan lists the tests that prove each requirement ID.
 . Run the release checks, and merge.
 . After the merge, close the feature's issues, then archive the decisions, the plan, and the checklist. The requirements and the design stay, and later work changes them.
