@@ -52,7 +52,8 @@ Commits, tests, and issues cite requirement IDs, never the decisions, the plan, 
 [#order]
 == The Order of Work
 
-. Draft the requirements. Open the decisions document with the first open question, and turn each decided row into requirement text.
+. Open the feature's checklist, and set each stage's row as the stage starts and ends.
+. Draft the requirements. Open the decisions document with the first open question (`dbunit-feature-decide`), and turn each decided row into requirement text.
 . Write the design once the requirements stop moving. A design question is a decisions row too.
 . Review both documents (`dbunit-review-feature-docs`). Each finding that needs a choice becomes a decisions row; a fix with nothing to decide goes straight into the document.
 . When no row is open and the trace table has no gap, write the implementation plan against the code as it is then.
