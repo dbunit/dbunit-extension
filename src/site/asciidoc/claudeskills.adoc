@@ -73,7 +73,8 @@ comments that go out under your name.
 [#how-they-fit-together]
 == How They Fit Together
 
-* *A feature:* `dbunit-review-feature-docs` reviews its requirements and design documents.
+* *A feature:* `dbunit-feature-decide` records and decides its open questions, and
+  `dbunit-review-feature-docs` reviews its requirements and design documents.
 * *An issue:* `dbunit-issue-create` files it, and `dbunit-issue-work` fixes it.
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
@@ -142,6 +143,16 @@ become rows in the feature's decisions document.
 |The feature or the two documents, and areas to focus on.
 |None. It asks for the feature.
 |"review the requirements and design of the annotations"
+
+|`dbunit-feature-decide`
+|Keeps a feature's decisions document: writes each open question as a row with what
+happens today, the options with their good and bad, and a recommendation; walks you
+through deciding the rows one at a time; records each decision; and carries it into the
+requirements and design.
+|Records only the decisions you make. Commits nothing.
+|The feature, and the rows to write or decide.
+|The open rows, in the document's order.
+|"walk me through the open rows of the annotation decisions"
 |===
 
 [#code-review]
