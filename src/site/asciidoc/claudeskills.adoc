@@ -73,8 +73,9 @@ comments that go out under your name.
 [#how-they-fit-together]
 == How They Fit Together
 
-* *A feature:* `dbunit-feature-decide` records and decides its open questions, and
-  `dbunit-review-feature-docs` reviews its requirements and design documents.
+* *A feature:* `dbunit-feature-decide` records and decides its open questions,
+  `dbunit-review-feature-docs` reviews its requirements and design documents, and
+  `dbunit-feature-plan` writes its implementation plan.
 * *An issue:* `dbunit-issue-create` files it, and `dbunit-issue-work` fixes it.
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
@@ -153,6 +154,16 @@ requirements and design.
 |The feature, and the rows to write or decide.
 |The open rows, in the document's order.
 |"walk me through the open rows of the annotation decisions"
+
+|`dbunit-feature-plan`
+|Writes a feature's implementation plan: the change to each component, phases that name
+the requirements they build and the tests that prove them, where each commit goes, and
+the checks of each phase and before the merge.
+|Writes no plan while a decision is open or a requirement has no design. Builds nothing
+and commits nothing.
+|The feature, and its release folder.
+|None. It asks for the feature.
+|"write the implementation plan for the annotations"
 |===
 
 [#code-review]
