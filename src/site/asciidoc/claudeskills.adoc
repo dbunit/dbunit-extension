@@ -73,6 +73,7 @@ comments that go out under your name.
 [#how-they-fit-together]
 == How They Fit Together
 
+* *A feature:* `dbunit-review-feature-docs` reviews its requirements and design documents.
 * *An issue:* `dbunit-issue-create` files it, and `dbunit-issue-work` fixes it.
 * *A branch review:* `dbunit-review-code-find` writes the plan, you decide, and
   `dbunit-review-code-fix` executes it.
@@ -120,6 +121,27 @@ failing test on its database profile, and proposes a fix.
 |A run, pull request, commit or branch.
 |The runs of your local `HEAD`.
 |"why did CI fail for this branch?"
+|===
+
+[#feature-documents]
+== Feature Documents
+
+A feature is described in a requirements document and a design document before it is
+built, by the rules of `docs/README.adoc` in the repository.
+
+[cols="3,5,3,4,3,3", options="header"]
+|===
+|Skill |What It Does |Where It Stops |What You Can Say |Default |Example
+
+|`dbunit-review-feature-docs`
+|Reviews a feature's requirements and design documents: whether each holds what it
+should, whether the design meets every requirement, whether the two agree with each other
+and with the code, and whether they are ready to build from. Findings that need a choice
+become rows in the feature's decisions document.
+|Changes no document unless you ask. You decide the rows.
+|The feature or the two documents, and areas to focus on.
+|None. It asks for the feature.
+|"review the requirements and design of the annotations"
 |===
 
 [#code-review]
@@ -239,6 +261,7 @@ use them to locate things, and check what they report before relying on it.
 Skills are source files: change them on a branch and commit them like any other change,
 with `ai` as the commit scope. See link:commits.html[Commit Requirements]. After a change
 to the `check_rules.py` script of `dbunit-review-rules`, run its `test_check_rules.py`,
-and after a change to `accuracy_ledger.py` of `dbunit-review-commits-accuracy`, run its
-`test_accuracy_ledger.py`.
+after a change to `accuracy_ledger.py` of `dbunit-review-commits-accuracy`, run its
+`test_accuracy_ledger.py`, and after a change to `check_feature_docs.py` of
+`dbunit-review-feature-docs`, run its `test_check_feature_docs.py`.
 Update this page when you add or remove a skill, or change what one does.
