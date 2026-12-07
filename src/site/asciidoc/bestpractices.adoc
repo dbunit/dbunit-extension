@@ -6,6 +6,7 @@
 . <<staledata,Perform setup of stale data once for entire test class or test suite>>
 . <<connections,Connection management strategies>>
 . <<rowcountcheck,Run with the row count check enabled>>
+. <<transactions,Run tests on autocommit, and let the main code own the transactions>>
 
 [#onedbperdev]
 == Use one database instance per developer
@@ -137,3 +138,144 @@ change (see link:components/rowcountcheck.html#exclusions[Excluding Tables]) or 
 table in one query with your own link:components/rowcountcheck.html#row-counter[RowCounter].
 A scheduled CI job with the check on is the last resort: it finds a teardown mistake within a
 day, but not in the change that made it.
+
+[#transactions]
+== Run tests on autocommit, and let the main code own the transactions
+
+dbUnit works best when the test itself runs no transaction: dbUnit's connection stays on
+autocommit, and the only transactions are the ones the main code declares, such as its
+`@Transactional` services. Then each step of a test sees what the steps before it committed.
+
+=== How a test runs
+
+A test calls `runTest()` of its `PrepAndExpectedTestCase` inside the test method, and
+`runTest()` runs these steps, in this order:
+
+. The row count baseline, when the <<rowcountcheck,row count check>> is on.
+. The prep: the setup operation writes the prep data files on dbUnit's connection, which
+commits them.
+. The test steps: the code under test runs, and each of its transactions commits as it
+returns.
+. The verification: dbUnit reads the expected tables on its own connection, so it sees what
+the steps committed.
+. The teardown, then the row count check.
+
+=== A Spring Boot test set up this way
+
+* The test class has `@SpringBootTest` and no `@Transactional`.
+* The `PrepAndExpectedTestCase` bean's tester has a `DataSource` of dbUnit's own, or the
+application's. The `TransactionAwareDataSourceProxy` of the
+link:testcases/PrepAndExpectedTestCase.html#Configuration_Example_Using_Spring[Spring configuration example]
+changes nothing here, as no transaction is open when dbUnit runs.
+* The test method builds its `VerifyTableDefinition` array, its prep and expected data files,
+and its test steps, and calls `runTest()`:
+
+[source,java]
+----
+@SpringBootTest
+class AccountServiceTest
+{
+    @Autowired
+    private PrepAndExpectedTestCase testCase;
+
+    @Autowired
+    private AccountService accountService;
+
+    @Test
+    void testClose_OpenAccount_IsClosed() throws Exception
+    {
+        final VerifyTableDefinition[] verifyTables =
+                {new VerifyTableDefinition("ACCOUNT", new String[] {})};
+        final String[] prepDataFiles = {"/account/close-prep.xml"};
+        final String[] expectedDataFiles = {"/account/close-expected.xml"};
+        final PrepAndExpectedTestCaseSteps testSteps = () -> {
+            accountService.close(1L);
+            return null;
+        };
+
+        testCase.runTest(verifyTables, prepDataFiles, expectedDataFiles, testSteps);
+    }
+}
+----
+
+`AccountService.close()` is `@Transactional`, so its writes are committed when it returns,
+before dbUnit verifies them. The test needs no `@Commit`, which acts only on a transaction that
+the test itself runs.
+
+=== Test steps that need one transaction
+
+When the test steps must run as one transaction, such as several calls that only together
+leave the data consistent, run them in one: override `runTestSteps()` in a subclass of
+`DefaultPrepAndExpectedTestCase`. The transaction commits when the steps return, before dbUnit
+verifies:
+
+[source,java]
+----
+public class TransactionalPrepAndExpectedTestCase extends DefaultPrepAndExpectedTestCase
+{
+    private final TransactionOperations transactionOperations;
+
+    public TransactionalPrepAndExpectedTestCase(final DataFileLoader dataFileLoader,
+            final IDatabaseTester databaseTester,
+            final TransactionOperations transactionOperations)
+    {
+        super(dataFileLoader, databaseTester);
+        this.transactionOperations = transactionOperations;
+    }
+
+    @Override
+    protected Object runTestSteps(final PrepAndExpectedTestCaseSteps testSteps)
+            throws Exception
+    {
+        final Object result;
+        if (TransactionSynchronizationManager.isActualTransactionActive())
+        {
+            result = testSteps.run();
+        } else
+        {
+            result = transactionOperations.execute(status -> runUnchecked(testSteps));
+        }
+        return result;
+    }
+
+    private static Object runUnchecked(final PrepAndExpectedTestCaseSteps testSteps)
+    {
+        try
+        {
+            return testSteps.run();
+        } catch (final RuntimeException e)
+        {
+            throw e;
+        } catch (final Exception e)
+        {
+            throw new IllegalStateException(e);
+        }
+    }
+}
+----
+
+Code that runs transactions of its own, such as a Spring Batch job that its `JobOperator`
+runs, needs no transaction around it: run such steps without one.
+
+=== Why not a transaction in the test
+
+`@Transactional` on a test class starts a transaction that Spring's test framework runs around
+the test method, so `runTest()` runs inside it, and the transaction commits or rolls back only
+after `runTest()` returns:
+
+* With a tester on a `DataSource` of dbUnit's own, the verification cannot see the writes that
+the transaction has not committed, and fails. The teardown can wait for the row locks that the
+transaction holds; on a database with no lock timeout, as PostgreSQL has by default, it waits
+without end. With `@Commit`, the test's writes commit after dbUnit's teardown, so they stay
+for the next test, and this test's row count check, which ran before the commit, does not see
+them.
+* With a tester that joins the transaction, through a `TransactionAwareDataSourceProxy` of the
+transaction manager's `DataSource`, the verification sees the writes. But the row count check
+runs before the rollback, so it counts the rows of a table that no dataset lists as rows left
+behind. And as the transaction never commits, a failure that only a commit shows, such as a
+deferred constraint, never shows.
+
+Spring Boot's `@DataJpaTest`, `@JdbcTest`, and `@DataJdbcTest` are transactional by default
+and roll back at the end of each test. Turn that off for a dbUnit test class with
+`@Transactional(propagation = Propagation.NOT_SUPPORTED)`. `@SpringBootTest` is not
+transactional unless the test adds `@Transactional`.

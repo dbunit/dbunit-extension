@@ -560,6 +560,10 @@ public class DbUnitConfiguration
 }
 ----
 
+A test on autocommit, with its transactions in the main code, as
+link:../bestpractices.html#transactions[Run tests on autocommit] recommends, has no
+transaction for the proxy to join, so the proxy changes nothing for it.
+
 The `TransactionAwareDataSourceProxy` in the `databaseTester` bean makes a tester join the
 transaction of a Spring `@Transactional` test: dbUnit ends no transaction it did not begin, so
 Spring ends that one, and `@Commit` and `@Rollback(false)` work as usual. Under
