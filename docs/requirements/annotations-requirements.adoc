@@ -35,7 +35,7 @@ The deliberate differences are only those a test method cannot express or do: da
 |One rule per concern, stated once in the docs: a test's data comes from the nearest declaration; its settings (`@DbUnitConfig`) merge attribute by attribute; its operations come from the nearest declaration.
 
 |PR-6
-|The released 3.5.0 behaviour of `DbUnitExtension` stays: a test under `@ExtendWith(DbUnitExtension.class)` that uses no dbUnit annotation runs the tester's own `onSetup()` and `onTearDown()`, with its dataset.
+|The released 3.5.0 behaviour of `DbUnitExtension` stays: a test under `@ExtendWith(DbUnitExtension.class)` that uses no dbUnit annotation runs the tester's own `onSetup()` and `onTearDown()`, with its dataset. Such a test gets no row count check and none of the connection warnings, as a test that `DatabaseTestCase` drives; when the row count check is on, dbUnit logs once in the JVM that the check does not run for it, and that the annotations or `runTest()` run it.
 |===
 
 [#constraints]
@@ -484,7 +484,7 @@ The shapes of test the annotations support. Each works as described on every sup
 |The best practices page says how a test runs, the steps of `runTest()` in order; recommends tests on autocommit with the transactions in the main code; shows SC-13 and a `runTestSteps()` override for steps that must run as one transaction; and says what a transaction in the test does to the verification, the teardown, and the row count check, and how to turn off the one that the Spring Boot data slices start. The annotations' docs link to it, and the messages of RC-5 and SP-9 say the same.
 
 |DO-5
-|The row count page shows `RowCountCheck`'s `capture()` and `verify()` for a test that calls a tester's `onSetup()` and `onTearDown()` itself.
+|The row count page shows `RowCountCheck`'s `capture()` and `verify()` for a test that calls a tester's `onSetup()` and `onTearDown()` itself, and says that the check does not run for a test that `DatabaseTestCase` or the 3.5.0 lifecycle drives (PR-6).
 
 |DO-7
 |The docs say that a marked field alone, without `@DbUnitTest`, runs no dbUnit (AC-3); that a tester shared by several test classes is a marked field of a common base class or a bean, and a custom test case a marked field or bean configured where it is built (TT-1, TT-5); that tests that call `runTest()` themselves and annotated tests share a base class that holds the marked field and has no `DbUnitExtension`, each annotated class adding `@DbUnitTest`, because under the extension a test that calls `runTest()` itself fails (TT-7); that an override of `runTestSteps()` applies to an annotated test (LC-7); which methods of `PrepAndExpectedTestCase` an implementation implements to work with the annotations (TT-8); and that tests do not run in parallel (LC-8).
@@ -513,3 +513,4 @@ The shapes of test the annotations support. Each works as described on every sup
 * The missing-binding guard on the field markers: it would fail a test that calls `runTest()` itself and inherits a marked field from a base class shared with annotated tests.
 * Messages that trace a declaration's path through composed annotations: the declaring class and the fix suffice (MS-1).
 * Running tests in parallel: `runTest()` does not support it (LC-8).
+* A row count check and the connection warnings for the 3.5.0 lifecycle: new behaviour on the released path, which 3.5.3 did not have, and a second row count mechanism beside the test case's; such a test gets the warning that a test `DatabaseTestCase` drives gets (PR-6).

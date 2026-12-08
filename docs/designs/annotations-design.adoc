@@ -40,8 +40,8 @@ There is one binding. Spring tests run through the same `DbUnitExtension`, next 
 |Activation: `MissingDbUnitExtensionGuard`, public so that the annotations can name it. +
 Configuration: `AnnotatedTestConfiguration`, `AnnotationLookup`, `AnnotatedTestOptIn`, `MergedDbUnitConfig`, `DatabaseConfigPropertiesResolver`, `DataSetPathsResolver`, `DataSetResourcePathResolver`, `DataFileLoaderInstances`, `ReflectiveInstantiation`, `VerifyTableDefinitionResolver`, `VerifyTableDefinitionClasses`, `TableNameKey`. +
 Resolution: `TesterFields`, `TestInstanceTesterResolver`. +
-Execution: `AnnotatedTestExecutor`, `TestCaseLifecycle`, `TestCaseConfigurer`, `ClassicLifecycle`, `ClassicOperationListener`, `ClassicRowCountCheck`. +
-Checks: `InjectedTestCaseDeclarationCheck`, `LifecycleMethodAnnotationCheck`, `DeclaredMethodsOfHierarchy`, `DefaultMethodOverrideCheck`, `FixedConnectionCheck`.
+Execution: `AnnotatedTestExecutor`, `TestCaseLifecycle`, `TestCaseConfigurer`, `ClassicLifecycle`. +
+Checks: `InjectedTestCaseDeclarationCheck`, `LifecycleMethodAnnotationCheck`, `DeclaredMethodsOfHierarchy`.
 
 |`org.dbunit.database.connection.internal`
 |Internal
@@ -299,13 +299,13 @@ The other public types:
 |`beforeTestExecution`
 |1. `ContextAnnotationLookup` and `AnnotatedTestConfiguration.from(lookup)` resolve the configuration: every path, verify table definitions class, property, comparer, and loader, and every declaration check that needs no database (<<checks>>). +
 2. `TesterResolver` resolves the tester or the injected test case through `TestInstanceTesterResolver` (<<resolution>>). +
-3. `AnnotatedTestOptIn` decides between the annotation lifecycle and the 3.5.0 lifecycle (AC-1, AC-2), and `DbUnitExtension` keeps the test's `AnnotatedTestExecutor` in the test's store. For the 3.5.0 lifecycle, `ClassicLifecycle.before()` runs the tester's `onSetup()`, with `ClassicRowCountCheck` around it, as 3.5.0 does (PR-6).
+3. `AnnotatedTestOptIn` decides between the annotation lifecycle and the 3.5.0 lifecycle (AC-1, AC-2), and `DbUnitExtension` keeps the test's `AnnotatedTestExecutor` in the test's store. For the 3.5.0 lifecycle, `ClassicLifecycle.before()` runs the tester's `onSetup()`, as 3.5.0 does, and, when the row count check is on, `RowCountCheckNotRunWarning` warns once in the JVM (PR-6, <<rowcount>>).
 
 |`interceptTestMethod`, `interceptTestTemplateMethod`
 |For the annotation lifecycle, `AnnotatedTestExecutor` runs `TestCaseLifecycle` (<<drive>>): it prepares the test case, builds the verify array, and calls its `runTest(definitions, prepFiles, expectedFiles, steps)`, whose steps proceed with JUnit's invocation of the test method. `runTest()` takes its connection, the row count baseline, and the prep, runs the steps through `runTestSteps()`, then verifies, tears down, and checks the row counts (LC-7). After it returns, the failure for a collecting handler's differences (VE-7). For the 3.5.0 lifecycle the invocation proceeds unchanged.
 
 |`afterTestExecution`
-|For the 3.5.0 lifecycle, `ClassicLifecycle.after()` runs the tester's `onTearDown()` and the row count check (PR-6).
+|For the 3.5.0 lifecycle, `ClassicLifecycle.after()` runs the tester's `onTearDown()` (PR-6).
 |===
 
 `runTest()` handles a failure as for a test that calls it inside its method: after a failed prep the test method does not run, and the prep is cleaned up; after a failed test method `postTest(false)` skips the verification and still tears down and checks the row counts, and a failure of theirs is attached to the test's failure as suppressed (LC-3).
@@ -359,7 +359,7 @@ A composed annotation is read with its fixed values. An attribute that carries a
 
 Each check runs before the prep and fails with a message that meets MS-1 (PR-3):
 the lifecycle method annotations (AC-4); two declarations for one data source on one element (DA-3); `value` and its alias set differently (DA-1, MD-1, VE-5); a `@DbUnitExpected` without files (DA-4); `classpath:` (DA-8); a later prep file with a column the first lacks (DA-5), which loads each prep file of the declaration with the test's loader;
-the verify rules that need no table names (VE-4c, VE-4d, VE-4h, VE-4i, VE-4j, and VE-4k); an operation with nothing to act on (OP-6); `@AliasFor` (SP-8); the tester fields (TT-2 to TT-4); an injected test case's declarations (TT-6, TT-8, TT-9); `@DbUnitRowCountCheck` against the test case's own check (RC-3).
+the verify rules that need no table names (VE-4c, VE-4d, VE-4h, VE-4i, VE-4j, and VE-4k); an operation with nothing to act on (OP-6); `@AliasFor` (SP-8); the tester fields (TT-2, TT-3, and TT-4); an injected test case's declarations (TT-6, TT-8, TT-9); `@DbUnitRowCountCheck` against the test case's own check (RC-3).
 VE-4e, VE-4f, and VE-4g pair rules with tables, so they run when the test case is driven, after its connection is taken and before `runTest()` (<<drive>>). VE-4a and VE-4b are `runTest()`'s own failures, at the verification.
 
 [#messages]
@@ -371,7 +371,7 @@ Each check builds its message from what it holds when it fails: the test class a
 == Tester and Test Case Resolution
 
 `TesterFields` defines a marked field (`@DbUnitTester`, `@DbUnitPrepAndExpectedTestCase`) and an unmarked one (a non-static field assignable to `IDatabaseTester`), and finds them in a class hierarchy.
-`TestInstanceTesterResolver` applies TT-1 to TT-4 over the test instances that `TesterResolver` takes from JUnit, innermost first: per class, nearest class first, the marked fields; then the 3.5.0 scan.
+`TestInstanceTesterResolver` applies TT-1, TT-2, TT-3, and TT-4 over the test instances that `TesterResolver` takes from JUnit, innermost first: per class, nearest class first, the marked fields; then the 3.5.0 scan.
 For several data sources it returns a map from data source name to tester or test case, the unnamed default under the empty name (MD-1, MD-4).
 `TesterFields.findMarkedInterfaceField` finds a marked field that an interface of the test class declares. Such a field is implicitly `static`, so it is never read, and the resolver fails, naming it (AC-5).
 
@@ -389,17 +389,15 @@ For several data sources it returns a map from data source name to tester or tes
 * `runTest(definitions, prepFiles, expectedFiles, steps)` gets that array, and joins the files of one declaration with its existing merge, a `CompositeDataSet` with tables of one name joined, in which a table takes the first file's columns (DA-5). Its steps proceed with JUnit's invocation of the test method, so an override of `runTestSteps()` or of the array `runTest()` runs (LC-7).
 * `DefaultPrepAndExpectedTestCase` fails a `runTest()`, `configureTest()`, or `preTest()` call that the same thread makes on the instance while its `runTest()` runs, naming the call and the class, and that a test method that `DbUnitExtension` runs inside `runTest()` reaches this by calling `runTest()` itself, with the fix; the running `runTest()` then cleans up without verifying and rethrows it (TT-7).
 * For a `DiffCollectingFailureHandler`, `TestCaseLifecycle` clears the handler before the `runTest()` call and fails the test with the collected differences after it returns, attaching a row count failure as suppressed (VE-7).
-* `DefaultMethodOverrideCheck` tells whether a class redeclares a method of a known base class; `ClassicRowCountCheck` uses it for a tester that overrides `onSetup()`, whose operation listener then cannot carry the row count baseline.
 
 [#connections]
 == Connections
 
 `DefaultPrepAndExpectedTestCase` takes one connection per test, for the baseline, the prep, the verification, the teardown, and the check, and closes it when the test is over unless it belongs to someone else.
 `ConnectionOwnership` decides that from the tester's operation listener (the no-op listener says the connection is managed elsewhere) and the test case's `closeConnectionAfterTest` flag. `TestScopedConnection` memoizes the connection for the steps of one test.
-For the 3.5.0 lifecycle, which has no test case, `FixedConnectionCheck` stands in for that flag: a tester that hands out one fixed connection (`IDatabaseTester.isReusingConnection()`) keeps it, as the next test needs it, and any other connection is closed when the test ends.
 The four connection warnings (autocommit off, a closed connection handed out, a fixed connection about to be closed, a connection left open by a tester that makes a new one per call) live with the test case, so `runTest()` gives them too.
 Each kind of warning keeps a `WarnedTesters`, which remembers by identity the testers it warned about, so that it warns about a tester once however many tests use it; `ClosedFixedConnectionWarning` also asks `UsedTesters`, which counts the uses of each tester, so that it speaks only of a tester that serves more than one test. Both are thread safe and keep no tester alive.
-For the 3.5.0 lifecycle, `AnnotatedTestExecutor` tells the tester's listener of the connection (`connectionRetrieved()`) and installs `ClassicOperationListener` around the tester's listener for the row count baseline and puts the tester's own back afterwards.
+The 3.5.0 lifecycle leaves the tester's connections to the tester and its operation listener, as 3.5.0 does: it takes no connection of its own and gives none of these warnings (PR-6).
 
 [#rowcount]
 == Row Count Check
@@ -407,7 +405,7 @@ For the 3.5.0 lifecycle, `AnnotatedTestExecutor` tells the tester's listener of 
 The check is `DefaultPrepAndExpectedTestCase`'s own (RC-1, PR-1): `RowCountCheck` takes a baseline before the prep and verifies after the teardown, on the test's connection.
 `@DbUnitRowCountCheck` reaches it through `PrepAndExpectedTestCase.setRowCountCheckOverride()` as a `RowCountCheckOverride`; `RowCountCheckConfiguration` ranks its `enabled` below `-Ddbunit.rowCountCheck=false` and above `-Ddbunit.rowCountCheck=true` and `DatabaseConfig`, and adds its patterns to the configured ones and the system property's (RC-2).
 On a row count failure in a table that the prep loaded, `DefaultPrepAndExpectedTestCase` adds the hints of RC-4 from its setup and teardown operations, next to RC-5's, so that `runTest()` gives them too.
-The 3.5.0 lifecycle has `ClassicRowCountCheck`, the same check around `onSetup()` and `onTearDown()`.
+The 3.5.0 lifecycle runs no check: when the check is on, `RowCountCheckNotRunWarning` says so once in the JVM, as for a test that `DatabaseTestCase` drives, and names `@DbUnitTest` and `runTest()` as the ways to have the test checked (PR-6).
 In a Spring test the check runs on the tester's connection inside the test transaction's window, as with `runTest()` (RC-5). Its failure's hint for a transaction that will roll back is `DefaultPrepAndExpectedTestCase`'s, from the Spring check of <<spring>> (`isActive()` and `isFlaggedForRollback()`) and the connection's autocommit, so that `runTest()` gives it too (RC-5).
 
 [#spring]
@@ -522,7 +520,7 @@ Each requirement ID and the section that meets it. The usage scenarios (SC) and 
 |<<lookup>>, <<config>>
 
 |PR-6
-|<<flow>>, <<activation>>
+|<<flow>>, <<activation>>, <<connections>>, <<rowcount>>
 
 |SP-7
 |<<spring>>
@@ -808,6 +806,7 @@ Each requirement ID and the section that meets it. The usage scenarios (SC) and 
 * An inheritance chain of data declarations, and a reader that counts each interface and composed annotation once for it.
 * A merge that unions the columns of one table across files and skips an absent cell in the comparison.
 * `JdbcDatabaseTester.of()` factories, and an `IDatabaseTester`/`IDatabaseConnection` `ParameterResolver`.
+* A row count check around the 3.5.0 lifecycle, with a listener wrapper around the tester's own, a rule for which connections to close, and a check for an overridden `onSetup()`: a second row count mechanism on the released path; the warning that a test `DatabaseTestCase` drives gets covers it (PR-6).
 * japicmp excludes for the internal types: the `.internal` packages mark them (CP-2).
 * Field order as the order of several data sources: the Javadoc of `Class.getDeclaredFields` says the fields are "not sorted and are not in any particular order".
 * JUnit callbacks around the test method that call `configureTest()`, `preTest()`, and `postTest()`: an override of `runTest()` or `runTestSteps()` would never run.
