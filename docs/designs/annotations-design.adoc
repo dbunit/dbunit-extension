@@ -404,6 +404,11 @@ In `pom.xml`, `spring-test`, `spring-context`, and `spring-jdbc` are test-scoped
 * Execution: the runtime prepares one test case per data source as for one (<<drive>>), builds a `MultiDataSourcePrepAndExpectedTestCase` from them with `builder().add(name, testCase)` in the order of MD-7, which calls nothing on a shared bean but its lifecycle, and runs the test method inside its `runTest(dataByDataSourceName, steps)`. Each data source's data is a `PrepAndExpectedTestData` of its files and its verify array (<<config>>); a data source with no data for the test is not in the map, so it sits the test out (MD-5). The class runs the steps through each delegate's `runTestSteps()`, nested in its order with the default data source's outermost (LC-7, MD-7). The orchestration, the rollback of a failed setup, and the one `MultiDataSourceAssertionError` are that class's (MD-8, PR-1); the annotations add none.
 * Row count check: each data source's test case runs its own, as with the class's `runTest()` called inside the test method (MD-6); `@DbUnitRowCountCheck` reaches each data source's test case as for one data source (<<drive>>, MD-3), and the annotations add no check.
 
+For the base class of the requirements' several data sources example (link:../requirements/annotations-requirements.adoc#examples[Examples]), `TestInstanceTesterResolver` reads the test class, then `ShopDbTest`, and returns two entries: the empty name for the `orders` field, whose marker has no name, and `audit` for the field marked `AUDIT`, from the markers' values, never the field names (MD-1).
+For `testCancel_openOrder_statusCancelled` the reader finds one `@DbUnitPrep` and one `@DbUnitExpected` without `dataSource`, both for the empty name, so `dataByDataSourceName` holds only `orders`, and `audit` sits the test out with its connection unopened (MD-3, MD-5).
+For `testShip_openOrder_auditRowWritten` it holds both, and `orders`, the default, sets up first and verifies last (MD-7).
+A test class with its own field marked `AUDIT` would replace the base class's `audit` for its tests and keep the base class's `orders` (MD-1, TT-2).
+
 [#shared]
 == Shared State
 

@@ -135,7 +135,7 @@ Limits set on the solution, rather than behaviour a test shows. PR-1 and SP-7 ke
 |dbUnit finds what drives a test in this order, first match wins: a marked field, `@DbUnitPrepAndExpectedTestCase` or `@DbUnitTester`, of the nearest class that has one (TT-2), then the 3.5.0 scan for exactly one non-static `IDatabaseTester` field. A Spring bean reaches dbUnit through a field, such as an `@Autowired` one; a tester shared by several test classes is a marked field of a common base class, or a bean.
 
 |TT-2
-|Fields are searched in the test instance's class hierarchy and, for a `@Nested` class, in the enclosing instances, innermost first. The nearest class's marked field wins over a farther class's, whichever marker it carries, so a base class can mark a default and a subclass replace it. Two fields with one marker in one class fail, and so do a `@DbUnitTester` and a `@DbUnitPrepAndExpectedTestCase` field in one class.
+|Fields are searched in the test instance's class hierarchy and, for a `@Nested` class, in the enclosing instances, innermost first. The nearest class's marked field wins over a farther class's, whichever marker it carries, so a base class can mark a default and a subclass replace it. Two fields with one marker and one name in one class fail (MD-1), and so do a `@DbUnitTester` and a `@DbUnitPrepAndExpectedTestCase` field in one class.
 
 |TT-3
 |A plain `IDatabaseTester` field in scope next to a marked field fails, naming both, with the fixes: mark it `@DbUnitTester`, make it `static`, or make it a local.
@@ -455,6 +455,244 @@ The shapes of test the annotations support. Each works as described on every sup
 |`@Sql` and dbUnit in one Spring test: `@Sql` runs before `@BeforeEach`, so before the prep.
 |===
 
+[#examples]
+=== Examples
+
+What a user writes for the scenarios above, with all the setup a test needs: the schema, the testers or test cases, the base class, and the test classes.
+The examples are plain JUnit on H2, whose `INIT` setting runs the schema script on each connection it opens, so the schema needs no Java; a Spring test gets its testers or test cases from beans instead.
+The Java left in them is the tester or test case of each database; the notes under each example say which requirement keeps it in Java.
+The first base class shows its imports, and the other blocks leave them out.
+
+==== One Data Source, with the Row Count Check (SC-1, SC-8)
+
+`src/test/resources/shop-schema.sql`, which H2 runs for each connection:
+
+[source,sql]
+----
+CREATE TABLE IF NOT EXISTS ORDERS (ID INT PRIMARY KEY, STATUS VARCHAR(20));
+----
+
+The base class that every test class of the database extends:
+
+[source,java]
+----
+package com.example.shop;
+
+import static org.dbunit.annotation.DbUnitTearDownOperation.Operation.DELETE_ALL;
+
+import org.dbunit.DataSourceDatabaseTester;
+import org.dbunit.IDatabaseTester;
+import org.dbunit.annotation.DbUnitRowCountCheck;
+import org.dbunit.annotation.DbUnitTearDownOperation;
+import org.dbunit.annotation.DbUnitTester;
+import org.dbunit.junit.jupiter.DbUnitTest;
+import org.h2.jdbcx.JdbcConnectionPool;
+
+@DbUnitTest
+@DbUnitRowCountCheck
+@DbUnitTearDownOperation(DELETE_ALL)
+public abstract class ShopDbTest
+{
+    protected static final String URL = "jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:shop-schema.sql'";
+
+    @DbUnitTester
+    protected static final IDatabaseTester tester = new DataSourceDatabaseTester(
+            JdbcConnectionPool.create(URL, "sa", ""));
+}
+----
+
+A test class in the same package, with `orders-prep.xml` and `orders-shipped.xml` in `src/test/resources/com/example/shop/` (DA-7):
+
+[source,java]
+----
+class ShipOrderTest extends ShopDbTest
+{
+    @Test
+    @DbUnitPrep("orders-prep.xml")
+    @DbUnitExpected("orders-shipped.xml")
+    void testShip_openOrder_statusShipped() throws Exception
+    {
+        new OrderRepository(URL).ship(1);
+    }
+}
+----
+
+* `@DbUnitRowCountCheck` turns the row count check on for every test of the class (RC-2); `-Ddbunit.rowCountCheck=true` turns it on for the whole run, with no annotation (RC-1).
+* With the check on, the teardown removes the prep rows, or the check reports them as rows left behind (RC-4): `@DbUnitTearDownOperation(DELETE_ALL)`.
+* The tester is the one piece of Java: one field, built once for every test class that extends the base class.
+* A `JdbcDatabaseTester` instead is built in `@BeforeEach` (LC-2, TT-4): its constructors throw `ClassNotFoundException`, so in a field initializer it needs a constructor that declares the exception, in the base class and in every test class that extends it.
+
+==== Column Sensing (DA-6)
+
+Column sensing is a setting of the loader. The loader of a test case that dbUnit builds has it off, as `runTest()`'s loaders do, so a test that wants it builds its test case with a sensing loader:
+
+[source,java]
+----
+@DbUnitTest
+@DbUnitRowCountCheck
+public abstract class ShopDbTest
+{
+    protected static final String URL = "jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:shop-schema.sql'";
+
+    private static final DataFileLoader SENSING_LOADER = new FileExtensionDataFileLoader(
+            new FlatXmlDataSetBuilder().setColumnSensing(true));
+
+    @DbUnitPrepAndExpectedTestCase
+    protected DefaultPrepAndExpectedTestCase testCase;
+
+    @BeforeEach
+    void createTestCase() throws Exception
+    {
+        IDatabaseTester tester = new JdbcDatabaseTester("org.h2.Driver", URL, "sa", "");
+        tester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        testCase = new DefaultPrepAndExpectedTestCase(SENSING_LOADER, tester);
+    }
+}
+----
+
+* The test classes are those of the first example.
+* The teardown is set on the tester, as `@DbUnitTearDownOperation` fails next to a test case field (TT-6, DO-4), and so does `@DbUnitSetUpOperation`. A test class that needs another operation sets it on `testCase.getDatabaseTester()` in a `@BeforeEach` of its own, which runs after the base class's (LC-2), for all its tests; one test method cannot have its own.
+* `@BeforeEach` builds a new test case for each test, so what one test class changes on it reaches no other.
+
+==== Several Data Sources in a Base Class (SC-8, SC-10)
+
+Two databases: `orders`, the default, and `audit`, named.
+Each has its own schema script, run by its own URL.
+
+[source,java]
+----
+@DbUnitTest
+@DbUnitRowCountCheck
+public abstract class ShopDbTest
+{
+    public static final String AUDIT = "audit";
+
+    protected static final String ORDERS_URL = "jdbc:h2:mem:orders;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:orders-schema.sql'";
+    protected static final String AUDIT_URL = "jdbc:h2:mem:audit;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:audit-schema.sql'";
+
+    private static final DataFileLoader LOADER = new FileExtensionDataFileLoader();
+
+    @DbUnitPrepAndExpectedTestCase
+    protected DefaultPrepAndExpectedTestCase orders;
+
+    @DbUnitPrepAndExpectedTestCase(AUDIT)
+    protected DefaultPrepAndExpectedTestCase audit;
+
+    @BeforeEach
+    void createTestCases() throws Exception
+    {
+        orders = newTestCase(ORDERS_URL);
+        audit = newTestCase(AUDIT_URL);
+    }
+
+    private static DefaultPrepAndExpectedTestCase newTestCase(final String url)
+            throws Exception
+    {
+        IDatabaseTester tester = new JdbcDatabaseTester("org.h2.Driver", url, "sa", "");
+        tester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        return new DefaultPrepAndExpectedTestCase(LOADER, tester);
+    }
+}
+----
+
+[source,java]
+----
+class ShipOrderTest extends ShopDbTest
+{
+    @Test
+    @DbUnitPrep("orders-prep.xml")
+    @DbUnitExpected("orders-cancelled.xml")
+    void testCancel_openOrder_statusCancelled() throws Exception
+    {
+        new OrderRepository(ORDERS_URL).cancel(1);
+    }
+
+    @Test
+    @DbUnitPrep("orders-prep.xml")
+    @DbUnitPrep(dataSource = AUDIT, dataFiles = "audit-empty.xml")
+    @DbUnitExpected("orders-shipped.xml")
+    @DbUnitExpected(dataSource = AUDIT, dataFiles = "audit-shipped.xml")
+    void testShip_openOrder_auditRowWritten() throws Exception
+    {
+        new OrderService(ORDERS_URL, AUDIT_URL).ship(1);
+    }
+
+    @Test
+    @DbUnitPrep(dataSource = AUDIT, dataFiles = "audit-old-rows.xml")
+    @DbUnitExpected(dataSource = AUDIT, dataFiles = "audit-purged.xml")
+    void testPurge_oldRows_removed() throws Exception
+    {
+        new AuditRepository(AUDIT_URL).purge();
+    }
+}
+----
+
+How a test reaches a data source:
+
+* A data source's name is the marker's value: `@DbUnitPrepAndExpectedTestCase(AUDIT)`. The field's name plays no part (MD-1). A test names a data source only through `dataSource` on `@DbUnitPrep` and `@DbUnitExpected` (MD-2).
+* A data annotation without `dataSource` goes to the default data source, the unnamed marker (MD-3), so the tests of the main database name none. Without an unnamed marker, every data annotation names its data source.
+* A data source that a test declares no data for sits the test out (MD-5): the first test uses only `orders`, the third only `audit`.
+* A test whose code writes to a data source declares data for it. A data source that sits the test out is neither set up, torn down, nor checked (MD-5), so a row the code writes there stays for the next test, whose row count check then fails on it.
+* A `public static final String` for each name, in the marker and in every `dataSource`, makes a misspelt name a compile error; a name that no marker has fails, listing the names the test has (MD-9).
+* `@DbUnitRowCountCheck` names no data source, so it applies to every one (MD-3).
+* A test class that marks a field with a name the base class uses replaces the base class's data source of that name for its tests (MD-1, TT-2).
+
+With `@DbUnitTester` fields instead, dbUnit builds each test case (TT-5), and the operation annotations apply: the teardown is `@DbUnitTearDownOperation(DELETE_ALL)` on the base class, for every data source (MD-3), and the test classes are unchanged:
+
+[source,java]
+----
+    @DbUnitTester
+    protected static final IDatabaseTester orders = new DataSourceDatabaseTester(
+            JdbcConnectionPool.create(ORDERS_URL, "sa", ""));
+
+    @DbUnitTester(AUDIT)
+    protected static final IDatabaseTester audit = new DataSourceDatabaseTester(
+            JdbcConnectionPool.create(AUDIT_URL, "sa", ""));
+----
+
+In a Spring test the fields are beans. `@Qualifier` picks the bean, and the marker's value names the data source:
+
+[source,java]
+----
+@SpringBootTest
+@Import(ShopDbTestConfiguration.class)
+@DbUnitTest
+@DbUnitRowCountCheck
+public abstract class ShopSpringDbTest
+{
+    public static final String AUDIT = "audit";
+
+    @Autowired
+    @Qualifier("ordersTestCase")
+    @DbUnitPrepAndExpectedTestCase
+    protected DefaultPrepAndExpectedTestCase orders;
+
+    @Autowired
+    @Qualifier("auditTestCase")
+    @DbUnitPrepAndExpectedTestCase(AUDIT)
+    protected DefaultPrepAndExpectedTestCase audit;
+}
+
+@TestConfiguration
+class ShopDbTestConfiguration
+{
+    @Bean
+    DefaultPrepAndExpectedTestCase ordersTestCase(
+            @Qualifier("ordersDataSource") final DataSource dataSource)
+    {
+        IDatabaseTester tester = new DataSourceDatabaseTester(dataSource);
+        tester.setTearDownOperation(DatabaseOperation.DELETE_ALL);
+        return new DefaultPrepAndExpectedTestCase(new FileExtensionDataFileLoader(), tester);
+    }
+
+    // auditTestCase alike, on the auditDataSource bean
+}
+----
+
 [#docs]
 == Documentation
 
@@ -463,7 +701,7 @@ The shapes of test the annotations support. Each works as described on every sup
 |ID |Requirement
 
 |DO-1
-|One site page gives each usage scenario a complete example: what to write, the order of the steps, what fails, and the fix. It is linked from `fiveminutes.adoc`, `annotations.adoc`, and the `DbUnitExtension` page, and leads with SC-13, the recommended setup, then SC-4, SC-2, and SC-3.
+|One site page gives each usage scenario a complete example, starting from those of <<examples>>: what to write, the order of the steps, what fails, and the fix. It is linked from `fiveminutes.adoc`, `annotations.adoc`, and the `DbUnitExtension` page, and leads with SC-13, the recommended setup, then SC-4, SC-2, and SC-3.
 
 |DO-2
 |The page states once, for the annotations and the programmatic API side by side, where the prep and the verification run (LC-1) and how each joins a Spring transaction (SP-2, SP-3).
