@@ -385,6 +385,10 @@ public class DbUnitConfiguration
 }
 ----
 
+A test on autocommit, with its transactions in the main code, as
+link:../bestpractices.html#transactions[Run tests on autocommit] recommends, has no
+transaction for the proxy to join, so the proxy changes nothing for it.
+
 [source,java]
 ----
 /**
