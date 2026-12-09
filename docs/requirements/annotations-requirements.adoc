@@ -6,7 +6,7 @@ The requirements of the `org.dbunit.annotation` family and its JUnit Jupiter bin
 The design that meets them is in link:../designs/annotations-design.adoc[annotations-design.adoc], and the rules of both documents are in link:../README.adoc[docs/README.adoc].
 
 Each requirement has an ID for tests, reviews, and commits to name; a lettered ID, such as VE-4a, is one case of a group, and the group's ID names them all.
-"Fails" means the test fails before any database work, with a message that meets <<msg>>, unless the requirement says otherwise.
+"Fails" means the test fails before any database work, with a message that meets <<msg>>, unless the requirement says otherwise. A check that matches tables by the connection's case setting (DA-10), DA-5's and VE-4e to VE-4g, fails after the test case takes its connection and before the prep.
 
 == Purpose
 
