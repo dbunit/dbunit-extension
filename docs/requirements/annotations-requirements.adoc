@@ -407,6 +407,7 @@ In a test with several data sources, a failure for rows removed that should rema
 
 |MD-5
 |A data source that no `@DbUnitPrep` or `@DbUnitExpected` of the test is for sits the test out, as in `MultiDataSourcePrepAndExpectedTestCase`: it sets up and verifies nothing, and its connection is not opened. One that a data annotation is for takes part, also with no files, such as a bare `@DbUnitPrep(dataSource = "audit")`: its connection opens, and its teardown and row count check run, so a row that the test's code leaves there fails this test (RC-4).
+A data source that sits a test out is still checked against the test's declarations: an operation annotation or a `@DbUnitConfig` setting that fails next to its injected test case (TT-6, TT-8, CF-10) fails the test too, so the tests of a class fail alike.
 
 |MD-6
 |The row count check of a test with several data sources is `MultiDataSourcePrepAndExpectedTestCase`'s, as with its `runTest()` called inside the test method.
@@ -747,7 +748,7 @@ class ShopDbTestConfiguration
 |The page states once, for the annotations and the programmatic API side by side, where the prep and the verification run (LC-1) and how each joins a Spring transaction (SP-2, SP-3).
 
 |DO-3
-|The docs state the rule of PR-5 once, for data, operations, and `@DbUnitConfig`; how dataset paths resolve (DA-7, DA-8), with a constant joined to the file name for a shared folder; that the files of one table list the same columns, or the verify rules exclude the one that differs (DA-5); that column sensing is off, as in `runTest()`, and how to turn it on: `COLUMN_SENSING` in `@DbUnitConfig` for a test case that dbUnit builds, and a sensing loader where an injected test case is built (DA-6); that `@DbUnitPrep({})` declares no prep (DA-4); the precedence of the verify rules once, in one place (VE-2).
+|The docs state the rule of PR-5 once, for data, operations, and `@DbUnitConfig`; how dataset paths resolve (DA-7, DA-8), with a constant joined to the file name for a shared folder; that the files of one table list the same columns, or the verify rules exclude the one that differs (DA-5); that column sensing is off, as in `runTest()`, and how to turn it on: `COLUMN_SENSING` in `@DbUnitConfig` for a test case that dbUnit builds, and a sensing loader where an injected test case is built (DA-6), and, in a class with an unnamed tester next to a named injected test case, the two ways to turn it on for the default data source alone: name the tester, which makes every data annotation name its data source (MD-3), or mark a test case for it built with a sensing loader (CF-10, CF-11); that `@DbUnitPrep({})` declares no prep (DA-4); the precedence of the verify rules once, in one place (VE-2).
 
 |DO-4
 |The docs say that `@DbUnitTearDownOperation` sets the teardown with a tester field and with an injected `DefaultPrepAndExpectedTestCase` alike (TT-6), and that an injected test case of another class sets it where it is built (TT-8).
