@@ -1,0 +1,127 @@
+= Feature Documents
+:toc:
+
+How dbUnit documents a feature before it is built: which documents there are, what each one holds, where it lives, and the rules for writing it.
+
+[#documents]
+== The Documents
+
+[cols="2,5,3,3", options="header"]
+|===
+|Document |Holds |Lives |Lifetime
+
+|Requirements
+|What the feature does: the behaviour a user can see pass or fail, the constraints set on the solution, the usage scenarios, the user documentation to write, and the features considered but rejected.
+|`docs/requirements/<feature>-requirements.adoc`, committed
+|Permanent; changes with the feature.
+
+|Design
+|How the requirements are met: the components and their jobs, the public API's signatures, the flow, the rules the code applies, the message form, the shared state, the requirements met without new code, a trace table, and the mechanisms considered but rejected.
+|`docs/designs/<feature>-design.adoc`, committed
+|Permanent; changes with the feature.
+
+|Decisions
+|The open questions: for each, what happens today, the options with their good and bad, a recommendation, the maintainer's decision, and the probes behind each claim.
+|The maintainer's plan folder, outside the repository
+|From the first open question until nothing is open; archived at the merge.
+
+|Implementation plan
+|The way from the code as it is to the design: the change to each component, phases that name requirement IDs, the tests of each ID, the documentation and `changes.xml` of each phase, where each commit goes, and the checks before the merge.
+|The maintainer's plan folder, outside the repository
+|Written last; archived at the merge.
+
+|Checklist
+|The feature's progress: one row per stage of the order of work, each with its status and the evidence for it, and the items outside the stages, such as an issue of the milestone with no commit.
+|The maintainer's plan folder, outside the repository
+|From the first draft until the issues are closed; archived with the decisions and the plan.
+|===
+
+The decisions, the plan, and the checklist stay out of the repository: they hold superseded options, local paths, and status that changes every session.
+What they decide lands in the committed documents: a requirement or a design section, or a line in a "Considered but Rejected" list.
+Commits, tests, and issues cite requirement IDs, never the decisions, the plan, or the checklist.
+
+[#where]
+== Where a Sentence Belongs
+
+* A user could see it pass or fail: the requirements.
+* Only someone reading the code could tell whether it holds: the design.
+* It stops being true once the work is merged: the implementation plan.
+* It says why one option won: the decisions, with the outcome in a "Considered but Rejected" list.
+* It says how far the work is: the checklist.
+
+[#order]
+== The Order of Work
+
+. Open the feature's checklist, and set each stage's row as the stage starts and ends.
+. Draft the requirements. Open the decisions document with the first open question (`dbunit-feature-decide`), and turn each decided row into requirement text.
+. Write the design once the requirements stop moving. A design question is a decisions row too.
+. Review both documents (`dbunit-review-feature-docs`). Each finding that needs a choice becomes a decisions row; a fix with nothing to decide goes straight into the document.
+. When no row is open and the trace table has no gap, commit the requirements and the design, and write the implementation plan against the code as it is then (`dbunit-feature-plan`).
+. Build by the plan's phases; the plan lists the tests that prove each requirement ID.
+. Run the release checks, and merge.
+. After the merge, close the feature's issues, then archive the decisions, the plan, and the checklist. The requirements and the design stay, and later work changes them.
+
+[#requirements]
+== Rules for the Requirements
+
+* *IDs.* Each requirement has an ID: two capital letters for its section and a number, such as `LC-3`. An ID is never renumbered or reused; a row that moves to another section keeps its ID. A lettered ID, such as `VE-4a`, is one case of a group, and the group's ID names them all.
+* *One statement per ID.* Each ID is one statement that one test can prove. A row that lists several failures becomes lettered IDs.
+* *Tables.* Each section is a table with the columns ID and Requirement (`[cols="1,6", options="header"]`).
+* *Fails.* The introduction defines once what "fails" means, such as "the test fails before any database work, with a message that meets the message rules"; a row that means something else says so.
+* *Behaviour, not mechanism.* No internal type, no package other than the public API, and no wording such as "by reflection", "calls", or "through the override". An existing public class is named only to say that the feature behaves as that class does, or as API that a user writes.
+* *Constraints.* Limits set on the solution, such as "the annotations drive the existing classes", the oldest supported versions, the dependencies, the public API, and what may never change after a release, go in a Constraints section. They are requirements, not leaks of the design.
+* *Usage scenarios.* The shapes of test or use the feature supports, each one a statement of what works. Which databases a test runs on, and what comes first, is the plan's.
+* *Documentation.* What the user documentation must say goes in a Documentation section.
+* *Considered but Rejected.* Features and behaviours only, each with its reason in one line. A rejected mechanism goes in the design's list.
+* *No process.* Test plans, sweeps, CI jobs, and the order of work go in the plan.
+* *Once.* A rule is stated in one row; other rows name its ID instead of repeating it.
+
+[#design]
+== Rules for the Design
+
+* *IDs.* The design uses the requirements' IDs and names, in its text, the IDs each part meets.
+* *Components.* Every type it names has its job in one line. A table lists the packages and their types, public or internal.
+* *Public API.* Each public type and annotation with its signature: targets, retention, inheritance, repeatability, and each attribute's type, default, and "not set" value.
+* *Flow.* The steps of one use, in order, with the hooks they run in.
+* *Messages.* How a message gets every part that the message requirements ask for.
+* *Shared state.* Every instance shared across tests or threads, where it is kept, for how long, and why it is thread safe.
+* *Met without new code.* One line for each requirement that JUnit, Spring, JDBC, or an existing class already meets, naming what meets it.
+* *Trace table.* Every requirement ID, with the section that meets it or "met without new code". An ID without a row is a gap.
+* *Considered but Rejected.* Mechanisms only, each with its reason in one line.
+* *Not here.* What changes against the current code, phases, and commits are the plan's.
+
+[#plan]
+== Rules for the Implementation Plan
+
+* The change for each component, against a named commit: keep, rename, move, change, add, or remove.
+* Phases, each naming the requirement IDs it builds and the tests that prove them, with the documentation and `changes.xml` of each change in the same phase.
+* Where each commit goes, by the commit rules of `CLAUDE.md` (a `fixup!` of an unmerged commit, or a commit of its own for code on `main`).
+* The checks of each phase and before the merge.
+* A Status column (TODO, Doing, Partial Done, Done with the commit hash, or Skip).
+
+[#decisions]
+== Rules for the Decisions Document
+
+* One row per question, with the columns ID, Status, Claude Recommendation, Title, Today, and Options. Row IDs are never reused.
+* Today says what happens now, with a short example. Each option says what the user writes and sees and what is lost and kept; the recommendation says which option and why.
+* A claim about behaviour rests on a probe, a small program that shows it.
+* A decision is a Decided line in the row; a later change to it is an Amended line under it.
+* Once a row is decided, its outcome goes into the requirements or the design.
+
+[#checklist]
+== Rules for the Checklist
+
+* One table of stages with the columns ID, Status, Item, and Evidence. IDs such as `C1` are never renumbered.
+* The stages: requirements drafted, decisions document opened, design written, documents reviewed, every row decided, decisions carried into the documents with the checks clean, requirements and design committed, implementation plan written, built, release checks, merged, issues closed, and archived.
+* Status is TODO, Doing, Partial Done, Done with the commit hash, or Skip.
+* Evidence says what shows the status: a count, a commit, a row ID, or a file. The top names the date and the commit of the last check; every count holds at that commit.
+* Each status lives in one place: the build row points to the plan's phases, the release checks to their rows, and an open question to its decisions row.
+* A second table holds the items outside the stages: an issue of the milestone with no commit, and a question with no row yet.
+* The skill that starts or ends a stage sets its row.
+
+[#writing]
+== Writing
+
+* Plain words, present tense, and one statement per sentence.
+* A list of three or more items takes the serial (Oxford) comma: "A, B, and C".
+* AsciiDoc, with an anchor on each section that others link to.

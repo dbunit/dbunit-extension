@@ -1,0 +1,6 @@
+<dataset>
+    <TEST_TABLE COLUMN0="row0" COLUMN1="before"/>
+    <TEST_TABLE COLUMN0="row1" COLUMN1="dynamic"/>
+    <TEST_TABLE COLUMN0="row2" COLUMN1="dynamic"/>
+    <TEST_TABLE COLUMN0="row3" COLUMN1="dynamic"/>
+</dataset>

@@ -9,7 +9,8 @@ DbUnit is a JUnit extension for database-driven testing. It prepares a database 
 ## Build and Test Commands
 
 Unit tests (`**/*Test.java`) run with Surefire; integration tests (`**/*IT.java`) run with Failsafe.
-Tests run with `user.timezone=Europe/Berlin`.
+Unit tests run with `user.timezone=Europe/Berlin` (the `test.timezone` property of `pom.xml`);
+integration tests run in the machine's time zone.
 
 Use the Maven wrapper (`./mvnw`) for all build operations.
 
@@ -60,7 +61,7 @@ build-with-all-DBs.ps1 or build-with-all-DBs.sh
 - Decorator-based: `CachedDataSet`, `FilteredDataSet`, `CompositeDataSet`, `SortedDataSet`, `ReplacementDataSet`
 - Live: `DatabaseDataSet` (from `IDatabaseConnection`), `QueryDataSet`
 
-**`DatabaseOperation`** — abstract base for database mutations. Static constants: `INSERT`, `UPDATE`, `DELETE`, `DELETE_ALL`, `TRUNCATE_TABLE`, `REFRESH` (upsert), `CLEAN_INSERT` (truncate + insert). Composable via `CompositeOperation`, wrappable with `TransactionOperation`/`CloseConnectionOperation`.
+**`DatabaseOperation`** — abstract base for database mutations. Static constants: `INSERT`, `UPDATE`, `DELETE`, `DELETE_ALL`, `TRUNCATE_TABLE`, `REFRESH` (upsert), `CLEAN_INSERT` (delete all + insert). Composable via `CompositeOperation`, wrappable with `TransactionOperation`/`CloseConnectionOperation`.
 
 **`IDatabaseTester`** — the preferred composition-based test helper (use this over extending `DBTestCase`). Manages setup/teardown lifecycle. Implementations: `JdbcDatabaseTester`, `DataSourceDatabaseTester`, `JndiDatabaseTester`, `DefaultDatabaseTester`.
 
@@ -140,22 +141,47 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - Create atomic commits. One logical change per commit — if a session produces multiple unrelated fixes, commit each independently even if discovered together.
   - Always commit any needed doc updates with their corresponding feature or bug changes.
   - Consequence changes belong in the same commit as the change that caused them. Example: if a production fix makes a previously-broken feature work, updating additional files for that feature now working is a consequence of that fix and belongs in the same commit, not a separate one.
-  - When necessary to change a file for a prior commit that is not yet merged to main, target that commit for squashing the change into by using the git "fixup!" feature for its commit - prefix the commit message it is in with "fixup! ".
+  - Before every commit on a branch, check whether the change corrects, completes, extends or reverts a change that a commit not yet on main made on the same topic: run `git log --oneline main..HEAD -- <files>` and `git blame main..HEAD -L <lines>` on the lines being changed or next to them.
+    - First list the branch's commits on the same files (`git log main..HEAD -- <files>`) and read what each changed (`git show`); a commit can be the same topic without touching the same lines. Blame only adds line-level evidence.
+    - If such a commit exists, commit as `fixup! <its subject>` (or `amend! <its subject>` when its message must change), never as a new commit. This applies to review rounds, findings plans and later sessions too: a finding in unmerged code is a fixup of the commit that introduced it.
+    - Only a change to code that is on main or released gets a commit of its own.
+    - Never fixup into a commit of another author unless maintainer approves; make it a separate commit and say why.
   - Create multiple fixup! commits as needed to target the prior specific commits for each file; when multiple files target the same original commit, can combine them into the same fixup! commit.
+  - Docs, tests and changes.xml updates for a change belong in its commit; when they come later, they are a fixup! of it.
+  - One topic per commit (one component and behavior). Never combine unrelated fixes, and never split one fix across commits.
+  - Before reporting work done, review `git log --oneline main..HEAD` for the new commits: each must be a distinct topic, and any that redoes an earlier branch commit must be turned into a fixup! of it.
   - When renaming files, always use `git mv` instead of `git delete` followed by `git add`.
+  - History rewrites (squashing a branch's commits):
+    - Squash only churn on one topic: a later commit that redoes, corrects or extends an earlier commit's change to the same component and behavior. Keep distinct fixes as separate commits, even under one issue; an issue number is not a topic.
+    - Never rewrite main, tags or released commits.
+    - Keep the authors of contributor and bot commits. Fold such a commit into another author's only when maintainer approves the pair; then the contributor stays author and the other author goes in a Co-Authored-By trailer.
+    - A squashed commit keeps its oldest member's author date, and its message describes the combined final state with the members' trailers deduplicated in one footer block.
+    - Before moving the branch: create a backup branch, verify the new tip's tree equals the old tip's, and compile every commit whose tree changed. A conflict-free replay does not prove that the commits in between still build.
+    - Do not push a rewritten branch unless told to; it needs `--force-with-lease`.
 
 - Commit Messages:
-  - Adhere strictly to de facto standard Git commit message formatting.
-  - Use Conventional Commits format.
-  - **Commit Types:** `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `perf:`
-  - **Scopes:** any of the database names, `annotations`, `assertion`, `pom`, `log`, `docker`, `database`, `dataset`, `junit`, `metadata`, `resultset`, `scripts`, `site`, `statement`, `search`, `util`, `ant`, `operation`, `spring`
-  - Capitalize the first word after the type and scope.
-  - You may suggest additional CC commit types and scopes when encountering situations where the changes do not fit into the approved lists above.
-  - Reference GitHub issues in the commit footer with `Refs: <issue-number>` (e.g. `Refs: 123`).  Do not use a # before the number.
-  - Do not put the issue number in the message topic.
-  - Use * for bullets, not -.
-  - Do not refer to files that are not committed.
-  - Commit messages must only describe the final code state within that specific commit. Never include references to intermediate fixes, internal feedback loops, or temporary issues introduced and resolved during development (e.g., do not write "fixed typo" or "fixed issue X from review" if the original mistake is not part of the permanent git history).
+  - Adhere strictly to de facto standard Git commit message formatting: a subject line, one blank line, the body, one blank line, then the footer.  Line wrapping is the rule most often missed.
+  - Subject line:
+    - Use Conventional Commits format: `type(scope): Description`.  The scope is optional.
+    - Keep the whole line, including the `type(scope): ` prefix, to 72 characters or fewer.  Aim for 50 or fewer when the meaning stays clear.  A `fixup! `, `amend! ` or `squash! ` prefix that git generates does not count.
+    - Capitalize the first word after the colon, use the imperative mood ("Add", not "Added" or "Adds"), and do not end the line with a period.
+    - Do not put the issue number in the subject line.
+    - **Commit Types:** `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `perf:`, `release:`
+    - `release:` takes no scope and is only for two release commits: `release: Prep <version>` for the release prep (the pom version and API compatibility report, the changes.xml release element, the news on index.adoc and the site.xml menu), and `release: Add the <version> release to the <version> line` for carrying a release's changes.xml actions and news to the other release line.  The version bump after a release stays `build: Set project version to <version>-SNAPSHOT`, together with the next API compatibility report, its site.xml menu item and a TBD news entry.
+    - **Scopes:** the database names `db2`, `h2`, `hsqldb`, `mariadb`, `mckoi`, `mssql`, `mysql`, `netezza`, `oracle`, `postgresql`, and `ai`, `annotations`, `assertion`, `pom`, `log`, `docker`, `ci`, `database`, `dataset`, `junit`, `metadata`, `resultset`, `scripts`, `site`, `statement`, `search`, `util`, `ant`, `operation`, `spring`
+    - When no listed type or scope fits, use the closest one and suggest the addition in the reply.
+    - Mark a breaking change with `!` immediately before the colon (e.g. `feat(dataset)!: Remove the deprecated constructor`) and add a `BREAKING-CHANGE:` footer.  A change is breaking when it can break users of the last release; a change to unreleased code is not.
+  - Body:
+    - Explain *what* changed and *why*, rather than *how*.  An optional short paragraph before the bullets can give the why.
+    - Write one bullet per change with `*`, never `-`.  Start each bullet with an imperative verb, end it with a period, and leave no blank lines between bullets.
+    - Wrap every line at 72 characters or fewer.  Indent each wrapped bullet line by two spaces so it lines up with the bullet text.
+    - Use plain text: no Markdown other than the `*` bullets (no backticks, bold, headings, links or code fences) and no conversational filler such as "This commit ...".
+    - Commit messages must only describe the final code state within that specific commit. Never include references to intermediate fixes, internal feedback loops, or temporary issues introduced and resolved during development (e.g., do not write "fixed typo" or "fixed issue X from review" if the original mistake is not part of the permanent git history).
+    - Do not refer to files that are not committed.
+  - Footer:
+    - Put every footer line in one block with no blank lines inside it, set off from the body by one blank line.  Otherwise git stops recognizing them as trailers.
+    - Order the lines `BREAKING-CHANGE: <description>`, `Refs: <issue-number>`, then any attribution trailers, copied exactly as the environment gives them.  Wrap a line longer than 72 characters and indent its continuation by two spaces.
+    - Reference each GitHub issue on its own line as `Refs: <issue-number>` (e.g. `Refs: 123`) with no `#`, because `.gitbugtraq` links `Refs: \d+`.  Omit the line when there is no issue.
 
 - Java:
   - Use Eclipse code formatter settings file `java-codestyle-formatter.xml` when modifying or creating files (in dbUnit)
@@ -163,7 +189,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - If Lombok is available, use its annotations such as @AllArgsConstructor, @NoArgsConstructor, @Getter, @Setter.
   - If not using @Slf4j, then place the Logger variable first in the class.
   - Write JavaDoc comments on all public classes and methods in src/main.
-  - In JavaDoc, use complete sentences for all descriptions, start with a capital letter and end with a period, for everything - the topic body, parameters, and return, including all annotations such as @param and @throws.
+  - In JavaDoc, do not use passive voice, use complete sentences for all descriptions, start with a capital letter and end with a period, for everything - the topic body, parameters, and return, including all annotations such as @param and @throws.
   - Tests:
     - Prefer assertJ.
     - Prefer to add ".as()" with a fail message ending with a period.
@@ -185,6 +211,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - Valid entries for the type field are: add, fix, update, remove
     - Keep the release element's `description` attribute a short 1-2 sentence summary of the release's overall themes (e.g. "Test-suite hardening, connection-reuse caching, and assorted correctness fixes across export formats and timestamp handling"), not a per-entry concatenation. Update it only when a new theme is introduced, not on every `<action>` added — full detail belongs in each action's own text.
   - Tests that require a database to work are "integration tests", and therefore use the IT suffix.
+  - Feature documents (requirements, design, decisions, implementation plan, and checklist) follow the rules of `docs/README.adoc`.
 
 - dbUnit Core Specific Items:
 

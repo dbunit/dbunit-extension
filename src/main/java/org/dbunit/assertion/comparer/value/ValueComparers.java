@@ -165,4 +165,26 @@ public abstract class ValueComparers
      */
     public static final ValueComparer neverFails =
             new NeverFailsValueComparer();
+
+    /**
+     * Wraps a comparer so that its column is sorted after the other columns
+     * when the expected and the actual rows are lined up, as
+     * {@link ValueComparer#isSortableByExpectedValue()} explains. Use it for a
+     * column whose comparer compares by equality, by order or by a tolerance
+     * but whose expected values do not order the rows, such as the same lower
+     * bound for a generated id in every expected row.
+     *
+     * @param valueComparer
+     *            The comparer that compares the values.
+     * @return A comparer that compares as {@code valueComparer} does and
+     *         cannot order the rows by its expected values.
+     * @throws NullPointerException
+     *             If {@code valueComparer} is {@code null}.
+     * @see UnsortableValueComparer
+     * @since 3.6.0
+     */
+    public static ValueComparer unsortable(final ValueComparer valueComparer)
+    {
+        return new UnsortableValueComparer(valueComparer);
+    }
 }

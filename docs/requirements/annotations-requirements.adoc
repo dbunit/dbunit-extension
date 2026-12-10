@@ -1,0 +1,806 @@
+= dbUnit Annotations: Requirements
+Jeff Jensen
+:toc:
+
+The requirements of the `org.dbunit.annotation` family and its JUnit Jupiter binding, new in 3.6.0.
+The design that meets them is in link:../designs/annotations-design.adoc[annotations-design.adoc], and the rules of both documents are in link:../README.adoc[docs/README.adoc].
+
+Each requirement has an ID for tests, reviews, and commits to name; a lettered ID, such as VE-4a, is one case of a group, and the group's ID names them all.
+"Fails" means the test fails before any database work, with a message that meets <<msg>>, unless the requirement says otherwise. A check that matches tables by the connection's case setting (DA-10), DA-5's and VE-4e to VE-4g, fails after the test case takes its connection and before the prep.
+
+== Purpose
+
+The annotations declare on a test class or method what a test otherwise passes to `DefaultPrepAndExpectedTestCase.runTest()`: the prep files, the expected files, the verify rules, and the setup and teardown operations.
+On a test class they also declare the settings that a test case or its tester otherwise takes in Java: the `DatabaseConfig` settings, column sensing, and the failure handler.
+dbUnit then runs the test method as the test steps of `runTest()` of the test's `PrepAndExpectedTestCase`, normally a `DefaultPrepAndExpectedTestCase`, and of `MultiDataSourcePrepAndExpectedTestCase` for a test with several data sources.
+They are a convenience over those classes, not a second engine: what a test declares behaves as the same values passed to `runTest()` behave.
+
+[#principles]
+== Principles
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|PR-2
+|A test behaves as `runTest()` called inside the test method behaves in the same scenario: the same order around `@BeforeEach` and `@AfterEach`, the same transaction, the same connection, the same operations, the same verification, and the same row count check.
+The deliberate differences are only those a test method cannot express or do: dataset paths relative to the declaring class (<<data>>), the verification of a collecting failure handler (<<verify>>), and the checks of PR-3 that fail a shape `runTest()` accepts, such as DA-5's.
+
+|PR-3
+|A likely misconfiguration fails; it never passes silently and never falls back to another behaviour. A check that can run before any database work runs there.
+
+|PR-4
+|Nothing carries from one test method to the next. A tester is only read. A test case that outlives one test, such as a `static` field, a Spring singleton bean, or a field under `@TestInstance(PER_CLASS)`, gets back every value dbUnit applied to it when the test ends.
+
+|PR-5
+|One rule, stated once in the docs: the nearest declaration wins, for a test's data (<<data>>), its operations (OP-4), and each setting of `@DbUnitConfig` (CF-2, CF-8).
+
+|PR-6
+|The released 3.5.0 behaviour of `DbUnitExtension` stays: a test under `@ExtendWith(DbUnitExtension.class)` that uses no dbUnit annotation runs the tester's own `onSetup()` and `onTearDown()`, with its dataset. Such a test gets no row count check and none of the connection warnings, as a test that `DatabaseTestCase` drives; when the `dbunit.rowCountCheck` system property turns the row count check on, dbUnit logs once in the JVM that the check does not run for it, and that the annotations or `runTest()` run it.
+|===
+
+[#constraints]
+== Constraints
+
+Limits set on the solution, rather than behaviour a test shows. PR-1 and SP-7 keep the IDs they were first given.
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|PR-1
+|The annotations drive the existing classes: `DefaultPrepAndExpectedTestCase`, `MultiDataSourcePrepAndExpectedTestCase`, `VerifyTableDefinition`, `DataFileLoader`, `DatabaseConfig`, and `RowCountCheck`. A behaviour the annotations need that `runTest()` should have too is built in the existing class, so that both get it. What `runTest()` decides, such as how a verify rule meets its table and what fails a verification, the annotations leave to it and add no rule of their own for.
+
+|SP-7
+|dbUnit needs no Spring at run time: every dbUnit class loads and runs without Spring on the class path. dbUnit's published POM declares no Spring dependency, as in 3.5.3.
+
+|CP-1
+|The public API is `org.dbunit.annotation`, `DbUnitTest` and `DbUnitExtension` in `org.dbunit.junit.jupiter`, and `DbUnitOperation` in `org.dbunit.operation`.
+
+|CP-2
+|Every internal public type is in a package whose name ends in `.internal`, and its Javadoc says it may change in a minor release.
+
+|CP-3
+|JUnit Jupiter 5.7 or later and Java 8 or later, as the rest of dbUnit, and Spring Framework 6.2.0 or later for the Spring tests.
+
+|CP-4
+|`org.dbunit.annotation` names JUnit's `@ExtendWith` only for AC-3's guard, and imports no Spring.
+
+|CP-5
+|`PrepAndExpectedTestCase` gains only default methods, so an implementation written for 3.5.3 compiles and runs unchanged. Each default fails with an `UnsupportedOperationException` that names the method; only the annotations call them (TT-8).
+|===
+
+[#activation]
+== Activation
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|AC-1
+|`@DbUnitTest` on a test class, a superclass, an enclosing class, or a composed annotation registers `DbUnitExtension` and makes every test in its scope a dbUnit test: the annotation lifecycle runs for each, also for a test that declares nothing else, so the row count check covers it.
+
+|AC-2
+|`@ExtendWith(DbUnitExtension.class)` registers the same extension. A test under it runs the annotation lifecycle when it uses a dbUnit annotation on the method or a class in scope, or has a marked field in scope; any other test keeps the 3.5.0 lifecycle (PR-6). Apart from this opt-in, the two spellings behave alike.
+
+|AC-3
+|A test that uses a dbUnit annotation without `DbUnitExtension` registered fails, in plain JUnit and in Spring tests alike, with a message that names `@DbUnitTest`. Without this a test with no binding loads nothing, verifies nothing, and passes. The field markers `@DbUnitTester` and `@DbUnitPrepAndExpectedTestCase` alone do not trigger this failure: without `DbUnitExtension` registered, a class whose only dbUnit annotation is a marked field runs no dbUnit, so a test that calls `runTest()` itself can inherit a marked field from a base class it shares with annotated tests.
+
+|AC-4
+|The method-level annotations count on the test method only. One on a lifecycle method (`@BeforeEach`, `@AfterEach`, `@BeforeAll`, `@AfterAll`, `@BeforeParameterizedClassInvocation`, `@AfterParameterizedClassInvocation`) of the test class, a superclass, an interface, or an enclosing class fails the class before its first test, naming the method and the annotation.
+
+|AC-5
+|A marked field declared in an interface is not read; a class that relies on one fails, naming the field.
+|===
+
+[#lifecycle]
+== Lifecycle and Order
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|LC-1
+|The order of one test, with and without Spring: JUnit's `beforeEach` callbacks (with Spring, the start of a test-managed transaction), the `@BeforeEach` methods, dbUnit's setup (the row count baseline, then the prep), the test method, dbUnit's verification, teardown, and row count check, the `@AfterEach` methods, then JUnit's `afterEach` callbacks (with Spring, the commit or rollback). This is where `runTest()` runs inside a test method, and where 3.5.0's `DbUnitExtension` runs.
+
+|LC-2
+|A `@BeforeEach` method may build or assign the tester or the test case and set its operations. It does not see the prep data.
+
+|LC-3
+|The verification is skipped when the test method failed; the teardown and the row count check still run, and a failure of theirs is attached to the test's failure, never in its place.
+
+|LC-4
+|A `@TestFactory` method is one test: the prep loads before its first dynamic test and the verification runs after its last.
+
+|LC-5
+|Each invocation of a `@ParameterizedTest` or `@RepeatedTest` is a test with its own lifecycle. The annotations cannot vary the datasets per invocation; such a test uses the programmatic API.
+
+|LC-6
+|A test under `@DbUnitTest` that declares no prep and no expected data sets up nothing and verifies nothing, and gets the row count check when it is on.
+
+|LC-7
+|The test method runs as the test steps of the test case's `runTest()`, so an override of `runTest()` or `runTestSteps()` in the test case applies to an annotated test as it does to `runTest()` called inside the test method. With several data sources, each data source's `runTestSteps()` override applies (MD-7).
+
+|LC-8
+|Tests do not run in parallel, as with `runTest()`: a test case holds one test's data while the test runs, and tests on one database overwrite each other's prep and teardown rows.
+|===
+
+[#tester]
+== The Tester and the Test Case
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|TT-1
+|dbUnit finds what drives a test in this order, first match wins: a marked field, `@DbUnitPrepAndExpectedTestCase` or `@DbUnitTester`, of the nearest class that has one (TT-2), then the 3.5.0 scan for exactly one non-static `IDatabaseTester` field. A Spring bean reaches dbUnit through a field, such as an `@Autowired` one; a tester shared by several test classes is a marked field of a common base class, or a bean.
+
+|TT-2
+|Fields are searched in the test instance's class hierarchy and, for a `@Nested` class, in the enclosing instances, innermost first. The nearest class's marked field wins over a farther class's, whichever marker it carries, so a base class can mark a default and a subclass replace it. Two marked fields of one name in one class fail, whichever markers they carry (MD-1).
+
+|TT-3
+|A plain `IDatabaseTester` field in scope next to a marked field fails, naming both, with the fixes: mark it `@DbUnitTester`, make it `static`, or make it a local.
+
+|TT-4
+|Two plain tester fields fail with the fix "mark the one to use `@DbUnitTester`". A marked or plain field that holds `null` fails with the fix: assign it where it is declared, in the constructor, or in `@BeforeEach`.
+
+|TT-5
+|Without an injected test case, dbUnit builds a `DefaultPrepAndExpectedTestCase` around the tester for each test, with the test's declared values, and drops it when the test ends. A subclass of `DefaultPrepAndExpectedTestCase` reaches the annotations only as an injected test case (TT-6), built and configured by its owner with any constructor. The tester is only read: its dataset is never used, its `onSetup()` and `onTearDown()` do not run, and its setup and teardown operations apply unless an annotation replaces them for the test.
+A test that declares no prep files, whose tester holds a dataset, logs a warning that says the dataset is not used and names `@DbUnitPrep`.
+
+|TT-6
+|An injected test case (`@DbUnitPrepAndExpectedTestCase`) is its owner's: dbUnit runs the test through its `runTest()` with the test's files and verify rules (LC-7). On an injected `DefaultPrepAndExpectedTestCase` the test's setup and teardown operations (OP-1, OP-2) and its `@DbUnitConfig` settings (CF-10) replace the owner's for the test, and the owner's are back when the test ends (PR-4). A subclass that overrides `getSetUpOperation()` or `getTearDownOperation()` fails next to a declaration of that operation, naming the method, as the override would hide the declaration. An injected test case of another class fails next to an operation annotation (TT-8).
+
+|TT-7
+|A call to `runTest()`, `configureTest()`, or `preTest()` of a `DefaultPrepAndExpectedTestCase`, made on the same thread while a `runTest()` of the same instance runs, such as a test method that drives the test case that is running it, fails at once, while the test steps run, naming the call and the instance's class; the running `runTest()` then cleans up without verifying and rethrows it. It does so under `runTest()` as under the annotations. The failure also says that a test method that `DbUnitExtension` runs inside `runTest()` reaches it when the method calls `runTest()` itself, and that such a test goes in a class without `@DbUnitTest` or `@ExtendWith(DbUnitExtension.class)` (DO-7).
+
+|TT-8
+|An injected `PrepAndExpectedTestCase` that is not a `DefaultPrepAndExpectedTestCase` runs the test through its `runTest()` as any other (LC-7). dbUnit asks it, through the interface, for what it reads from a `DefaultPrepAndExpectedTestCase`: its loader, to read the expected files' table names (VE-1), and whether it matches table names by case (DA-10). One that does not implement a method the test needs fails before the prep, naming the field and the method to implement. It has no way to take the test's operations or settings, so next to it an operation annotation or a `@DbUnitConfig` setting fails, naming the field and saying to configure it where it is built (TT-6, CF-10).
+
+|TT-9
+|An injected `DefaultPrepAndExpectedTestCase` without a tester fails when resolved; one without a data file loader fails before the prep.
+|===
+
+[#data]
+== Data: @DbUnitPrep and @DbUnitExpected
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|DA-1
+|`@DbUnitPrep` names the files to set up before the test; `@DbUnitExpected` the files to verify after it. Each takes them as `value` or as its alias `dataFiles`; both set to different values fail. The examples write `dataFiles` whenever another attribute is written and the `value` shorthand otherwise.
+
+|DA-2
+|A test's data comes from the nearest declaration, which is the whole of it, per data source: the test method, the method's composed annotations, the class, the class's composed annotations, the class's interfaces, its superclasses (each the same way), then the enclosing classes, closest first. Declarations are never combined; a test that wants shared files and its own lists both in one declaration.
+
+|DA-3
+|Two declarations of one data annotation for one data source on one element, a direct one and a composed one or two composed ones, fail, naming both and saying to list every file in one declaration.
+
+|DA-4
+|`@DbUnitPrep({})` declares no prep, so a method does not load its class's files. A bare `@DbUnitPrep` means the same: with the `dataFiles` alias (DA-1) neither attribute is required, and an annotation cannot tell an empty array written from one left out. With several data sources it still makes its data source take part (MD-5). A `@DbUnitExpected` with no files fails; a test whose class declares `@DbUnitExpected` and that should verify nothing has the annotation on its methods instead.
+
+|DA-5
+|The files of one declaration combine as `runTest()` combines them: tables of one name are joined, and a table takes the first file's columns.
+A later prep file that lists a column the first file's table lacks fails, naming the table, the files, and the column, with the fixes: list the column in the first file, or in none. The expected side has no such check, as the merge already fails a verification there.
+
+|DA-6
+|The loader of a test case that dbUnit builds (TT-5) reads every file as `runTest()`'s loaders read it, with column sensing off, unless the test's `@DbUnitConfig` turns on `COLUMN_SENSING`: then it reads the flat XML files with sensing on, and the other formats as before. An injected test case's loader is its owner's, so a test sets sensing on that loader where the test case is built, and `COLUMN_SENSING` next to an injected test case fails (CF-10).
+
+|DA-7
+|A path that starts with `/` is an absolute classpath path, as in `runTest()`. Any other path resolves against the package of the class that declares the annotation, including a base class or a composed annotation in another package.
+
+|DA-8
+|A path that starts with `classpath:` fails, saying that dbUnit's paths take no prefix and showing the path without it.
+
+|DA-9
+|A file that is not found fails, naming the annotation, the test, and the path as written and as resolved.
+
+|DA-10
+|Where the files of one declaration are joined (DA-5), where the teardown combines the prep and the expected data (OP-5), and where a verify rule meets its expected table (VE-2), tables of one name are matched as `runTest()` matches them: ignoring case, unless the connection has `FEATURE_CASE_SENSITIVE_TABLE_NAMES` on.
+This holds too for which constant of a verify table definitions class an expected table takes, and for which expected tables get the default rules (VE-2).
+|===
+
+[#operations]
+== Operations
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|OP-1
+|`@DbUnitSetUpOperation` replaces the setup operation for the test. Its value is required; it takes `DbUnitOperation`.
+
+|OP-2
+|`@DbUnitTearDownOperation` replaces the teardown operation for the test. Its value is required and is one of `DbUnitTearDownOperation.Operation`: `NONE`, `DELETE`, `DELETE_ALL`, and `TRUNCATE_TABLE`, under the names of `DbUnitOperation`, so an operation that writes rows does not compile. `NONE` runs no teardown, in place of the tester's own.
+
+|OP-3
+|Without either annotation the tester's own operation applies, including one that `DbUnitOperation` cannot name. An operation an annotation declares lasts for the test and is never written to the tester; on an injected test case the owner's is back when the test ends (TT-6).
+
+|OP-4
+|The nearest declaration of each operation annotation wins whole (method, then class, as for <<data>>), independently of the data annotations.
+
+|OP-5
+|The teardown operation runs over the prep and the expected datasets together.
+
+|OP-6
+|A method-level `@DbUnitSetUpOperation` other than `NONE` on a test without `@DbUnitPrep` fails; so does a method-level `@DbUnitTearDownOperation` on a test with neither data annotation. A class-level one says nothing about a method that has no data.
+|===
+
+[#verify]
+== Verification
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|VE-1
+|Every table of the expected data is verified. There is no subset selector; an expected file holds only the tables the test verifies. A table that it lists with no rows asserts that the table is empty.
+
+|VE-2
+|Each expected table gets one set of rules, from two layers. The nearest `@DbUnitExpected` is the upper layer: its inline `verify` entry for the table, else the constant its `verifyDefinitionFields` picks for the table, else the only constant for the table in its `verifyDefinitions` classes. The lower layer, for every table the upper one has no rule for, is the same order over the classes of `@DbUnitConfig(verifyDefinitions)`. A table with no rule in either layer gets the default rules.
+
+|VE-3
+|`verifyDefinitionFields` picks `VerifyTableDefinition` constants by field name, from the classes of both layers, so a verify table definitions class may hold several constants for one table.
+
+|VE-4a
+|An inline `verify` entry for a table that the expected data lacks fails the verification after the test method, as `runTest()` fails a rule for such a table.
+
+|VE-4b
+|A picked constant for a table that the expected data lacks fails the verification after the test method, as for VE-4a.
+
+|VE-4c
+|A field name in `verifyDefinitionFields` that no verify table definitions class of the test has fails.
+
+|VE-4d
+|A field name in `verifyDefinitionFields` found in two classes fails.
+
+|VE-4e
+|Two picked constants for one table fail.
+
+|VE-4f
+|A picked constant and an inline entry for one table fail.
+
+|VE-4g
+|A table with several constants and none picked fails.
+
+|VE-4h
+|A picked field that is not `public static final` fails.
+
+|VE-4i
+|A verify table definitions class with no usable constant fails.
+
+|VE-4j
+|A `@DbUnitVerifyTable` without a table name fails.
+
+|VE-4k
+|A single field that is not `public static final` in a class that has usable constants logs a warning.
+
+|VE-5
+|`@DbUnitVerifyTable` takes the table as `value` or its alias `table`, and `exclude`, `include`, `columnComparers`, `defaultComparer`, and `sortOnFilteredColumnsOnly`. The two table attributes set to different names fail. `@DbUnitColumnComparer` takes `column`, `comparer`, and `sortable`. A comparer class needs a no-arg constructor and is instantiated once per JVM; a configured `ValueComparers` constant is used through a verify table definitions class.
+
+|VE-6
+|A column name in `include`, `exclude`, or a column comparer that matches no column fails the verification unless `FEATURE_FAIL_ON_UNKNOWN_VERIFY_COLUMN_NAME` is off, as for `runTest()`.
+
+|VE-7
+|With a collecting failure handler, such as `DiffCollectingFailureHandler`, on an injected test case or from `@DbUnitConfig`'s `FAILURE_HANDLER` (CF-6), dbUnit fails the test after the teardown with every difference it collected, and clears the handler before each verification. With `runTest()` the test method reads the collected differences itself; a test method under the annotations cannot, as the verification runs after it returns.
+|===
+
+[#config]
+== Configuration: @DbUnitConfig
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|CF-1
+|`@DbUnitConfig` goes on types and takes `features`, `properties`, `verifyDefinitions`, and `dataSource`. It is the one place for every dbUnit setting of the tests in its scope; a test method has no settings of its own.
+
+|CF-2
+|The `verifyDefinitions` array comes whole from the nearest `@DbUnitConfig` that sets it. A nearer declaration cannot clear a farther one's classes, only name others.
+
+|CF-6
+|A setting is named by its `DatabaseConfig` name, long or short, such as `DatabaseConfig.FEATURE_ROW_COUNT_CHECK` or `rowCountCheck`, or by one of the two settings of the test case, `DbUnitConfig.COLUMN_SENSING` (DA-6) and `DbUnitConfig.FAILURE_HANDLER`. Every `DatabaseConfig` feature and property can be set, including one that `DatabaseConfig` gains later.
+
+|CF-7
+|A feature, `COLUMN_SENSING`, and a `DatabaseConfig` property that takes a `boolean` are set with `@DbUnitFeature(name, enabled)`, `enabled` defaulting to `true`. Every other setting is set with `@DbUnitProperty(name, ...)` and exactly one of `type`, a class, for a setting that takes an object and for `FAILURE_HANDLER`; `values`, a list, for a setting that takes a list; and `value`, text, for a setting that takes text or a number. dbUnit builds an object from its class with the class's no-argument constructor.
+
+|CF-8
+|Each setting comes from the nearest `@DbUnitConfig` that sets it, in the order of DA-2, so a base class sets every setting and a subclass changes one and keeps the others.
+
+|CF-9
+|A setting that the test's `@DbUnitConfig` sets wins over what Java set where the test case or its tester was built, a test case's `setUpDatabaseConfig()` override included, and over `DatabaseConfig`'s default; only `-Ddbunit.rowCountCheck` wins over it (RC-1). A setting that the test does not set keeps what Java set. The settings last for the test: when it ends, the test case and its connection, also one kept for the next test, have the values they had before.
+
+|CF-10
+|The settings reach an injected `DefaultPrepAndExpectedTestCase` as they reach one that dbUnit builds (CF-9): a row count setting wins over a `RowCountCheck` that the owner set with `setRowCountCheck()`, and `FAILURE_HANDLER` over the owner's failure handler, for the test (PR-4). `COLUMN_SENSING` next to an injected test case fails, saying to build its loader with sensing on (DA-6). Next to an injected test case of another class every setting fails (TT-8).
+
+|CF-11
+|`@DbUnitConfig` is repeatable. One without `dataSource` configures every data source of the test (MD-3); one with `dataSource` configures that data source, adding settings to the others or replacing them. For each data source and setting the nearest class that sets it wins, for that data source or for every one, and on one class the declaration for that data source wins; `verifyDefinitions` follows CF-2 per data source.
+
+|CF-12a
+|A name that is no `DatabaseConfig` setting and neither of `DbUnitConfig`'s two fails, naming it as written.
+
+|CF-12b
+|A setting written in the form that its kind does not take (CF-7), such as a feature in `@DbUnitProperty` or a list in `value`, fails, naming the setting and the form it takes.
+
+|CF-12c
+|A `@DbUnitProperty` with none or more than one of `type`, `values`, and `value` fails.
+
+|CF-12d
+|A class that cannot be loaded, has no public no-argument constructor, or is not of the setting's type fails, naming the setting and the type.
+
+|CF-12e
+|A value that its setting cannot take, such as text for a number, fails, naming the setting.
+
+|CF-12f
+|One setting set twice in one `@DbUnitConfig`, by one name or by its long and short names, fails.
+|===
+
+[#rowcount]
+== Row Count Check
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|RC-1
+|The row count check is the one `runTest()` runs, configured by its `DatabaseConfig` settings, `rowCountCheck`, `rowCountCheckExcludeTables`, and `rowCounter`, set in Java or in `@DbUnitConfig` (CF-9). `-Ddbunit.rowCountCheck` wins over both, either way, and the patterns of `-Ddbunit.rowCountCheckExcludeTables` add to the configured ones. The baseline is taken before the prep and the check runs after the teardown, as with `runTest()`.
+
+|RC-4
+|A row count failure in a table that the prep loaded says why from the setup and teardown operations in effect, such as a teardown that never removes the prep rows or a setup that deleted rows the table held at the baseline, and names the fix, under `runTest()` as under the annotations.
+In a test with several data sources, a failure for rows removed that should remain also says that a test that wrote rows into a data source without declaring data for it may have left them, and names the fix: declare data for that data source, such as a `@DbUnitPrep` that names it (MD-5). It does so under `MultiDataSourcePrepAndExpectedTestCase`'s `runTest()` as under the annotations.
+
+|RC-5
+|In a Spring test that rolls back, with a tester that joins the test transaction, the check runs inside the transaction, as with `runTest()`: a test needs a teardown that removes its rows (DO-4), or the check reports the prep rows. A row count failure in a test whose connection is a Spring test transaction that will roll back adds that the transaction rolls back after the check, so the check counts rows that the rollback then removes, and names the remedies: run the test on autocommit and let the main code own the transactions, list the table in a dataset the teardown acts on, or exclude it. It does so under `runTest()` as under the annotations.
+|===
+
+[#spring]
+== Spring Tests
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|SP-1
+|`@DbUnitTest` works in a Spring test (`@SpringJUnitConfig`, `@SpringBootTest`, and the Spring Boot slices) through `DbUnitExtension` alone, in the order of LC-1, inside the window of a test-managed transaction. dbUnit has no Spring listener and no Spring-specific configuration.
+
+|SP-2
+|A tester whose `DataSource` is a `TransactionAwareDataSourceProxy` of the transaction manager's `DataSource` joins the test transaction: the prep, the test, the verification, and the teardown commit or roll back together.
+
+|SP-3
+|A tester with a connection of its own, on another `DataSource` or on the manager's `DataSource` without the proxy, commits its prep at once and does not see the test's uncommitted writes. It suits a test without a test-managed transaction, where the code under test commits itself.
+
+|SP-4
+|The warning about a connection with autocommit off does not tell a tester on a Spring test transaction's connection to turn autocommit on, under `runTest()` as under the annotations.
+
+|SP-5
+|A failed verification of a test in a test-managed transaction, whose tester does not use the transaction's connection, carries a hint that names the remedies of SP-9 in its order.
+
+|SP-9
+|Before the test, once per tester, as the other connection warnings, under `runTest()` as under the annotations: when a Spring test-managed transaction is active and the tester's connection is not the transaction's, dbUnit logs a warning. It says that the verification cannot see the test's uncommitted writes; that the teardown can wait for the transaction's row locks, without end on a database with no lock timeout; and that with `@Commit` the test's writes commit after the teardown and stay for the next test, unseen by this test's row count check. It names the remedies, first to run the test on autocommit and let the main code own the transactions (remove `@Transactional` from the test, or add `@Transactional(propagation = Propagation.NOT_SUPPORTED)` to a Spring Boot data slice test), then, only for a tester that may share the application's `DataSource`, a `TransactionAwareDataSourceProxy` of the transaction manager's `DataSource`. It is a warning, not a failure, as a test that prepares only and a test whose code commits in a transaction of its own work.
+
+|SP-6
+|dbUnit does nothing special for JPA. A test whose ORM holds writes in memory flushes them before it returns.
+
+|SP-8
+|A composed annotation with an attribute that carries Spring's `@AliasFor` naming a dbUnit annotation fails, saying that dbUnit does not read `@AliasFor` and to write the value on the meta-annotation or to use the dbUnit annotation directly. A composed annotation with fixed values works.
+|===
+
+[#multi]
+== Several Data Sources
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|MD-1
+|A data source is a marked field with a name: `@DbUnitTester("audit")` or `@DbUnitPrepAndExpectedTestCase("audit")`, the name as `value` or its alias `dataSource`; both set to different names fail. A marker without a name is the default data source, so a test with one database is unchanged. Per name the nearest class's marked field wins (TT-2); two marked fields of one name in one class fail, whichever markers they carry, and fields of different names may carry different markers.
+
+|MD-2
+|`@DbUnitPrep` and `@DbUnitExpected` take `dataSource`, a marked field's name, never a Spring bean name. Both are repeatable, with the nested containers `@DbUnitPrep.List` and `@DbUnitExpected.List`. The nearest declaration wins per data source (DA-2), and two for one data source on one element fail (DA-3).
+
+|MD-3
+|A `@DbUnitPrep` or `@DbUnitExpected` without `dataSource` means the default data source and fails in a test without one, listing the data sources and the field each comes from. Every other annotation without a name means every data source of the test. This meaning cannot change after the release.
+
+|MD-4
+|In a class with named data sources the default comes only from an unnamed marked field; a plain tester field next to them fails (TT-3).
+
+|MD-5
+|A data source that no `@DbUnitPrep` or `@DbUnitExpected` of the test is for sits the test out, as in `MultiDataSourcePrepAndExpectedTestCase`: it sets up and verifies nothing, and its connection is not opened. One that a data annotation is for takes part, also with no files, such as a bare `@DbUnitPrep(dataSource = "audit")`: its connection opens, and its teardown and row count check run, so a row that the test's code leaves there fails this test (RC-4).
+A data source that sits a test out is still checked against the test's declarations: an operation annotation or a `@DbUnitConfig` setting that fails next to its injected test case (TT-6, TT-8, CF-10) fails the test too, so the tests of a class fail alike.
+
+|MD-6
+|The row count check of a test with several data sources is `MultiDataSourcePrepAndExpectedTestCase`'s, as with its `runTest()` called inside the test method.
+
+|MD-7
+|The default data source sets up first, then the others by name; verification and teardown run in reverse. The test steps run inside each data source's `runTestSteps()`, nested in that order with the default data source's outermost (LC-7). The names set the order of data sources on one database.
+
+|MD-8
+|The orchestration is `MultiDataSourcePrepAndExpectedTestCase`'s: a setup failure is labelled with its data source and rolls back the data sources already set up, in reverse; every data source is verified and torn down even after one fails; one `MultiDataSourceAssertionError` reports them all.
+
+|MD-9
+|The marker on a `MultiDataSourcePrepAndExpectedTestCase` field fails, naming the per-data-source markers and `getTestCase(name)`. Every message about several data sources names each data source and the field it comes from; an unknown name lists the names the test has.
+|===
+
+[#msg]
+== Messages
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|MS-1
+|Every failure and warning of the annotations names the test class and method, the annotation, the attribute and its value as written, the class or method that declares it, what is wrong, and the fix, with a link to the site section where one explains the fix. A failure that `runTest()` raises keeps `runTest()`'s message.
+
+|MS-2
+|No message gives a line number: a class file holds none for an annotation.
+|===
+
+[#scenarios]
+== Usage Scenarios
+
+The shapes of test the annotations support. Each works as described on every supported database, each wrong shape of it fails with a message that meets <<msg>>, and DO-1 gives each a complete example.
+
+[cols="1,8", options="header"]
+|===
+|ID |Scenario
+
+|SC-1
+|Plain JUnit: `@DbUnitTest`, a tester field, `@DbUnitPrep`, `@DbUnitExpected`, and the schema made before the prep.
+
+|SC-2
+|Spring, `@Transactional` and `@Commit` on a base class, a `DefaultPrepAndExpectedTestCase` bean per database marked in the test, and `@DbUnitTearDownOperation` on the base class; the tester of the database that the test transaction's manager manages is on a `TransactionAwareDataSourceProxy` of that manager's `DataSource`.
+
+|SC-3
+|Spring, `@Transactional`, rolled back, and the tester on the proxy: the rollback removes the prep and the test's changes; with the row count check on, a teardown that removes its rows (RC-5).
+
+|SC-4
+|Spring with a tester on a `DataSource` of its own: without a test-managed transaction the code under test commits itself and the test passes; with one, the verification fails with the hint of SP-5.
+
+|SC-5
+|Spring without a transaction, such as `@SpringBootTest` calling the application over HTTP: the prep committed, removed by the teardown.
+
+|SC-6
+|Spring Boot slices, `@DataJpaTest`, `@JdbcTest`, and `@DataJdbcTest`: rolled back by default, the test flushes its ORM writes, `@AutoConfigureTestDatabase` replacing the `DataSource` that the tester's proxy wraps.
+
+|SC-7
+|3.5.0: `@ExtendWith(DbUnitExtension.class)` with the tester's own dataset, and annotation tests in the same class.
+
+|SC-8
+|A base class or a composed annotation shared by several test classes, plain and Spring.
+
+|SC-9
+|`@Nested` classes, plain and Spring.
+
+|SC-10
+|Several databases in one test: a named marked field per database, such as `@Autowired` `DefaultPrepAndExpectedTestCase` beans picked with `@Qualifier` and marked `@DbUnitPrepAndExpectedTestCase("orders")` and `@DbUnitPrepAndExpectedTestCase("audit")`, with `@DbUnitPrep` and `@DbUnitExpected` naming each `dataSource`.
+
+|SC-11
+|Parameterized tests, whose datasets vary per invocation: the programmatic API.
+
+|SC-13
+|Spring, the recommended setup: `@SpringBootTest` without `@Transactional`, the main code's `@Transactional` services commit as they return, and the tester on a `DataSource` of dbUnit's own or the application's; test steps that must run as one transaction run in a `runTestSteps()` override of the test case, which the annotations call as `runTest()` does.
+
+|SC-12
+|`@Sql` and dbUnit in one Spring test: `@Sql` runs before `@BeforeEach`, so before the prep.
+
+|SC-14
+|A base class whose one `@DbUnitConfig` holds every setting of its tests, in place of a custom `DefaultPrepAndExpectedTestCase` subclass that sets them in `setUpDatabaseConfig()`; a subclass kept for a `runTestSteps()` override keeps only that override.
+|===
+
+[#examples]
+=== Examples
+
+What a user writes for the scenarios above, with all the setup a test needs: the schema, the testers or test cases, the base class, and the test classes.
+The examples are plain JUnit on H2, whose `INIT` setting runs the schema script on each connection it opens, so the schema needs no Java; a Spring test gets its testers or test cases from beans instead.
+The Java left in them is the tester or test case of each database; every dbUnit setting is in `@DbUnitConfig`, named by its constant (DO-8).
+The first base class shows its imports, and the other blocks leave them out.
+
+==== One Data Source, with the Row Count Check (SC-1, SC-8, SC-14)
+
+`src/test/resources/shop-schema.sql`, which H2 runs for each connection:
+
+[source,sql]
+----
+CREATE TABLE IF NOT EXISTS ORDERS (ID INT PRIMARY KEY, STATUS VARCHAR(20));
+----
+
+The base class that every test class of the database extends:
+
+[source,java]
+----
+package com.example.shop;
+
+import static org.dbunit.annotation.DbUnitTearDownOperation.Operation.DELETE_ALL;
+
+import org.dbunit.DataSourceDatabaseTester;
+import org.dbunit.IDatabaseTester;
+import org.dbunit.annotation.DbUnitConfig;
+import org.dbunit.annotation.DbUnitFeature;
+import org.dbunit.annotation.DbUnitProperty;
+import org.dbunit.annotation.DbUnitTearDownOperation;
+import org.dbunit.annotation.DbUnitTester;
+import org.dbunit.database.DatabaseConfig;
+import org.dbunit.ext.h2.H2DataTypeFactory;
+import org.dbunit.junit.jupiter.DbUnitTest;
+import org.h2.jdbcx.JdbcConnectionPool;
+
+@DbUnitTest
+@DbUnitConfig(
+        features = @DbUnitFeature(name = DatabaseConfig.FEATURE_ROW_COUNT_CHECK),
+        properties = @DbUnitProperty(name = DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
+                type = H2DataTypeFactory.class))
+@DbUnitTearDownOperation(DELETE_ALL)
+public abstract class ShopDbTest
+{
+    protected static final String URL = "jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:shop-schema.sql'";
+
+    @DbUnitTester
+    protected static final IDatabaseTester tester = new DataSourceDatabaseTester(
+            JdbcConnectionPool.create(URL, "sa", ""));
+}
+----
+
+A test class in the same package, with `orders-prep.xml` and `orders-shipped.xml` in `src/test/resources/com/example/shop/` (DA-7):
+
+[source,java]
+----
+class ShipOrderTest extends ShopDbTest
+{
+    @Test
+    @DbUnitPrep("orders-prep.xml")
+    @DbUnitExpected("orders-shipped.xml")
+    void testShip_openOrder_statusShipped() throws Exception
+    {
+        new OrderRepository(URL).ship(1);
+    }
+}
+----
+
+* `@DbUnitConfig` holds every dbUnit setting of the test classes that extend the base class (CF-1): here the row count check, on for every test (RC-1), and H2's data type factory. `-Ddbunit.rowCountCheck=true` or `=false` turns the check on or off for the whole run, over the annotation (RC-1).
+* A feature is a `@DbUnitFeature`, on unless it says `enabled = false`; any other setting is a `@DbUnitProperty` with a class (`type`), a list (`values`), or text (`value`) (CF-7). Each is named by its `DatabaseConfig` constant (CF-6).
+* A test class changes one setting with a `@DbUnitConfig` of its own and keeps the base class's others (CF-8), such as `@DbUnitConfig(features = @DbUnitFeature(name = DatabaseConfig.FEATURE_ROW_COUNT_CHECK, enabled = false))`.
+* With the check on, the teardown removes the prep rows, or the check reports them as rows left behind (RC-4): `@DbUnitTearDownOperation(DELETE_ALL)`.
+* The tester is the one piece of Java: one field, built once for every test class that extends the base class.
+* A `JdbcDatabaseTester` instead is built in `@BeforeEach` (LC-2, TT-4): its constructors throw `ClassNotFoundException`, so in a field initializer it needs a constructor that declares the exception, in the base class and in every test class that extends it.
+
+==== Column Sensing (DA-6)
+
+Column sensing reads a flat XML file whose first row leaves out a column that a later row has. It is off, as in `runTest()`'s loaders, and `DbUnitConfig.COLUMN_SENSING` turns it on for the loader of the test cases that dbUnit builds:
+
+[source,java]
+----
+@DbUnitTest
+@DbUnitConfig(features = {
+        @DbUnitFeature(name = DatabaseConfig.FEATURE_ROW_COUNT_CHECK),
+        @DbUnitFeature(name = DbUnitConfig.COLUMN_SENSING)})
+@DbUnitTearDownOperation(DELETE_ALL)
+public abstract class ShopDbTest
+{
+    protected static final String URL = "jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:shop-schema.sql'";
+
+    @DbUnitTester
+    protected static final IDatabaseTester tester = new DataSourceDatabaseTester(
+            JdbcConnectionPool.create(URL, "sa", ""));
+}
+----
+
+* The test classes are those of the first example.
+* Sensing reaches the flat XML files; the loaders of the other formats do not take it (DA-6).
+* An injected test case's loader is its owner's, so `COLUMN_SENSING` next to one fails (CF-10). Such a test case is built with a sensing loader instead: `new DefaultPrepAndExpectedTestCase(new FileExtensionDataFileLoader(new FlatXmlDataSetBuilder().setColumnSensing(true)), tester)`.
+
+==== Several Data Sources in a Base Class (SC-8, SC-10)
+
+Two databases: `orders`, the default, and `audit`, named.
+Each has its own schema script, run by its own URL.
+
+[source,java]
+----
+@DbUnitTest
+@DbUnitConfig(
+        features = @DbUnitFeature(name = DatabaseConfig.FEATURE_ROW_COUNT_CHECK),
+        properties = @DbUnitProperty(name = DatabaseConfig.PROPERTY_DATATYPE_FACTORY,
+                type = H2DataTypeFactory.class))
+@DbUnitConfig(dataSource = ShopDbTest.AUDIT,
+        properties = @DbUnitProperty(name = DatabaseConfig.PROPERTY_ROW_COUNT_CHECK_EXCLUDE_TABLES,
+                values = "AUDIT_ARCHIVE"))
+@DbUnitTearDownOperation(DELETE_ALL)
+public abstract class ShopDbTest
+{
+    public static final String AUDIT = "audit";
+
+    protected static final String ORDERS_URL = "jdbc:h2:mem:orders;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:orders-schema.sql'";
+    protected static final String AUDIT_URL = "jdbc:h2:mem:audit;DB_CLOSE_DELAY=-1;"
+            + "INIT=RUNSCRIPT FROM 'classpath:audit-schema.sql'";
+
+    private static final DataFileLoader LOADER = new FileExtensionDataFileLoader();
+
+    @DbUnitPrepAndExpectedTestCase
+    protected DefaultPrepAndExpectedTestCase orders;
+
+    @DbUnitPrepAndExpectedTestCase(AUDIT)
+    protected DefaultPrepAndExpectedTestCase audit;
+
+    @BeforeEach
+    void createTestCases() throws Exception
+    {
+        orders = new DefaultPrepAndExpectedTestCase(LOADER,
+                new JdbcDatabaseTester("org.h2.Driver", ORDERS_URL, "sa", ""));
+        audit = new DefaultPrepAndExpectedTestCase(LOADER,
+                new JdbcDatabaseTester("org.h2.Driver", AUDIT_URL, "sa", ""));
+    }
+}
+----
+
+[source,java]
+----
+class ShipOrderTest extends ShopDbTest
+{
+    @Test
+    @DbUnitPrep("orders-prep.xml")
+    @DbUnitExpected("orders-cancelled.xml")
+    void testCancel_openOrder_statusCancelled() throws Exception
+    {
+        new OrderRepository(ORDERS_URL).cancel(1);
+    }
+
+    @Test
+    @DbUnitPrep("orders-prep.xml")
+    @DbUnitPrep(dataSource = AUDIT, dataFiles = "audit-empty.xml")
+    @DbUnitExpected("orders-shipped.xml")
+    @DbUnitExpected(dataSource = AUDIT, dataFiles = "audit-shipped.xml")
+    void testShip_openOrder_auditRowWritten() throws Exception
+    {
+        new OrderService(ORDERS_URL, AUDIT_URL).ship(1);
+    }
+
+    @Test
+    @DbUnitPrep(dataSource = AUDIT, dataFiles = "audit-old-rows.xml")
+    @DbUnitExpected(dataSource = AUDIT, dataFiles = "audit-purged.xml")
+    void testPurge_oldRows_removed() throws Exception
+    {
+        new AuditRepository(AUDIT_URL).purge();
+    }
+}
+----
+
+How a test reaches a data source:
+
+* A data source's name is the marker's value: `@DbUnitPrepAndExpectedTestCase(AUDIT)`. The field's name plays no part (MD-1). A test names a data source only through `dataSource` on `@DbUnitPrep` and `@DbUnitExpected` (MD-2).
+* A data annotation without `dataSource` goes to the default data source, the unnamed marker (MD-3), so the tests of the main database name none. Without an unnamed marker, every data annotation names its data source.
+* A data source that no data annotation of a test is for sits the test out (MD-5): the first test uses only `orders`, the third only `audit`.
+* A test whose code writes to a data source declares data for it, as the second test does: `audit-empty.xml` lists the audit table, so the teardown removes the row that the code writes. A bare `@DbUnitPrep(dataSource = AUDIT)` makes `audit` take part with no files, so its row count check reports, in this test, a row that the code leaves there (MD-5). A data source that sits a test out is neither set up, torn down, nor checked, so a row that the code writes there fails a later test instead, whose message says that a test that did not declare data for the data source may have left it (RC-4).
+* A `public static final String` for each name, in the marker and in every `dataSource`, makes a misspelt name a compile error; a name that no marker has fails, listing the names the test has (MD-9). The base class's own annotations name the constant with its class, `ShopDbTest.AUDIT`, as a class's members are not in scope in the annotations on its declaration.
+* `@DbUnitConfig` without `dataSource` configures every data source (MD-3); `@DbUnitConfig(dataSource = ShopDbTest.AUDIT)` adds a setting for `audit` alone, here a table its row count check leaves out (CF-11).
+* `@DbUnitTearDownOperation(DELETE_ALL)` on the base class is the teardown of both test cases for each test, and each has its own back after the test (TT-6).
+* A test class that marks a field with a name the base class uses replaces the base class's data source of that name for its tests (MD-1, TT-2).
+* One class may mark a tester for one name and a test case for another, such as a `@DbUnitTester` field for `orders` and the `audit` test case (MD-1).
+
+With `@DbUnitTester` fields instead, dbUnit builds each test case (TT-5); the base class's annotations and the test classes are unchanged:
+
+[source,java]
+----
+    @DbUnitTester
+    protected static final IDatabaseTester orders = new DataSourceDatabaseTester(
+            JdbcConnectionPool.create(ORDERS_URL, "sa", ""));
+
+    @DbUnitTester(AUDIT)
+    protected static final IDatabaseTester audit = new DataSourceDatabaseTester(
+            JdbcConnectionPool.create(AUDIT_URL, "sa", ""));
+----
+
+In a Spring test the fields are beans. `@Qualifier` picks the bean, and the marker's value names the data source. The settings that a custom `DefaultPrepAndExpectedTestCase` subclass sets in `setUpDatabaseConfig()` move to `@DbUnitConfig`, so the beans are plain test cases (SC-14):
+
+[source,java]
+----
+@SpringBootTest
+@Import(ShopDbTestConfiguration.class)
+@DbUnitTest
+@DbUnitConfig(features = @DbUnitFeature(name = DatabaseConfig.FEATURE_ROW_COUNT_CHECK))
+@DbUnitTearDownOperation(DELETE_ALL)
+public abstract class ShopSpringDbTest
+{
+    public static final String AUDIT = "audit";
+
+    @Autowired
+    @Qualifier("ordersTestCase")
+    @DbUnitPrepAndExpectedTestCase
+    protected DefaultPrepAndExpectedTestCase orders;
+
+    @Autowired
+    @Qualifier("auditTestCase")
+    @DbUnitPrepAndExpectedTestCase(AUDIT)
+    protected DefaultPrepAndExpectedTestCase audit;
+}
+
+@TestConfiguration
+class ShopDbTestConfiguration
+{
+    @Bean
+    DefaultPrepAndExpectedTestCase ordersTestCase(
+            @Qualifier("ordersDataSource") final DataSource dataSource)
+    {
+        return new DefaultPrepAndExpectedTestCase(new FileExtensionDataFileLoader(),
+                new DataSourceDatabaseTester(dataSource));
+    }
+
+    // auditTestCase alike, on the auditDataSource bean
+}
+----
+
+* `@DbUnitConfig` and `@DbUnitTearDownOperation` reach each bean for the test, and each bean has its own settings and operations back after it (CF-9, CF-10, TT-6), so a bean that tests calling `runTest()` share keeps what it was built with.
+* A subclass kept for a `runTestSteps()` override is the bean's class, with only that override (SC-14).
+
+[#docs]
+== Documentation
+
+[cols="1,6", options="header"]
+|===
+|ID |Requirement
+
+|DO-1
+|One site page gives each usage scenario a complete example, starting from those of <<examples>>: what to write, the order of the steps, what fails, and the fix. It is linked from `fiveminutes.adoc`, `annotations.adoc`, and the `DbUnitExtension` page, and leads with SC-13, the recommended setup, then SC-4, SC-2, and SC-3.
+
+|DO-2
+|The page states once, for the annotations and the programmatic API side by side, where the prep and the verification run (LC-1) and how each joins a Spring transaction (SP-2, SP-3).
+
+|DO-3
+|The docs state the rule of PR-5 once, for data, operations, and `@DbUnitConfig`; how dataset paths resolve (DA-7, DA-8), with a constant joined to the file name for a shared folder; that the files of one table list the same columns, or the verify rules exclude the one that differs (DA-5); that column sensing is off, as in `runTest()`, and how to turn it on: `COLUMN_SENSING` in `@DbUnitConfig` for a test case that dbUnit builds, and a sensing loader where an injected test case is built (DA-6), and, in a class with an unnamed tester next to a named injected test case, the two ways to turn it on for the default data source alone: name the tester, which makes every data annotation name its data source (MD-3), or mark a test case for it built with a sensing loader (CF-10, CF-11); that `@DbUnitPrep({})` declares no prep (DA-4); the precedence of the verify rules once, in one place (VE-2).
+
+|DO-4
+|The docs say that `@DbUnitTearDownOperation` sets the teardown with a tester field and with an injected `DefaultPrepAndExpectedTestCase` alike (TT-6), and that an injected test case of another class sets it where it is built (TT-8).
+
+|DO-6
+|The best practices page says how a test runs, the steps of `runTest()` in order; recommends tests on autocommit with the transactions in the main code; shows SC-13 and a `runTestSteps()` override for steps that must run as one transaction; and says what a transaction in the test does to the verification, the teardown, and the row count check, and how to turn off the one that the Spring Boot data slices start. The annotations' docs link to it, and the messages of RC-5 and SP-9 say the same.
+
+|DO-5
+|The row count page shows `RowCountCheck`'s `capture()` and `verify()` for a test that calls a tester's `onSetup()` and `onTearDown()` itself, and says that the check does not run for a test that `DatabaseTestCase` or the 3.5.0 lifecycle drives (PR-6).
+
+|DO-7
+|The docs say that a marked field alone, without `@DbUnitTest`, runs no dbUnit (AC-3); that a tester shared by several test classes is a marked field of a common base class or a bean, and a custom test case a marked field or bean configured where it is built (TT-1, TT-5); that, as for `runTest()`, a test that needs a loader of its own builds a test case with it; that `@DbUnitConfig` takes every `DatabaseConfig` setting, column sensing, and the failure handler, in place of a custom test case's `setUpDatabaseConfig()` override, and wins over what Java set where the test case or its tester was built (CF-9, SC-14); that tests that call `runTest()` themselves and annotated tests share a base class that holds the marked field and has no `DbUnitExtension`, each annotated class adding `@DbUnitTest`, because under the extension a test that calls `runTest()` itself fails (TT-7); that an override of `runTestSteps()` applies to an annotated test (LC-7); which methods of `PrepAndExpectedTestCase` an implementation implements to work with the annotations (TT-8); and that tests do not run in parallel (LC-8).
+
+|DO-8
+|Every example in the docs names a setting by its constant, `DatabaseConfig`'s or `DbUnitConfig`'s, and the docs say to; the short names, such as `rowCountCheck`, appear once, as the other form a name takes (CF-6).
+|===
+
+[#rejected]
+== Considered but Rejected
+
+* Inheriting and combining data declarations along the class hierarchy (an `inherit` attribute with `NONE`, `REPLACE_TABLES`, and `COMBINE_ROWS`): too many rules and failure modes for a feature tests rarely need; each test is isolated, and the nearest declaration wins, as `@Sql`'s default does.
+* A Spring `TestExecutionListener` binding and `@DbUnitSpringTest`: a second binding with another order (the prep before `@BeforeEach`), bean lookup of the tester, and routing around the test transaction; `DbUnitExtension` alone, in `runTest()`'s order, behaves as the existing code does.
+* Following the test transaction automatically (preparing inside or outside it by the tester's `DataSource`, or splitting the prep and the verification across connections): `TransactionAwareDataSourceProxy` does it the way `runTest()` does.
+* `IDatabaseTester` and `IDatabaseConnection` test method parameters: neither `runTest()` nor 3.5.0 has them; a test uses its tester field. They can come later without breaking anyone.
+* The `classpath:` prefix: dbUnit's loader does not take it; one form of path.
+* Honouring Spring's `@AliasFor` in a composed annotation: it needs Spring code in the JUnit binding, for composed annotations with alias attributes only; SP-8 fails them instead.
+* `JdbcDatabaseTester.of(url, user, password)`: shortens one line of setup and invites swapping the driver class and the URL.
+* A subset selector of the expected tables (`verifyTables`): it could leave an expected table unverified.
+* A per-data-source attribute on the operation annotations: added later as `dataSource`, empty meaning every, as on `@DbUnitConfig` (CF-11), without changing a declaration's meaning.
+* Named method parameters per data source, and a marked `MultiDataSourcePrepAndExpectedTestCase` as the wiring: a test reaches another data source through its marked field.
+* Combining files of one table with different columns into one table with every column: new merge logic the programmatic API does not have.
+* `@DbUnitConfig(dataSetBaseDir)`: a second way to name a folder, which also moves the relative paths of composed annotations and base classes; a constant joined to the file name does it.
+* `@DbUnitConfig(databaseTesterFactory)` and a public `DatabaseTesterFactory`: a third way to supply a tester, with a lifecycle of its own; a base class's marked field or a bean does it, and adding it later breaks no one.
+* `@DbUnitConfig(prepAndExpectedTestCase)`: a second way to supply a custom test case, built by dbUnit through one constructor; a marked field or bean takes any constructor and is configured where it is built.
+* `@DbUnitConfig(dataFileLoader)`: a loader class that dbUnit builds with no arguments, which an injected test case cannot take; a test that needs a loader of its own builds a test case with it, as for `runTest()`, and adding it later breaks no one.
+* An annotation for each setting, as `@DbUnitRowCountCheck` was, or a `@DbUnitColumnSensing`: dozens of annotations, and one more for each new `DatabaseConfig` setting; `@DbUnitConfig` takes them all (CF-6).
+* An attribute of `@DbUnitConfig` for each setting, each feature a three-valued enum so that a nearer declaration can leave it unset: about 25 attributes, and one more for each new `DatabaseConfig` setting.
+* A properties file that `@DbUnitConfig` names: a second file beside the test, and text only.
+* The configured test case winning over `@DbUnitConfig`: `DatabaseConfig` holds a value for every setting, so the annotation would do nothing, with no message, for each setting the test case holds (CF-9).
+* A failure when `@DbUnitConfig` and a test case's `setUpDatabaseConfig()` override set the same setting: a rule for that case only, beside a tester's `DatabaseConfig`, which the annotation overrides (CF-9).
+* A named `@DbUnitConfig` winning over an unnamed one wherever each is: a second rule beside the nearest winning (CF-11).
+* Settings per test method: not needed now, as a base class holds a suite's settings; adding them later breaks no one.
+* A `JdbcDatabaseTester` constructor that takes a `DatabaseConfig`: `@DbUnitConfig` gives the settings, and it changes a released class; it can come later, with an issue of its own.
+* The operation annotations failing next to an injected test case: what a user learns with a tester field would fail with a test case field (TT-6).
+* One kind of marker per class: a rule that is not per name, beside MD-1's, so adding a data source as a test case would mean rewriting the others (MD-1).
+* Every data source taking part in every test while the row count check is on: every test would open every database and count its tables, and an unreachable database would fail tests that never use it (MD-5).
+* Row count methods on `PrepAndExpectedTestCase` for another implementation: `@DbUnitConfig`'s settings fail next to one, so nothing would call them; adding them later breaks no one (TT-8).
+* Column sensing on in the annotations' default loader: one file would load differently than through `runTest()`.
+* Abstract methods on `PrepAndExpectedTestCase`: every implementation would stop compiling on the upgrade, and a compiled one would throw `AbstractMethodError` (CP-5).
+* A loader or a case rule that dbUnit picks for a test case that does not give its own: a guess that loads files or matches table names differently than its `runTest()` (TT-8).
+* The missing-binding guard on the field markers: it would fail a test that calls `runTest()` itself and inherits a marked field from a base class shared with annotated tests.
+* Messages that trace a declaration's path through composed annotations: the declaring class and the fix suffice (MS-1).
+* Running tests in parallel: `runTest()` does not support it (LC-8).
+* A row count check and the connection warnings for the 3.5.0 lifecycle: new behaviour on the released path, which 3.5.3 did not have, and a second row count mechanism beside the test case's; such a test gets the warning that a test `DatabaseTestCase` drives gets (PR-6).
+* A warning on the 3.5.0 lifecycle when only the tester's `DatabaseConfig` or its connection's turns the row count check on: dbUnit cannot read it there without a listener or a connection of its own on the released path, while the property, the switch for a whole run, can be read with neither (PR-6).

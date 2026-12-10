@@ -29,6 +29,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAccessor;
 
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.AbstractDataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 
@@ -58,7 +59,11 @@ public class DateTimeOffsetType extends AbstractDataType
     @Override
     public Object typeCast(final Object value) throws TypeCastException
     {
-        if (value == null || value instanceof OffsetDateTime)
+        if (value == null || value == ITable.NO_VALUE)
+        {
+            return null;
+        }
+        if (value instanceof OffsetDateTime)
         {
             return value;
         }

@@ -28,7 +28,8 @@ Before 2.7.0, DbUnit read only an attribute spelled exactly like its column, so 
 
 Table metadata is deduced from the *first* row of each table. On a later row,
 an attribute the first row lacked is ignored — the row is still read, just
-without that column, with an "Extra columns on line x" warning — unless you
+without that column, with a warning that starts with
+`Extra columns (<names>) on line <n>` — unless you
 enable _column sensing_ or supply a DTD. See
 link:values.html#columnsensing[Dataset Values: column sensing] for the fix.
 *Beware you may get a NoSuchColumnException if the first row of a table has one or more null values.*
@@ -43,6 +44,14 @@ way to cope with a first-row null.
 For binary/BLOB data, literal and relative dates, UUID literals, booleans and
 numbers from strings, and empty-string handling, see
 link:values.html[Dataset Values] — those rules are the same for every format.
+
+`FlatXmlDataSet.write()` writes a character that XML 1.0 cannot hold, such as a form feed,
+an escape character or an unpaired surrogate, as the replacement character U+FFFD, and logs a
+warning that lists the code points it replaced (since 3.4.0, issue 811), so such text does not
+read back as it was. Keep text with a form feed or an escape character in a
+link:json.html[JSON] or link:yaml.html[YAML] dataset. An unpaired surrogate is not text that UTF-8
+can hold, and it may not read back from those either: JSON written to a stream holds `?` in its
+place.
 
 Build one with link:../apidocs/org/dbunit/dataset/xml/FlatXmlDataSetBuilder.html[FlatXmlDataSetBuilder]:
 

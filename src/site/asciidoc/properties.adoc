@@ -1,8 +1,8 @@
 = Configurable Features and Properties
 
-DbUnit does not use System properties anymore since version 2.0.
-DbUnit use a configuration object, `DatabaseConfig`, to query and set feature flags and property values for a `IDatabaseConnection`.
-It is possible to change DbUnit behaviors, such as using batched statements or not, using the `getFeature`, `setFeature`, `getProperty`, and `setProperty` methods of `DatabaseConfig`.
+DbUnit reads its configuration from `DatabaseConfig`, not from system properties, with three exceptions: the system properties `dbunit.rowCountCheck` and `dbunit.rowCountCheckExcludeTables` override the <<rowcountcheck,row count check>> for a whole build, and `PropertiesBasedJdbcDatabaseTester` takes its connection settings from the `dbunit.connectionUrl`, `dbunit.driverClass`, `dbunit.username`, `dbunit.password` and `dbunit.schema` system properties.
+DbUnit uses a configuration object, `DatabaseConfig`, to query and set feature flags and property values for a `IDatabaseConnection`.
+It is possible to change DbUnit behaviors, such as using batched statements or not, using the `getProperty` and `setProperty` methods of `DatabaseConfig`, for features as well as properties. Its `getFeature` and `setFeature` methods are deprecated since 2.4.7.
 
 While feature flags are always boolean, property values are arbitrary objects.
 Note that starting with dbunit 2.4.6 features can also be set using the setProperty method.
@@ -13,7 +13,7 @@ The following sample displays the `batched statement` feature status:
 ----
 String id = DatabaseConfig.FEATURE_BATCHED_STATEMENTS;
 DatabaseConfig config = connection.getConfig();
-if (config.getFeature(id))
+if (Boolean.TRUE.equals(config.getProperty(id)))
 {
   System.out.println("Batched statements is enabled.");
 }
@@ -69,12 +69,12 @@ _Note:_ this feature was not compatible with the <<escapepattern,escape pattern>
 |anchor:allowemptyfields[]`FEATURE_ALLOW_EMPTY_FIELDS`
 |http://www.dbunit.org/features/allowEmptyFields
 |false
-|Allow `INSERT`/`UPDATE` with empty-string field values instead of rejecting them. See link:datasets/values.html#empty[Dataset Values: empty string vs. missing].
+|Allow empty-string field values instead of rejecting them on `INSERT`, `UPDATE` (and so `CLEAN_INSERT`) and `DELETE`, which binds only the key columns; `REFRESH` does not check and stores them. See link:datasets/values.html#empty[Dataset Values: empty string vs. missing].
 
 |anchor:sortallcolumnswhennoprimarykey[]`FEATURE_SORT_ALL_COLUMNS_WHEN_NO_PRIMARY_KEY`
 |http://www.dbunit.org/features/sortAllColumnsWhenNoPrimaryKey
 |false
-|When a table has no primary key, sort its `SELECT` by every non-LOB column instead of leaving row order database-defined (and thus nondeterministic). CLOB/BLOB columns are always excluded from the sort even when this feature is enabled, since some databases (notably Oracle) reject LOB columns in `ORDER BY`.
+|When a table has no primary key, sort its `SELECT` by every column a database can order by instead of leaving row order database-defined (and thus nondeterministic). Columns whose data type is not orderable (`DataType.isOrderable()`) are always excluded from the sort even when this feature is enabled: CLOB/BLOB columns, since some databases (notably Oracle) reject LOB columns in `ORDER BY`; PostgreSQL `json` columns, which have no ordering operator (`jsonb` columns are sorted); SQL Server `text`, `ntext`, `image`, `xml`, `geography` and `geometry` columns; and Oracle `LONG` and `LONG RAW` columns. The SQL Server and Oracle types are excluded only with `MsSqlDataTypeFactory` and `OracleDataTypeFactory`; with another factory such a column stays in the sort, and the read fails. Without `PostgresqlDataTypeFactory`, dbUnit leaves a `json` column out of the table altogether. Derby `LONG VARCHAR` and `LONG VARCHAR FOR BIT DATA` columns stay in the sort too, as Derby has no factory of its own: for a Derby table without a primary key that has one, leave this feature off or give the table a primary key.
 
 |anchor:skipcyclecheck[]`FEATURE_SKIP_CYCLE_CHECK`
 |http://www.dbunit.org/features/skipCycleCheck
@@ -84,7 +84,12 @@ _Note:_ this feature was not compatible with the <<escapepattern,escape pattern>
 |anchor:rowcountcheck[]`FEATURE_ROW_COUNT_CHECK`
 |http://www.dbunit.org/features/rowCountCheck
 |false
-|Compare every table's row count before and after each test, failing the test when a count moved — see link:components/rowcountcheck.html[RowCountCheck] for what it catches and how to read a failure. Writes no data of its own, but on an autocommit-off connection it ends its read transaction with a rollback, which discards uncommitted work - see the link:components/rowcountcheck.html#caveats[caveats]. The `dbunit.rowCountCheck` system property overrides this feature in *either* direction when present (e.g. `-Ddbunit.rowCountCheck=true`; a bare `-Ddbunit.rowCountCheck` also enables it), so it can force-enable in CI or force-disable locally regardless of what the code configures.
+|Compare every table's row count before and after each test that a `DefaultPrepAndExpectedTestCase` runs through `preTest()` and `postTest()`, `runTest()` or its legacy `setUp()` and `tearDown()`, that `DbUnitExtension` runs, or that `DbUnitTestExecutionListener` runs (not any other `DatabaseTestCase` or `DBTestCase` subclass driven through its `setUp()` and `tearDown()`, nor a test that calls a tester's `onSetup()` and `onTearDown()` itself), failing the test when a count moved — see link:components/rowcountcheck.html[RowCountCheck] for what it catches and how to read a failure. Writes no data of its own and ends no transaction, so on an autocommit-off connection its reads join the transaction the connection's owner has open - see the link:components/rowcountcheck.html#caveats[caveats]. The `dbunit.rowCountCheck` system property overrides this feature in *either* direction when present (e.g. `-Ddbunit.rowCountCheck=true`; a bare `-Ddbunit.rowCountCheck` also enables it), so it can force-enable in CI or force-disable locally regardless of what the code configures. A test that declares `@DbUnitRowCountCheck(enabled = false)` stays exempt when the property force-enables the check.
+
+|anchor:failonunknownverifycolumnname[]`FEATURE_FAIL_ON_UNKNOWN_VERIFY_COLUMN_NAME`
+|http://www.dbunit.org/features/failOnUnknownVerifyColumnName
+|true
+|Fail the verification of a table when a column name to include, or the column name of a column comparer, of a link:components/verifytabledefinition.html[VerifyTableDefinition] or `@DbUnitVerifyTable` matches no column of the table, or when a column comparer names a column that the include or exclude names leave out, as a misspelled name would otherwise leave the column out of the comparison unnoticed and the comparer would not be used. Set it to `false` to log a warning for each such name or comparer instead and verify the table as it would be without it. The check is skipped when the table's columns cannot be read, as for a loaded table whose metadata fails. For a test that uses annotations, `@DbUnitConfig(properties = @DbUnitProperty(name = "failOnUnknownVerifyColumnName", value = "false"))` sets it on the test class, see link:testcases/annotations.html[Annotations].
 |===
 
 == Properties
@@ -175,7 +180,7 @@ For all others the default handler should do the job: link:apidocs/org/dbunit/da
 |anchor:rowcountcheckexcludetables[]http://www.dbunit.org/properties/rowCountCheckExcludeTables
 |String[]{}
 |Table name patterns (`*`/`?` wildcards supported, same as link:filters.html[ExcludeTableFilter]) excluded from the <<rowcountcheck,row count check>>. See link:components/rowcountcheck.html[RowCountCheck] for worked examples.
-|The `dbunit.rowCountCheckExcludeTables` system property, when present, *replaces* rather than appends to these patterns (e.g. `-Ddbunit.rowCountCheckExcludeTables=AUDIT_*,HIBERNATE_SEQUENCES`, comma-separated, each pattern trimmed).
+|The `dbunit.rowCountCheckExcludeTables` system property, when present, *adds* its patterns to these, and to those of `@DbUnitRowCountCheck(exclude = ...)`, never replacing them (e.g. `-Ddbunit.rowCountCheckExcludeTables=AUDIT_*,HIBERNATE_SEQUENCES`, comma-separated, each pattern trimmed).
 
 |anchor:rowcounter[]http://www.dbunit.org/properties/rowCounter
 |org.dbunit.database.rowcount.QueryPerTableRowCounter

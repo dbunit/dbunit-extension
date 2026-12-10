@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -36,7 +37,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Keeps the AsciiDoc sources of the project's pages free of inline code that Asciidoctor cannot
- * render, see {@link InlineCodeSpanChecker} for the rules.
+ * render, see {@link InlineCodeSpanChecker} for the rules, and of block ids that the site drops.
  *
  * <p>It runs with the unit tests, so a page that brings the problem back fails the build of its
  * branch, while the site itself is only built and published after a merge.
@@ -52,6 +53,15 @@ class SiteAsciiDocTest
             + " or a closing brace directly precedes an opening one, for example 'the X of `Y`'"
             + " instead of '`Y`'s X'. To keep the wording, write {apos} after the closing backtick"
             + " of a possessive, or double the backticks of a plural: ``Y``s.";
+
+    private static final String BLOCK_ID_HINT = "The site keeps a block id only on a section"
+            + " title. Move the id directly above its title, or give a paragraph an inline"
+            + " anchor [[id,reference text]] at its start.";
+
+    private static final Pattern BLOCK_ID_LINE =
+            Pattern.compile("\\[#[\\w.:-]+(\\.[\\w-]+)*\\]|\\[\\[[\\w.:-]+(,[^\\]]*)?\\]\\]");
+
+    private static final Pattern SECTION_TITLE_LINE = Pattern.compile("=+ \\S.*");
 
     private final InlineCodeSpanChecker checker =
             new InlineCodeSpanChecker(new AsciiDocParagraphs());
@@ -75,6 +85,52 @@ class SiteAsciiDocTest
         }
 
         assertThat(problems).as(FIX_HINT).isEmpty();
+    }
+
+    @Test
+    void testAsciiDocSources_blockIds_eachSitsAboveASectionTitle() throws IOException
+    {
+        assertThat(PAGES)
+                .as("The pages under src/site/asciidoc must be found; run the tests from the"
+                        + " project base directory.")
+                .isDirectory();
+
+        final List<Path> pages = asciiDocSources();
+        pages.remove(README);
+
+        final List<String> misplaced = new ArrayList<>();
+        for (final Path source : pages)
+        {
+            final String name = source.toString().replace('\\', '/');
+            final List<String> lines = Files.readAllLines(source, StandardCharsets.UTF_8);
+            misplaced.addAll(misplacedBlockIds(name, lines));
+        }
+
+        assertThat(misplaced)
+                .as("Each block id sits directly above a section title, or the site drops it. "
+                        + BLOCK_ID_HINT)
+                .isEmpty();
+    }
+
+    private List<String> misplacedBlockIds(final String name, final List<String> lines)
+    {
+        final List<String> misplaced = new ArrayList<>();
+        for (int index = 0; index < lines.size(); index++)
+        {
+            final String line = lines.get(index);
+            if (BLOCK_ID_LINE.matcher(line).matches() && !isFollowedByASectionTitle(lines, index))
+            {
+                final int lineNumber = index + 1;
+                misplaced.add(name + ":" + lineNumber + " " + line);
+            }
+        }
+        return misplaced;
+    }
+
+    private boolean isFollowedByASectionTitle(final List<String> lines, final int index)
+    {
+        final int next = index + 1;
+        return next < lines.size() && SECTION_TITLE_LINE.matcher(lines.get(next)).matches();
     }
 
     private List<Path> asciiDocSources() throws IOException
