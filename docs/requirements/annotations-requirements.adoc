@@ -36,7 +36,7 @@ The deliberate differences are only those a test method cannot express or do: da
 |One rule, stated once in the docs: the nearest declaration wins, for a test's data (<<data>>), its operations (OP-4), and each setting of `@DbUnitConfig` (CF-2, CF-8).
 
 |PR-6
-|The released 3.5.0 behaviour of `DbUnitExtension` stays: a test under `@ExtendWith(DbUnitExtension.class)` that uses no dbUnit annotation runs the tester's own `onSetup()` and `onTearDown()`, with its dataset. Such a test gets no row count check and none of the connection warnings, as a test that `DatabaseTestCase` drives; when the row count check is on, dbUnit logs once in the JVM that the check does not run for it, and that the annotations or `runTest()` run it.
+|The released 3.5.0 behaviour of `DbUnitExtension` stays: a test under `@ExtendWith(DbUnitExtension.class)` that uses no dbUnit annotation runs the tester's own `onSetup()` and `onTearDown()`, with its dataset. Such a test gets no row count check and none of the connection warnings, as a test that `DatabaseTestCase` drives; when the `dbunit.rowCountCheck` system property turns the row count check on, dbUnit logs once in the JVM that the check does not run for it, and that the annotations or `runTest()` run it.
 |===
 
 [#constraints]
@@ -803,3 +803,4 @@ class ShopDbTestConfiguration
 * Messages that trace a declaration's path through composed annotations: the declaring class and the fix suffice (MS-1).
 * Running tests in parallel: `runTest()` does not support it (LC-8).
 * A row count check and the connection warnings for the 3.5.0 lifecycle: new behaviour on the released path, which 3.5.3 did not have, and a second row count mechanism beside the test case's; such a test gets the warning that a test `DatabaseTestCase` drives gets (PR-6).
+* A warning on the 3.5.0 lifecycle when only the tester's `DatabaseConfig` or its connection's turns the row count check on: dbUnit cannot read it there without a listener or a connection of its own on the released path, while the property, the switch for a whole run, can be read with neither (PR-6).

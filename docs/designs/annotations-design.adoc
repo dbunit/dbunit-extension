@@ -40,7 +40,7 @@ There is one binding. Spring tests run through the same `DbUnitExtension`, next 
 |Activation: `MissingDbUnitExtensionGuard`, public so that the annotations can name it. +
 Configuration: `AnnotatedTestConfiguration`, `AnnotationLookup`, `AnnotatedTestOptIn`, `DataSetPathsResolver`, `DataSetResourcePathResolver`, `MergedDbUnitConfig`, `DatabaseConfigPropertiesResolver`, `ReflectiveInstantiation`, `VerifyTableDefinitionResolver`, `VerifyTableDefinitionClasses`. +
 Resolution: `TesterFields`, `TestInstanceTesterResolver`. +
-Execution: `AnnotatedTestExecutor`, `TestCaseLifecycle`, `ClassicLifecycle`. +
+Execution: `AnnotatedTestExecutor`, `TestCaseLifecycle`. +
 Checks: `InjectedTestCaseDeclarationCheck`, `LifecycleMethodAnnotationCheck`, `DeclaredMethodsOfHierarchy`.
 
 |`org.dbunit.database.connection.internal`
@@ -328,13 +328,13 @@ The other public types:
 |`beforeTestExecution`
 |1. `ContextAnnotationLookup` and `AnnotatedTestConfiguration.from(lookup)` resolve the configuration: every path, verify table definitions class, and comparer, and every declaration check that needs no database (<<checks>>). +
 2. `TesterResolver` resolves the tester or the injected test case through `TestInstanceTesterResolver` (<<resolution>>). +
-3. `AnnotatedTestOptIn` decides between the annotation lifecycle and the 3.5.0 lifecycle (AC-1, AC-2), and `DbUnitExtension` keeps the test's `AnnotatedTestExecutor` in the test's store. For the 3.5.0 lifecycle, `ClassicLifecycle.before()` runs the tester's `onSetup()`, as 3.5.0 does, and, when the row count check is on, `RowCountCheckNotRunWarning` warns once in the JVM (PR-6, <<rowcount>>).
+3. `AnnotatedTestOptIn` decides between the annotation lifecycle and the 3.5.0 lifecycle (AC-1, AC-2). For the annotation lifecycle, `DbUnitExtension` keeps the test's `AnnotatedTestExecutor` in the test's store. For the 3.5.0 lifecycle it keeps the tester there, as `dbunit-3.5.3` does, has `RowCountCheckNotRunWarning` warn once in the JVM when the `dbunit.rowCountCheck` property turns the check on, and calls the tester's `onSetup()` (PR-6, <<rowcount>>).
 
 |`interceptTestMethod`, `interceptTestTemplateMethod`
 |For the annotation lifecycle, `AnnotatedTestExecutor` runs `TestCaseLifecycle` (<<drive>>): it prepares the test case, builds the verify array, and calls its `runTest(definitions, prepFiles, expectedFiles, steps)`, whose steps proceed with JUnit's invocation of the test method. `runTest()` takes its connection, the row count baseline, and the prep, runs the steps through `runTestSteps()`, then verifies, tears down, and checks the row counts (LC-7). After it returns, the failure for a collecting handler's differences (VE-7). For the 3.5.0 lifecycle the invocation proceeds unchanged.
 
 |`afterTestExecution`
-|For the 3.5.0 lifecycle, `ClassicLifecycle.after()` runs the tester's `onTearDown()` (PR-6).
+|For the 3.5.0 lifecycle, `DbUnitExtension` calls the stored tester's `onTearDown()`, as `dbunit-3.5.3` does (PR-6).
 |===
 
 `runTest()` handles a failure as for a test that calls it inside its method: after a failed prep the test method does not run, and the prep is cleaned up; after a failed test method `postTest(false)` skips the verification and still tears down and checks the row counts, and a failure of theirs is attached to the test's failure as suppressed (LC-3).
@@ -440,7 +440,7 @@ The check is `DefaultPrepAndExpectedTestCase`'s own (RC-1, PR-1): `RowCountCheck
 `RowCountBaselineTracker` resolves the check again from the connection's configuration for each test, so a test case shared by tests one after another has each test's settings. A `RowCountCheck` set with `setRowCountCheck()` is used as it is, except while the test case's `setDatabaseConfigProperties()` holds a row count setting: then the tracker resolves the check from the connection, with those settings, and keeps the set one for when they are put back (CF-10).
 On a row count failure in a table that the prep loaded, `DefaultPrepAndExpectedTestCase` adds the hints of RC-4 from its setup and teardown operations, next to RC-5's, so that `runTest()` gives them too.
 `MultiDataSourcePrepAndExpectedTestCase` adds to a data source's row count failure that reports rows removed the hint that a test that did not declare data for a data source may have left them, with the fix in both forms: an entry for the data source in `runTest()`'s map other than `PrepAndExpectedTestData.NONE`, and, with the annotations, a `@DbUnitPrep` that names it, so that its `runTest()` gives it too (RC-4, PR-1).
-The 3.5.0 lifecycle runs no check: when the check is on, `RowCountCheckNotRunWarning` says so once in the JVM, as for a test that `DatabaseTestCase` drives, and names `@DbUnitTest` and `runTest()` as the ways to have the test checked (PR-6).
+The 3.5.0 lifecycle runs no check: when the `dbunit.rowCountCheck` property turns the check on, `RowCountCheckNotRunWarning` says so once in the JVM, as for a test that `DatabaseTestCase` drives, and names `@DbUnitTest` and `runTest()` as the ways to have the test checked (PR-6). It reads the property through `RowCountCheckConfiguration` over a new `DatabaseConfig`, as this lifecycle holds no connection and the tester gives no `DatabaseConfig` without one; a check turned on only in the tester's `DatabaseConfig` or its connection's is not seen there.
 In a Spring test the check runs on the tester's connection inside the test transaction's window, as with `runTest()` (RC-5). Its failure's hint for a transaction that will roll back is `DefaultPrepAndExpectedTestCase`'s, from the Spring check of <<spring>> (`isActive()` and `isFlaggedForRollback()`) and the connection's autocommit, so that `runTest()` gives it too (RC-5).
 
 [#spring]
@@ -870,6 +870,8 @@ Each requirement ID and the section that meets it. The usage scenarios (SC) and 
 * Applying `@DbUnitConfig`'s settings inside `setUpDatabaseConfig()`, and failing an override that skips `super`: an override that calls `super` first and then sets a declared setting would win over the annotation with no message (CF-9).
 * `RowCountCheckOverride`, an enabled flag and patterns kept apart from `DatabaseConfig`: the row count settings reach the check as `DatabaseConfig` settings, under `-Ddbunit.rowCountCheck` (RC-1).
 * A row count check around the 3.5.0 lifecycle, with a listener wrapper around the tester's own, a rule for which connections to close, and a check for an overridden `onSetup()`: a second row count mechanism on the released path; the warning that a test `DatabaseTestCase` drives gets covers it (PR-6).
+* A listener of dbUnit's own on the tester, or a connection of its own, for the 3.5.0 lifecycle to read whether the tester's `DatabaseConfig` turns the row count check on: either changes the released path, so the warning reads the property (PR-6).
+* A class of its own for the 3.5.0 lifecycle: each of its steps would call one method of the tester, so `DbUnitExtension` makes the two calls as `dbunit-3.5.3` does, and `AnnotatedTestExecutor` runs only the annotation lifecycle.
 * japicmp excludes for the internal types: the `.internal` packages mark them (CP-2).
 * Field order as the order of several data sources: the Javadoc of `Class.getDeclaredFields` says the fields are "not sorted and are not in any particular order".
 * JUnit callbacks around the test method that call `configureTest()`, `preTest()`, and `postTest()`: an override of `runTest()` or `runTestSteps()` would never run.
