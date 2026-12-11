@@ -145,7 +145,7 @@ public class YamlProducer implements IDataSetProducer
      * so that loading {@link YamlProducer} does not itself need SnakeYAML and its constructor
      * can say what is missing.
      */
-    private static final class SnakeYamlDocument
+    private static class SnakeYamlDocument
     {
         private final RootRecordingConstructor _constructor;
         private final Yaml _yaml;

@@ -82,7 +82,7 @@ public class IsActualEqualToExpectedJsonValueComparer
      * Holds the shared mapper apart from the comparer, so that loading and initializing the
      * comparer does not itself need Jackson and its constructor can say what is missing.
      */
-    private static final class SharedMapper
+    private static class SharedMapper
     {
         private static final ObjectMapper INSTANCE = newMapper();
 
