@@ -214,7 +214,9 @@ public abstract class DatabaseTestCase implements InvocationInterceptor {
      * around the test body). A tear-down failure never replaces the given
      * testFailure; it is instead attached via {@link Throwable#addSuppressed}
      * so the original failure remains the one reported, with the tear-down
-     * failure still visible alongside it.
+     * failure still visible alongside it. A tear down that throws testFailure
+     * itself, such as a connection that throws its stored failure again,
+     * leaves testFailure as it is.
      *
      * @param testFailure
      *            The throwable already in flight from the test body, or
@@ -242,7 +244,9 @@ public abstract class DatabaseTestCase implements InvocationInterceptor {
                 tester = null;
             }
         } catch (final Throwable tearDownFailure) {
-            testFailure.addSuppressed(tearDownFailure);
+            if (tearDownFailure != testFailure) {
+                testFailure.addSuppressed(tearDownFailure);
+            }
         }
 
         throw testFailure;
