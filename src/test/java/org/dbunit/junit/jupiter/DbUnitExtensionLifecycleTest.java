@@ -37,6 +37,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.platform.testkit.engine.EngineTestKit;
 
 /**
@@ -83,6 +85,70 @@ class DbUnitExtensionLifecycleTest {
                 .as("The test method must not run and onTearDown() must still be called"
                         + " when onSetup() throws.")
                 .containsExactly("onTearDown");
+    }
+
+    @Test
+    void testBeforeAndAfterTestExecution_extensionRegisteredTwice_runsSetupAndTeardownOnce() {
+        RegisteredTwiceSample.CALL_LOG.clear();
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(RegisteredTwiceSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).succeeded(1));
+
+        assertThat(RegisteredTwiceSample.CALL_LOG)
+                .as("A test class that registers DbUnitExtension with @ExtendWith and with a"
+                        + " @RegisterExtension field must run onSetup() and onTearDown() once.")
+                .containsExactly("onSetup", "test", "onTearDown");
+    }
+
+    @Test
+    void testBeforeTestExecution_extensionRegisteredTwiceAndOnSetupFails_onTearDownCalledOnce() {
+        RegisteredTwiceFailingSetupSample.CALL_LOG.clear();
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(RegisteredTwiceFailingSetupSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).failed(1));
+
+        assertThat(RegisteredTwiceFailingSetupSample.CALL_LOG)
+                .as("When onSetup() throws, the test method must not run and onTearDown() must"
+                        + " run once, however many times the test class registers"
+                        + " DbUnitExtension.")
+                .containsExactly("onTearDown");
+    }
+
+    @Test
+    void testAfterTestExecution_closeableTester_isClosedOnceAfterTheTearDown() {
+        CloseableTesterSample.CALL_LOG.clear();
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(CloseableTesterSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).succeeded(1));
+
+        assertThat(CloseableTesterSample.CALL_LOG)
+                .as("JUnit must close a tester that can be closed after the tear down.")
+                .containsExactly("onSetup", "test", "onTearDown", "close");
+    }
+
+    @Test
+    void testAfterTestExecution_closeableTesterAndExtensionRegisteredTwice_isClosedOnceAfterTheTearDown() {
+        RegisteredTwiceCloseableTesterSample.CALL_LOG.clear();
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(RegisteredTwiceCloseableTesterSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).succeeded(1));
+
+        assertThat(RegisteredTwiceCloseableTesterSample.CALL_LOG)
+                .as("JUnit must close a tester that can be closed once, after the one tear down,"
+                        + " however many times the test class registers DbUnitExtension.")
+                .containsExactly("onSetup", "test", "onTearDown", "close");
     }
 
     /**
@@ -146,6 +212,100 @@ class DbUnitExtensionLifecycleTest {
         void testThatNeverRuns() {
             CALL_LOG.add("test");
             fail("test method must not run when onSetup() throws");
+        }
+    }
+
+    /**
+     * Sample test class that registers {@link DbUnitExtension} twice, with {@code @ExtendWith}
+     * and with a {@code @RegisterExtension} field, so JUnit Jupiter calls two instances of it.
+     */
+    @ExtendWith(DbUnitExtension.class)
+    static class RegisteredTwiceSample {
+        static final List<String> CALL_LOG = Collections.synchronizedList(new ArrayList<>());
+
+        @RegisterExtension
+        static DbUnitExtension dbUnitExtension = new DbUnitExtension();
+
+        IDatabaseTester databaseTester = new CallLoggingTester(CALL_LOG);
+
+        @Test
+        void testRunsOnce() {
+            CALL_LOG.add("test");
+        }
+    }
+
+    /**
+     * Sample test class that registers {@link DbUnitExtension} twice and whose
+     * {@link IDatabaseTester} fails during {@code onSetup()}.
+     */
+    @ExtendWith(DbUnitExtension.class)
+    static class RegisteredTwiceFailingSetupSample {
+        static final List<String> CALL_LOG = Collections.synchronizedList(new ArrayList<>());
+
+        @RegisterExtension
+        static DbUnitExtension dbUnitExtension = new DbUnitExtension();
+
+        IDatabaseTester databaseTester = new CallLoggingTester(CALL_LOG, true);
+
+        @Test
+        void testThatNeverRuns() {
+            CALL_LOG.add("test");
+            fail("test method must not run when onSetup() throws");
+        }
+    }
+
+    /**
+     * Sample test class whose {@link IDatabaseTester} can be closed.
+     */
+    @ExtendWith(DbUnitExtension.class)
+    static class CloseableTesterSample {
+        static final List<String> CALL_LOG = Collections.synchronizedList(new ArrayList<>());
+
+        IDatabaseTester databaseTester = new CloseableCallLoggingTester(CALL_LOG);
+
+        @Test
+        void testRunsOnce() {
+            CALL_LOG.add("test");
+        }
+    }
+
+    /**
+     * Sample test class that registers {@link DbUnitExtension} twice and whose
+     * {@link IDatabaseTester} can be closed.
+     */
+    @ExtendWith(DbUnitExtension.class)
+    static class RegisteredTwiceCloseableTesterSample {
+        static final List<String> CALL_LOG = Collections.synchronizedList(new ArrayList<>());
+
+        @RegisterExtension
+        static DbUnitExtension dbUnitExtension = new DbUnitExtension();
+
+        IDatabaseTester databaseTester = new CloseableCallLoggingTester(CALL_LOG);
+
+        @Test
+        void testRunsOnce() {
+            CALL_LOG.add("test");
+        }
+    }
+
+    /**
+     * A tester that JUnit closes with the store that holds it. It implements the deprecated
+     * {@code CloseableResource}, because JUnit 5.7, the oldest version that the extension
+     * supports, does not close an {@link AutoCloseable}.
+     */
+    @SuppressWarnings("deprecation")
+    private static class CloseableCallLoggingTester extends CallLoggingTester
+            implements ExtensionContext.Store.CloseableResource {
+        private final List<String> callLog;
+
+        CloseableCallLoggingTester(final List<String> callLog) {
+            super(callLog);
+            this.callLog = callLog;
+        }
+
+        @Override
+        public void close() {
+            callLog.add("close");
         }
     }
 

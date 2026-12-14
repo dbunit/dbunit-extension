@@ -139,6 +139,9 @@
       <action dev="jeffjensen" type="fix" issue="1071" system="github" due-to="jeffjensen">
           Fix DefaultPrepAndExpectedTestCase not using a column value comparer whose key names its column in another case, such as created for a CREATED column, so the default comparer compared that column instead and failed, while the column names of the exclude and include filters match without regard to case. A key now matches its column without regard to case, and two keys that differ only in case, which name the same column, are rejected with an IllegalArgumentException instead of one of them being ignored.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1072" system="github" due-to="jeffjensen">
+          Fix DbUnitExtension running the setup and teardown twice for a test class that registers it twice, such as with @ExtendWith and with a @RegisterExtension field: JUnit Jupiter calls every registered instance, and each one called onSetup() before the test method and onTearDown() after it. The instances now share the tester the first one stored for the test, so onSetup() and onTearDown() run once per test.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

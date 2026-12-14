@@ -37,7 +37,9 @@ class AccountRepositoryTest
 `@BeforeEach` methods still run first — configure the dataset and any
 operation overrides there. The extension then calls `onSetup()` immediately
 before the test method and `onTearDown()` immediately after it, even if the
-test method fails or `onSetup()` itself throws.
+test method fails or `onSetup()` itself throws. A test class that registers
+the extension twice, such as with `@ExtendWith` and with a `@RegisterExtension`
+field, still gets one `onSetup()` and one `onTearDown()` per test.
 
 == Field Discovery
 
