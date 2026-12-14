@@ -142,6 +142,9 @@
       <action dev="jeffjensen" type="fix" issue="1072" system="github" due-to="jeffjensen">
           Fix DbUnitExtension running the setup and teardown twice for a test class that registers it twice, such as with @ExtendWith and with a @RegisterExtension field: JUnit Jupiter calls every registered instance, and each one called onSetup() before the test method and onTearDown() after it. The instances now share the tester the first one stored for the test, so onSetup() and onTearDown() run once per test.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1069" system="github" due-to="jeffjensen">
+          Fix TimestampDataType writing a timestamp value with an offset, such as 2024-03-01 10:00:00.0 +0530, in GMT when the JVM's default locale has digits of its own, such as ar-EG or fa-IR. It built the time zone id of the offset with that locale's digits, which TimeZone.getTimeZone() does not recognize, so a TIMESTAMP column stored 04:30 instead of 10:00, and a TIMESTAMP WITH TIME ZONE column got the value without its offset. The id is now built with ASCII digits in every locale.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

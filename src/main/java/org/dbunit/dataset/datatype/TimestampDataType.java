@@ -33,6 +33,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.Calendar;
+import java.util.Locale;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -382,8 +383,10 @@ public class TimestampDataType extends AbstractDataType
         final String sign = zoneValue.substring(0, 1);
         final int hours = Integer.parseInt(zoneValue.substring(1, 3));
         final int minutes = Integer.parseInt(zoneValue.substring(3, 5));
-        final String timezoneId =
-                String.format("GMT%s%02d:%02d", sign, hours, minutes);
+        // ASCII digits in any default locale: TimeZone.getTimeZone() returns GMT
+        // for an id it does not recognize, such as one with Arabic-Indic digits
+        final String timezoneId = String.format(Locale.ENGLISH, "GMT%s%02d:%02d",
+                sign, hours, minutes);
         final TimeZone timeZone = TimeZone.getTimeZone(timezoneId);
         final Calendar cal = Calendar.getInstance(timeZone);
         return cal;

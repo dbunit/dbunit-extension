@@ -46,6 +46,7 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
+import java.util.Locale;
 import java.util.TimeZone;
 
 import org.dbunit.DefaultTimeZone;
@@ -891,6 +892,62 @@ class TimestampDataTypeTest extends AbstractDataTypeTest
         assertThat(calCaptor.getValue().getTimeZone().getRawOffset())
                 .as("calendar timezone raw offset for GMT+05:30.")
                 .isEqualTo((5 * 60 + 30) * 60 * 1000);
+    }
+
+    @Test
+    void testSetSqlValue_withOffsetStringInLocaleWithOwnDigits_callsSetTimestampWithMatchingCalendar()
+            throws TypeCastException, SQLException
+    {
+        final ArgumentCaptor<Calendar> calCaptor =
+                ArgumentCaptor.forClass(Calendar.class);
+        // ar-EG formats numbers with Arabic-Indic digits, which no time zone id has
+        final Locale original = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
+        try
+        {
+            new TimestampDataType().setSqlValue("2024-03-01 10:00:00.0 +0530", 1,
+                    mockedStatement);
+        } finally
+        {
+            Locale.setDefault(Locale.Category.FORMAT, original);
+        }
+
+        verify(mockedStatement).setTimestamp(eq(1), any(Timestamp.class),
+                calCaptor.capture());
+        assertThat(calCaptor.getValue().getTimeZone().getRawOffset())
+                .as("The calendar must have the value's offset, GMT+05:30, in a locale with"
+                        + " digits of its own too, not GMT.")
+                .isEqualTo((5 * 60 + 30) * 60 * 1000);
+    }
+
+    @Test
+    void testSetSqlValue_withOffsetStringInLocaleWithOwnDigitsAndTimestampWithTimeZoneColumn_callsSetObjectWithThatOffset()
+            throws TypeCastException, SQLException
+    {
+        when(mockedStatement.getParameterMetaData())
+                .thenReturn(mockedParameterMetaData);
+        when(mockedParameterMetaData.getParameterType(1))
+                .thenReturn(Types.TIMESTAMP_WITH_TIMEZONE);
+        final ArgumentCaptor<OffsetDateTime> odtCaptor =
+                ArgumentCaptor.forClass(OffsetDateTime.class);
+        final Locale original = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
+        try
+        {
+            new TimestampDataType().setSqlValue("2024-03-01 10:00:00.0 +0530", 1,
+                    mockedStatement);
+        } finally
+        {
+            Locale.setDefault(Locale.Category.FORMAT, original);
+        }
+
+        verify(mockedStatement).setObject(eq(1), odtCaptor.capture());
+        // AssertJ compares OffsetDateTime values by instant, which GMT shares, so compare the
+        // text, which holds the offset
+        assertThat(odtCaptor.getValue())
+                .as("A TIMESTAMP WITH TIME ZONE column must receive the value in its own offset"
+                        + " in a locale with digits of its own too, not in GMT.")
+                .hasToString("2024-03-01T10:00+05:30");
     }
 
     @Test
