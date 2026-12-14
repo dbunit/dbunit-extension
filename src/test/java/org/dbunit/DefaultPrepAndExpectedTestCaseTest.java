@@ -2,6 +2,7 @@ package org.dbunit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
@@ -50,6 +51,8 @@ class DefaultPrepAndExpectedTestCaseTest
             "/xml/flatXmlDataSetTest.xml";
     private static final String EXP_DATA_FILE_NAME =
             "/xml/flatXmlDataSetTest.xml";
+    private static final String MISSING_DATA_FILE_NAME =
+            "/xml/noSuchDataSetFile.xml";
 
     private final DataFileLoader dataFileLoader = new FlatXmlDataFileLoader();
     private IDatabaseTester databaseTester;
@@ -98,6 +101,351 @@ class DefaultPrepAndExpectedTestCaseTest
         // runs (#800, #825)
         connection.setExpectedCloseCalls(0);
         connection.verify();
+    }
+
+    @Test
+    void testConfigureTest_expectedFileMissing_releasesTheConnectionItAcquired() throws Exception
+    {
+        final VerifyTableDefinition[] tables = {};
+        final String[] prepDataFiles = {PREP_DATA_FILE_NAME};
+        final String[] missingExpectedDataFiles = {MISSING_DATA_FILE_NAME};
+
+        assertThatThrownBy(
+                () -> tc.configureTest(tables, prepDataFiles, missingExpectedDataFiles))
+                        .as("A missing expected data file must fail configureTest().")
+                        .isInstanceOf(DatabaseUnitRuntimeException.class);
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // the case sensitivity lookup acquired the shared connection, and a caller that runs no
+        // postTest() after a failed configureTest() would have nothing else release it
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+    }
+
+    @Test
+    void testConfigureTest_expectedFileMissingAfterEarlierSuccess_clearsPerTestState()
+            throws Exception
+    {
+        final VerifyTableDefinition[] firstTestTables =
+                {new VerifyTableDefinition("TEST_TABLE", new String[] {})};
+        tc.configureTest(firstTestTables, new String[] {PREP_DATA_FILE_NAME},
+                new String[] {EXP_DATA_FILE_NAME});
+
+        assertThatThrownBy(() -> tc.configureTest(new VerifyTableDefinition[] {},
+                new String[] {PREP_DATA_FILE_NAME}, new String[] {MISSING_DATA_FILE_NAME}))
+                        .as("A missing expected data file must fail configureTest().")
+                        .isInstanceOf(DatabaseUnitRuntimeException.class);
+
+        Assertion.assertEquals(new DefaultDataSet(), tc.getPrepDataset());
+        Assertion.assertEquals(new DefaultDataSet(), tc.getExpectedDataset());
+        assertThat(tc.getVerifyTableDefs())
+                .as("A failed configureTest() must not leave the new prep data paired with the"
+                        + " previous test's expected data and verify definitions, because a"
+                        + " cleanupData() that follows would clean the wrong tables.")
+                .isEmpty();
+    }
+
+    @Test
+    void testConfigureTest_connectionAcquiredByEarlierStepAndExpectedFileMissing_leavesItOpen()
+            throws Exception
+    {
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {PREP_DATA_FILE_NAME},
+                new String[] {EXP_DATA_FILE_NAME});
+
+        assertThatThrownBy(() -> tc.configureTest(new VerifyTableDefinition[] {},
+                new String[] {PREP_DATA_FILE_NAME}, new String[] {MISSING_DATA_FILE_NAME}))
+                        .as("A missing expected data file must fail configureTest().")
+                        .isInstanceOf(DatabaseUnitRuntimeException.class);
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        // the first configureTest() acquired the connection for the rest of the lifecycle, so the
+        // failed call did not acquire it and must leave it for cleanupData() to release
+        connection.setExpectedCloseCalls(0);
+        connection.verify();
+    }
+
+    @Test
+    void testPostTest_expectedFileMissingAndFixedConnection_namesTheLoadFailure() throws Exception
+    {
+        databaseTester.setTearDownOperation(new DatabaseOperation()
+        {
+            @Override
+            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+            {
+                // fails on a closed connection, as an operation that runs a statement does
+                final MockDatabaseConnection mockDatabaseConnection =
+                        (MockDatabaseConnection) connection;
+                mockDatabaseConnection.setExpectedCloseCalls(0);
+                mockDatabaseConnection.verify();
+            }
+        });
+
+        assertThatThrownBy(() -> {
+            try
+            {
+                tc.preTest(new VerifyTableDefinition[] {}, new String[] {PREP_DATA_FILE_NAME},
+                        new String[] {MISSING_DATA_FILE_NAME});
+            } finally
+            {
+                tc.postTest();
+            }
+        }).as("The failure that reaches the test must name the load failure, not the tear down.")
+                .isExactlyInstanceOf(DatabaseUnitRuntimeException.class)
+                .hasMessageContaining("configureTest() failed, so verifyData() has nothing to verify")
+                .hasMessageContaining(MISSING_DATA_FILE_NAME);
+    }
+
+    @Test
+    void testRunTest_expectedFileMissing_acquiresOneConnection() throws Exception
+    {
+        final IDatabaseTester spiedTester = Mockito.spy(databaseTester);
+        final DefaultPrepAndExpectedTestCase testCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, spiedTester);
+
+        assertThatThrownBy(() -> testCase.runTest(new VerifyTableDefinition[] {},
+                new String[] {PREP_DATA_FILE_NAME}, new String[] {MISSING_DATA_FILE_NAME},
+                () -> null)).as("A missing expected data file must fail the test.")
+                        .isInstanceOf(DatabaseUnitRuntimeException.class);
+
+        // nothing was set up for the test, so its clean up must not acquire another connection
+        // after the failed configureTest() released the first one
+        Mockito.verify(spiedTester, Mockito.times(1)).getConnection();
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+    }
+
+    @Test
+    void testRunTest_expectedFileMissingAndConnectionLeftOpen_keepsTheConnection()
+            throws Exception
+    {
+        final IDatabaseTester spiedTester = Mockito.spy(databaseTester);
+        final DefaultPrepAndExpectedTestCase keepingTestCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, spiedTester, false);
+
+        assertThatThrownBy(() -> keepingTestCase.runTest(new VerifyTableDefinition[] {},
+                new String[] {PREP_DATA_FILE_NAME}, new String[] {MISSING_DATA_FILE_NAME},
+                () -> null)).as("A missing expected data file must fail the test.")
+                        .isInstanceOf(DatabaseUnitRuntimeException.class);
+        keepingTestCase.runTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {},
+                () -> null);
+
+        // a connection that is to be left open must be kept after a failed load and reused,
+        // because a forgotten one stays open with nothing to close it
+        Mockito.verify(spiedTester, Mockito.times(1)).getConnection();
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(0);
+        connection.verify();
+    }
+
+    @Test
+    void testVerifyData_configuredWithSettersAfterAFailedConfigureTest_verifiesTheTable()
+            throws Exception
+    {
+        assertThatThrownBy(() -> tc.configureTest(new VerifyTableDefinition[] {},
+                new String[] {PREP_DATA_FILE_NAME}, new String[] {MISSING_DATA_FILE_NAME}))
+                        .as("A missing expected data file must fail configureTest().")
+                        .isInstanceOf(DatabaseUnitRuntimeException.class);
+        final Column[] columns = {new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable expectedTable = new DefaultTable("ACCOUNT", columns);
+        expectedTable.addRow(new Object[] {"expected"});
+        final DefaultTable actualTable = new DefaultTable("ACCOUNT", columns);
+        actualTable.addRow(new Object[] {"actual"});
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setupDataSet(actualTable);
+
+        tc.setExpectedDs(new DefaultDataSet(expectedTable));
+        tc.setVerifyTableDefs(new VerifyTableDefinition[] {
+                new VerifyTableDefinition("ACCOUNT", new String[] {})});
+
+        assertThatThrownBy(() -> tc.verifyData())
+                .as("Verify definitions set after a failed configureTest() must be verified, not"
+                        + " skipped as if nothing were configured.")
+                .isInstanceOf(DbComparisonFailure.class);
+    }
+
+    @Test
+    void testVerifyData_configureTestFailed_failsAndNamesTheLoadFailure() throws Exception
+    {
+        failConfigureTest(tc);
+
+        assertThatThrownBy(() -> tc.verifyData())
+                .as("A verifyData() with nothing to verify after a failed configureTest() must fail,"
+                        + " not pass.")
+                .isExactlyInstanceOf(DatabaseUnitRuntimeException.class)
+                .hasMessageContaining(MISSING_DATA_FILE_NAME);
+    }
+
+    @Test
+    void testVerifyData_configureTestFailedAndConnectionLeftOpen_failsAndNamesTheLoadFailure()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase keepingTestCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester, false);
+        failConfigureTest(keepingTestCase);
+
+        assertThatThrownBy(() -> keepingTestCase.verifyData())
+                .as("A verifyData() with nothing to verify must fail with a connection that is left"
+                        + " open too, not pass.")
+                .isExactlyInstanceOf(DatabaseUnitRuntimeException.class)
+                .hasMessageContaining(MISSING_DATA_FILE_NAME);
+    }
+
+    @Test
+    void testVerifyData_configureTestFailed_failureDoesNotReferToTheLoadFailure() throws Exception
+    {
+        final Throwable loadFailure = failConfigureTest(tc);
+
+        final Throwable verifyFailure = catchThrowable(() -> tc.verifyData());
+
+        assertThat(verifyFailure)
+                .as("A verifyData() with nothing to verify after a failed configureTest() must fail.")
+                .isNotNull();
+        for (Throwable t = verifyFailure; t != null; t = t.getCause())
+        {
+            assertThat(t)
+                    .as("A failure that refers to the load failure makes a cycle when JUnit adds it"
+                            + " there as suppressed.")
+                    .isNotSameAs(loadFailure);
+            assertThat(t.getSuppressed())
+                    .as("A failure that suppresses the load failure makes a cycle when JUnit adds it"
+                            + " there as suppressed.")
+                    .doesNotContain(loadFailure);
+        }
+    }
+
+    @Test
+    void testPostTest_testerCannotConnect_fails() throws Exception
+    {
+        final IDatabaseTester unreachableTester = Mockito.spy(databaseTester);
+        final Exception networkFailure = new Exception("No route to host.");
+        Mockito.doThrow(new DatabaseUnitException("Connection refused.", networkFailure))
+                .when(unreachableTester).getConnection();
+        final DefaultPrepAndExpectedTestCase testCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, unreachableTester);
+        assertThatThrownBy(() -> testCase.preTest(new VerifyTableDefinition[] {},
+                new String[] {PREP_DATA_FILE_NAME}, new String[] {EXP_DATA_FILE_NAME}))
+                        .as("A tester that cannot connect must fail preTest().")
+                        .isInstanceOf(DatabaseUnitException.class);
+
+        final Throwable failure = catchThrowable(() -> testCase.postTest());
+
+        assertThat(failure)
+                .as("A test that caught the failure of preTest() must not pass on a database that it"
+                        + " never reached.")
+                .isExactlyInstanceOf(DatabaseUnitRuntimeException.class)
+                .hasMessageContaining("Connection refused.");
+        assertThat(failure.getCause())
+                .as("The failure must keep the cause of the failure of preTest().")
+                .isSameAs(networkFailure);
+    }
+
+    @Test
+    void testCleanupData_prepDsSetAfterAFailedConfigureTest_cleansItsTables() throws Exception
+    {
+        final StringBuilder cleanedTableNames = new StringBuilder();
+        databaseTester.setTearDownOperation(new DatabaseOperation()
+        {
+            @Override
+            public void execute(final IDatabaseConnection connection, final IDataSet dataSet)
+                    throws DatabaseUnitException
+            {
+                cleanedTableNames.append(String.join(",", dataSet.getTableNames()));
+            }
+        });
+        failConfigureTest(tc);
+
+        tc.setPrepDs(new DefaultDataSet(new DefaultTable("ACCOUNT")));
+        tc.cleanupData();
+
+        assertThat(cleanedTableNames.toString())
+                .as("Prep data set after a failed configureTest() must be cleaned up.")
+                .isEqualTo("ACCOUNT");
+    }
+
+    @Test
+    void testVerifyData_onlyExpectedDsSetAfterAFailedConfigureTest_failsForTheMissingDefinition()
+            throws Exception
+    {
+        failConfigureTest(tc);
+
+        tc.setExpectedDs(new DefaultDataSet(new DefaultTable("ACCOUNT")));
+
+        assertThatThrownBy(() -> tc.verifyData())
+                .as("Expected data without a verify definition must fail, not be skipped.")
+                .isExactlyInstanceOf(DataSetException.class);
+    }
+
+    @Test
+    void testVerifyData_onlyVerifyTableDefsSetAfterAFailedConfigureTest_failsForTheMissingExpectedTable()
+            throws Exception
+    {
+        failConfigureTest(tc);
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setupDataSet(new DefaultTable("ACCOUNT"));
+
+        tc.setVerifyTableDefs(new VerifyTableDefinition[] {
+                new VerifyTableDefinition("ACCOUNT", new String[] {})});
+
+        assertThatThrownBy(() -> tc.verifyData())
+                .as("A verify definition without expected data must fail, not be skipped.")
+                .isExactlyInstanceOf(DataSetException.class);
+    }
+
+    @Test
+    void testCleanupData_connectionAcquiredByEarlierStepAndConfigureTestFailed_closesIt()
+            throws Exception
+    {
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        failConfigureTest(tc);
+
+        tc.cleanupData();
+
+        // the failed configureTest() leaves a connection that it did not acquire to cleanupData()
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+    }
+
+    @Test
+    void testVerifyData_configureTestWorkedAfterAFailedOne_verifiesTheTable() throws Exception
+    {
+        failConfigureTest(tc);
+        final String expectedFileName = "/xml/flatXmlCompositeDataSetTestPart1.xml";
+        final ITable expectedTable = dataFileLoader.load(expectedFileName).getTable("TEST_TABLE");
+        final DefaultTable emptyTable = new DefaultTable(expectedTable.getTableMetaData());
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setupDataSet(emptyTable);
+
+        tc.configureTest(
+                new VerifyTableDefinition[] {
+                        new VerifyTableDefinition("TEST_TABLE", new String[] {})},
+                new String[] {}, new String[] {expectedFileName});
+
+        assertThatThrownBy(() -> tc.verifyData())
+                .as("A configureTest() that worked must end the state of the failed one before it.")
+                .isInstanceOf(DbComparisonFailure.class);
+    }
+
+    @Test
+    void testConfigureTest_nullArguments_configuresEmptyState() throws Exception
+    {
+        tc.configureTest(null, null, null);
+
+        Assertion.assertEquals(new DefaultDataSet(), tc.getPrepDataset());
+        Assertion.assertEquals(new DefaultDataSet(), tc.getExpectedDataset());
+        assertThat(tc.getVerifyTableDefs())
+                .as("Null verify table definitions mean none to verify, not a null that fails"
+                        + " later with a NullPointerException.")
+                .isEmpty();
     }
 
     @Test
@@ -1104,6 +1452,19 @@ class DefaultPrepAndExpectedTestCaseTest
     {
         final IDatabaseConnection databaseConnection = makeDatabaseConnection();
         return new DefaultDatabaseTester(databaseConnection);
+    }
+
+    /**
+     * Makes {@code configureTest()} fail on a missing expected data file, and returns its failure.
+     */
+    private static Throwable failConfigureTest(final DefaultPrepAndExpectedTestCase testCase)
+    {
+        final Throwable failure =
+                catchThrowable(() -> testCase.configureTest(new VerifyTableDefinition[] {},
+                        new String[] {PREP_DATA_FILE_NAME}, new String[] {MISSING_DATA_FILE_NAME}));
+        assertThat(failure).as("A missing expected data file must fail configureTest().")
+                .isInstanceOf(DatabaseUnitRuntimeException.class);
+        return failure;
     }
 
     protected IDatabaseConnection makeDatabaseConnection() throws Exception

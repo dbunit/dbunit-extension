@@ -126,6 +126,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     private VerifyTableDefinition[] verifyTableDefs = {};
 
     /**
+     * The failure of the last configureTest(), until a setter or a later
+     * configureTest() sets test data; null when there is none.
+     *
+     * @since 3.5.4
+     */
+    private Throwable configureTestFailure;
+
+    /**
      * Connection shared by setupData()/verifyData()/cleanupData() for one
      * test's lifecycle instead of each acquiring (and often closing) its own;
      * acquired lazily on first use, closed once by cleanupData().
@@ -251,6 +259,17 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * Executes against the connection shared with setupData(), verifyData()
      * and cleanupData() for this test's lifecycle rather than a fresh one,
      * and leaves it open; cleanupData() closes it. See #800.
+     * <p>
+     * A null argument means none. When this fails, for example because a data
+     * file is missing or invalid, this instance is left with no prep data,
+     * expected data, or verify table definitions, so a cleanupData() that
+     * follows cleans nothing left over from an earlier test. The shared
+     * connection it acquired is released too. A verifyData() that follows fails
+     * and names this failure, and a cleanupData() that follows does nothing
+     * without a connection, rather than acquire another one. A connection that
+     * an earlier lifecycle step had already acquired is left for cleanupData()
+     * to release, and one that this instance leaves open for another owner is
+     * kept for the steps that follow.
      */
     @Override
     public void configureTest(
@@ -260,18 +279,59 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     {
         log.debug("configureTest: saving instance variables");
 
-        final boolean isCaseSensitiveTableNames = lookupFeatureValue(
-                DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES);
-        log.debug("configureTest: using case sensitive table names={}",
-                isCaseSensitiveTableNames);
-        this.cachedIsCaseSensitiveTableNames = isCaseSensitiveTableNames;
+        final boolean acquiredConnectionHere = connection == null;
+        try
+        {
+            final boolean isCaseSensitiveTableNames = lookupFeatureValue(
+                    DatabaseConfig.FEATURE_CASE_SENSITIVE_TABLE_NAMES);
+            log.debug("configureTest: using case sensitive table names={}",
+                    isCaseSensitiveTableNames);
 
-        this.prepDataSet = makeCompositeDataSet(prepDataFiles, "prep",
-                isCaseSensitiveTableNames);
-        this.expectedDataSet = makeCompositeDataSet(expectedDataFiles,
-                "expected", isCaseSensitiveTableNames);
+            final IDataSet newPrepDataSet = makeCompositeDataSet(prepDataFiles,
+                    "prep", isCaseSensitiveTableNames);
+            final IDataSet newExpectedDataSet = makeCompositeDataSet(
+                    expectedDataFiles, "expected", isCaseSensitiveTableNames);
 
-        this.verifyTableDefs = verifyTableDefinitions;
+            this.cachedIsCaseSensitiveTableNames = isCaseSensitiveTableNames;
+            this.prepDataSet = newPrepDataSet;
+            this.expectedDataSet = newExpectedDataSet;
+            this.verifyTableDefs = verifyTableDefinitions == null
+                    ? new VerifyTableDefinition[0]
+                    : verifyTableDefinitions;
+            this.configureTestFailure = null;
+        } catch (final Throwable t)
+        {
+            clearPerTestData();
+            configureTestFailure = t;
+            if (acquiredConnectionHere && closeConnectionAfterTest)
+            {
+                closeReusableConnectionSuppressing(t);
+            }
+            throw t;
+        }
+    }
+
+    /**
+     * Returns whether the last configureTest() failed and left neither test
+     * data nor a connection behind, so that cleanupData() has nothing to do. It
+     * would otherwise acquire another connection, and a failure of its own could
+     * hide the one of configureTest().
+     */
+    private boolean hasNothingConfigured()
+    {
+        return configureTestFailure != null && connection == null;
+    }
+
+    /**
+     * Empties the per-test data, so that a cleanupData() following a failed
+     * configureTest() runs against nothing rather than against a mix of the
+     * new prep data and the previous test's expected data.
+     */
+    private void clearPerTestData()
+    {
+        this.prepDataSet = new DefaultDataSet();
+        this.expectedDataSet = new DefaultDataSet();
+        this.verifyTableDefs = new VerifyTableDefinition[0];
     }
 
     private boolean lookupFeatureValue(final String featureName)
@@ -668,6 +728,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * {@inheritDoc}
      * <p>
+     * Does nothing after a configureTest() that failed and left no shared
+     * connection, as nothing was set up, so a tear down operation that ignores
+     * its dataset does not run then either. A setter that gives the test new
+     * data or definitions ends that state.
+     * <p>
      * Runs the tear down operation against the connection shared with
      * setupData() and verifyData() for this test's lifecycle, then closes it.
      * See #800.
@@ -675,6 +740,12 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     @Override
     public void cleanupData() throws Exception
     {
+        if (hasNothingConfigured())
+        {
+            log.debug("cleanupData: configureTest() failed, so nothing to clean up");
+            return;
+        }
+
         try
         {
             final boolean isCaseSensitiveTableNames;
@@ -784,6 +855,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@inheritDoc} Uses the connection from the provided databaseTester,
      * shared with setupData() and cleanupData() for this test's lifecycle.
      * Left open on return; cleanupData() closes it. See #800.
+     * <p>
+     * Fails after a configureTest() that failed, with a message that names that
+     * failure, as there is nothing to verify. A setter that gives the test new
+     * data or definitions ends that state.
      */
     @Override
     public void verifyData() throws Exception
@@ -791,6 +866,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         if (databaseTester == null)
         {
             throw new IllegalStateException(DATABASE_TESTER_IS_NULL_MSG);
+        }
+
+        if (configureTestFailure != null)
+        {
+            throw nothingToVerify(configureTestFailure);
         }
 
         final IDatabaseConnection reusableConnection = getReusableConnection();
@@ -824,6 +904,24 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             log.error("verifyData: Exception:", e);
             throw e;
         }
+    }
+
+    /**
+     * Makes the failure of a verifyData() that follows a failed configureTest().
+     * It has the stack trace and the cause of the given failure but does not
+     * refer to it. A caller, such as JUnit, may add the result to that failure
+     * as suppressed, and some loggers overflow the stack on such a cycle.
+     */
+    private static DatabaseUnitRuntimeException nothingToVerify(
+            final Throwable configureTestFailure)
+    {
+        final DatabaseUnitRuntimeException failure =
+                new DatabaseUnitRuntimeException(
+                        "configureTest() failed, so verifyData() has nothing to verify: "
+                                + configureTestFailure,
+                        configureTestFailure.getCause());
+        failure.setStackTrace(configureTestFailure.getStackTrace());
+        return failure;
     }
 
     /**
@@ -1322,7 +1420,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * Make a <code>IDataSet</code> from the specified files.
      *
      * @param dataFiles
-     *            Represents the array of dbUnit data files.
+     *            Represents the array of dbUnit data files; null is treated as
+     *            none.
      * @param dataFilesName
      *            Concept name of the data files, e.g. prep, expected.
      * @param isCaseSensitiveTableNames
@@ -1341,7 +1440,18 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                     "dataFileLoader is null; must configure or set it first");
         }
 
-        final int count = dataFiles.length;
+        final String[] files;
+        if (dataFiles == null)
+        {
+            log.debug("makeCompositeDataSet: {} dataFiles is null, using none",
+                    dataFilesName);
+            files = new String[0];
+        } else
+        {
+            files = dataFiles;
+        }
+
+        final int count = files.length;
         log.debug("makeCompositeDataSet: {} dataFiles count={}", dataFilesName,
                 count);
         if (count == 0)
@@ -1353,7 +1463,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         final List<IDataSet> list = new ArrayList<>();
         for (int i = 0; i < count; i++)
         {
-            final IDataSet ds = dataFileLoader.load(dataFiles[i]);
+            final IDataSet ds = dataFileLoader.load(files[i]);
             list.add(ds);
         }
 
@@ -1532,6 +1642,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     public void setPrepDs(final IDataSet prepDataSet)
     {
         this.prepDataSet = prepDataSet;
+        this.configureTestFailure = null;
     }
 
     /**
@@ -1545,6 +1656,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     public void setExpectedDs(final IDataSet expectedDataSet)
     {
         this.expectedDataSet = expectedDataSet;
+        this.configureTestFailure = null;
     }
 
     /**
@@ -1571,6 +1683,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             final VerifyTableDefinition[] verifyTableDefs)
     {
         this.verifyTableDefs = verifyTableDefs;
+        this.configureTestFailure = null;
     }
 
     /**
