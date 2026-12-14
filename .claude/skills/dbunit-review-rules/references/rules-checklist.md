@@ -20,17 +20,20 @@ Levels: **ERROR** breaks a written rule. **WARN** is a heuristic hit: read the l
 * A `feat` or `fix` commit that changes `src/main/java` with no test change [no-test-change, WARN].
 * A `changes.xml` action added for an issue that the commit's `Refs:` does not name [changes-xml-without-refs, WARN]. An action the same commit removes elsewhere counts as moved, not added, as when a release prep moves actions into the new release.
 * A `feat` or `fix` commit with `Refs: <n>` that changes `src/main/java` while `changes.xml` has no action for `<n>` [refs-without-changes-xml, WARN].
+* A commit whose author is an AI agent [author-ai]: the person who runs the agent is the author, and the agent goes in a `Co-Authored-By:` trailer.
+* A commit whose author is a bot (`dependabot[bot]`, `github-actions[bot]`) keeps the message its generator writes: the script skips the message rules for it.
 * Judgement: one topic per commit; docs, tests and `changes.xml` in the commit of the change they belong to; a change to unmerged code is a `fixup!` or `amend!` of the commit that introduced it; contributor and bot commits keep their author.
 * Each commit compiles on its own, as a rebase merge keeps every commit: `.claude/skills/dbunit-review-commits-squash/scripts/compile_changed.sh`.
 
 ## changes.xml (CLAUDE.md "dbUnit Organization")
 
 For each action the range adds or rewords:
-* `dev`, `type`, `issue`, `system` and `due-to` all set, `system="github"` [changes-xml-attribute].
+* `dev`, `type`, `issue`, `system` and `due-to` all set, `system="github"` [changes-xml-attribute]. An action of the Dependabot changelog workflow (`dev="dependabot"`) names a pull request, not an issue, and needs no `issue` or `system`.
 * `type` is `add`, `fix`, `update` or `remove` [changes-xml-type].
 * New actions go at the bottom of their release [changes-xml-order].
 * The body is one line of prose [changes-xml-one-line]. The release announcement script reads one line per action and silently drops every action after a multi-line one, and the site report escapes HTML. For a list, write several actions with the same `issue`.
-* Judgement: only a change to released code gets an issue and an action (check with `git tag --contains` on the changed lines); the release `description` changes only for a new theme.
+* Judgement: `due-to` is the author of the commit that owns the action, `dev` the committer who brought it in, and the issue's assignee the same person as `due-to`; `.claude/skills/dbunit-review-commits-accuracy/scripts/credit_check.py` checks them.
+* Judgement: only a change to released code gets an issue and an action (check with `git tag --contains` on the changed lines); the release `description` changes only for a new theme, and a commit that brings a new theme extends it in the same commit.
 
 ## Java (CLAUDE.md "Code Style" and "Java")
 

@@ -212,7 +212,11 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - changes.xml file
     - Always create and commit changes.xml updates with the corresponding feature or bug changes.
     - Add changes.xml updates at the bottom of the list.
-    - Ensure each changes.xml entry has these attributes populated and ask when unknown: dev, type, issue, system="github", and due-to
+    - Ensure each changes.xml entry has these attributes populated and ask when unknown: dev, type, issue, system="github", and due-to.
+    - Credit each change to the person who made it, the same in three places: the commit's author, the entry's `due-to`, and the GitHub issue's assignee.
+      - `due-to` is the GitHub login of whoever made the change, a contributor or a committer.
+      - `dev` is the committer who brought the change in: the author's own login when the author is a committer (such as jacobjdev), otherwise the login of the committer who applied it.
+      - A commit made with an AI agent has the person who runs the agent as its author and the agent in a `Co-Authored-By:` trailer.  The agent is never the author, `dev`, `due-to`, or assignee.
     - Valid entries for the type field are: add, fix, update, remove
     - Keep the release element's `description` attribute a short 1-2 sentence summary of the release's overall themes (e.g. "Test-suite hardening, connection-reuse caching, and assorted correctness fixes across export formats and timestamp handling"), not a per-entry concatenation. Update it only when a new theme is introduced, not on every `<action>` added — full detail belongs in each action's own text.
   - Tests that require a database to work are "integration tests", and therefore use the IT suffix.

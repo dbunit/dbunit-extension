@@ -17,6 +17,7 @@ CONTRIB = ("A Contributor", "111+contrib@users.noreply.github.com")
 JACOB = ("Jacob", "222+jacob@users.noreply.github.com")
 CLAUDE = ("Claude", "noreply@anthropic.com")
 STRANGER = ("Stranger", "stranger@example.org")
+BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 POM = """<project>
   <developers>
     <developer>
@@ -52,6 +53,10 @@ ACTIONS = []
 def action(issue, dev, due_to):
     ACTIONS.append(f'<action dev="{dev}" type="fix" issue="{issue}" system="github" due-to="{due_to}">\n'
                    f"Fix {issue}.\n</action>\n")
+
+
+def bot_action(text):
+    ACTIONS.append(f'<action dev="dependabot" type="update" due-to="Dependabot">{text}</action>\n')
 
 
 def commit(repo, author, message, code=None):
@@ -104,6 +109,10 @@ def main(work):
     commit(repo, JEFF, "fix: Record five and seven at the bottom")
     action("8", "jeffjensen", "stranger")
     commit(repo, STRANGER, "fix: Eight\n\nRefs: 8")
+    bot_action("Update a from 1 to 2 (#9).")
+    commit(repo, BOT, "build(deps): Bump a from 1 to 2")
+    bot_action("Update b from 1 to 2 (#10).")
+    commit(repo, JEFF, "build(deps): Bump b from 1 to 2")
 
     done, found = problems(repo, base, "--committers", "jeffjensen,jacob")
     expect("the check exits 1 on a problem", done.returncode == 1, done.stdout + done.stderr)
@@ -116,6 +125,11 @@ def main(work):
            clean(found, "5") and ("CREDIT", "7") in found, done.stdout)
     expect("a name with no login is reported", ("UNKNOWN", "8") in found, done.stdout)
     expect("the base's actions are not checked", clean(found, "100"), done.stdout)
+    expect("an action of the Dependabot changelog workflow that a bot wrote is not checked",
+           "github-actions[bot]" not in done.stdout, done.stdout)
+    expect("an action in the Dependabot format that a person wrote is still checked",
+           re.search(r"^CREDIT +\S+ issue=\? \(owner \w+ Jeff Jensen\)", done.stdout, re.M) is not None,
+           done.stdout)
 
     done, found = problems(repo, base)
     expect("offline, dev may be the author or the committer",

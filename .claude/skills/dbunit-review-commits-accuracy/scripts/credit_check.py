@@ -12,6 +12,8 @@ fixup! so that it lands at the bottom of the list. The maintainer's rules:
   to the repository (a committer, such as jacobjdev), else the login of whoever committed it.
 * The issue the action names is assigned to the logins its actions credit with due-to.
 * A commit that an AI agent wrote (author Claude) is credited to whoever committed it.
+* An action of the Dependabot changelog workflow (dev="dependabot") that a bot's commit wrote keeps
+  the format its generator writes, and is not checked.
 
 A login comes from a users.noreply.github.com address, else from the <id> of the pom.xml
 <developer> whose <name> is the git name. A name with neither is reported as unknown.
@@ -29,6 +31,7 @@ import sys
 
 CHANGES = "src/changes/changes.xml"
 AI_AUTHORS = ("Claude",)
+BOT_DEV = "dependabot"
 PUSH = ("admin", "maintain", "write")
 
 
@@ -120,6 +123,8 @@ def main(argv):
         attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', text))
         sha = owner_of(writer, attrs.get("issue"), refs)
         an, ae, cn, ce = git(repo, "show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce", sha).strip().split("\x00")
+        if attrs.get("dev") == BOT_DEV and an.endswith("[bot]"):
+            continue
         if an in AI_AUTHORS:
             an, ae = cn, ce
         author = login_of(an, ae, devs)

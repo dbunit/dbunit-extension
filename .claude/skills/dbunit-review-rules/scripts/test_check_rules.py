@@ -209,6 +209,20 @@ plant("tools/run.cmd", b"@echo off\r\necho run\r\n")
 plant("src/test/resources/a/rows.csv", b"ID,NAME\r\n1,a\r\n")
 plant("src/test/resources/a/lone-cr.txt", b"one\rtwo\r\nthree\r\n")
 g("-c", "core.autocrlf=false", "commit", "-q", "-m", "build: Add the line ending attributes\n\nCo-Authored-By: X <x@x>\n")
+# A Dependabot commit and the changelog workflow's record keep their generators' format.
+BUMP = ("build(deps): bump lib from 1 to 2\n\nBumps [lib](https://example.org/lib) from 1 to 2.\n"
+        "- [Commits](https://example.org/lib/commits)\n\n---\nupdated-dependencies:\n"
+        "- dependency-name: lib\n  dependency-version: '2'\n\nSigned-off-by: dependabot[bot] <support@github.com>\n")
+w("pom.xml", "<project/>\n")
+g("add", "pom.xml")
+g("-c", "core.autocrlf=false", "commit", "-q", "--author=dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>", "-m", BUMP)
+with open(os.path.join(repo, "src/changes/changes.xml"), encoding="utf-8") as f:
+    recorded = f.read().replace("    </release>\n", '      <action dev="dependabot" type="update" due-to="Dependabot">'
+                                "Update maven dependency lib from 1 to 2 (#5).</action>\n    </release>\n", 1)
+w("src/changes/changes.xml", recorded)
+g("add", "src/changes/changes.xml")
+g("-c", "core.autocrlf=false", "commit", "-q", "--author=github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+  "-m", "docs(changes): record Dependabot update for lib [skip ci]")
 good = run("good")
 # ---- bad branch
 g("checkout", "-q", "-b", "bad", base)
@@ -291,6 +305,8 @@ w("src/changes/changes.xml", CX % (ACT % ("1", "Old one.") + '      <action dev=
 commit("docs(site): Add the entry\n\nCo-Authored-By: X <x@x>\n")
 w("src/main/java/a/Zero.java", "package a;\nclass Zero\n{\n    char c = '\0';\n}\n")
 commit("release(site): Prep 1.0\n\nCo-Authored-By: X <x@x>\n")
+g("commit", "-q", "--allow-empty", "--author=Claude <noreply@anthropic.com>", "-m",
+  "docs(site): Add nothing\n\nCo-Authored-By: X <x@x>\n")
 g("commit", "-q", "--allow-empty", "-m", "fixup! feat(ai): Add nothing")
 g("commit", "-q", "--allow-empty", "-m", "amend! feat(ai): Add nothing\n\nfeat(ai): Added nothing.\n")
 # A cmd.exe script that git stores with LF (text eol=crlf), committed with CRLF; Crlf.java,
@@ -298,7 +314,14 @@ g("commit", "-q", "--allow-empty", "-m", "amend! feat(ai): Add nothing\n\nfeat(a
 plant(".gitattributes", ATTRIBUTES)
 plant("tools/run.bat", b"@echo off\r\necho run\r\n")
 g("-c", "core.autocrlf=false", "commit", "-q", "-m", "build: Add the line ending attributes\n\nCo-Authored-By: X <x@x>\n")
+# The same message from a person breaks the rules.
+w("pom.xml", "<project/>\n")
+g("add", "pom.xml")
+g("-c", "core.autocrlf=false", "commit", "-q", "-m", "build(deps): bump lib from 1 to 2\n\nCo-Authored-By: X <x@x>\n")
+human_bump = g("rev-parse", "HEAD").strip()[:9]
 bad = run("bad")
+with open(os.path.join(root, "out.json"), encoding="utf-8") as f:
+    capital_hits = json.load(f)["hits"].get("subject-capital", [])
 expected_bad = {"subject-format", "subject-type", "subject-scope", "subject-length", "subject-period",
     "subject-issue-number", "subject-imperative", "body-wrap", "bullet-dash", "bullet-period", "bullet-indent",
     "bullet-blank-line", "body-markdown", "body-filler", "footer-split", "footer-refs-format", "footer-order",
@@ -307,7 +330,7 @@ expected_bad = {"subject-format", "subject-type", "subject-scope", "subject-leng
     "logger-first", "util-helper-name", "test-class-suffix", "test-needs-db-it", "site-a-cell",
     "site-root-link", "changes-xml-order", "changes-xml-attribute", "changes-xml-type",
     "changes-xml-one-line", "eol-crlf-blob", "no-test-change", "changes-xml-without-refs",
-    "refs-without-changes-xml", "release-scope", "nul-byte"}
+    "refs-without-changes-xml", "release-scope", "nul-byte", "author-ai"}
 missing = sorted(expected_bad - set(bad))
 unexpected = sorted(set(bad) - expected_bad)
 problems = []
@@ -317,6 +340,8 @@ if missing:
     problems.append(f"did not fire on the bad branch: {missing}")
 if unexpected:
     problems.append(f"unexpected on the bad branch: {unexpected}")
+if not any(h["where"].startswith(human_bump) for h in capital_hits):
+    problems.append("subject-capital did not fire on a person's commit with Dependabot's message")
 if bad.get("final-class") != 1:
     problems.append(f"final-class fired {bad.get('final-class')} times, expected 1 (BadUtils)")
 if bad.get("eol-crlf-blob") != 2:

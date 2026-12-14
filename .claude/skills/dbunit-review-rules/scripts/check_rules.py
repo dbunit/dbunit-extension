@@ -27,6 +27,10 @@ TRAILER_KEYS = ["BREAKING-CHANGE", "BREAKING CHANGE", "Refs", "Co-Authored-By", 
                 "Claude-Session", "Signed-off-by", "Reviewed-by", "Closes", "Fixes"]
 TRAILER_RE = re.compile(r"^(" + "|".join(re.escape(k) for k in TRAILER_KEYS) + r"): ")
 CHANGES_XML = "src/changes/changes.xml"
+AI_AUTHOR_RE = re.compile(r"^Claude\b|<noreply@anthropic\.com>$")
+# Dependabot and the changelog workflow write their messages and actions in their own format.
+BOT_AUTHOR_RE = re.compile(r"^[\w.-]+\[bot\] <")
+BOT_DEV = "dependabot"
 NS = "{http://maven.apache.org/changes/2.0.0}"
 ACTION_TYPES = {"add", "fix", "update", "remove"}
 TEXT_EXTENSIONS = (".java", ".xml", ".adoc", ".md", ".py", ".properties", ".sql", ".txt", ".yml",
@@ -78,7 +82,7 @@ def types_and_scopes(repo, head):
 
 
 def commits(repo, base, head):
-    raw = git(repo, "log", "--reverse", "--format=%H%x1f%an%x1f%B%x1e", f"{base}..{head}")
+    raw = git(repo, "log", "--reverse", "--format=%H%x1f%an <%ae>%x1f%B%x1e", f"{base}..{head}")
     result = []
     for record in raw.split("\x1e"):
         record = record.strip("\n")
@@ -486,7 +490,8 @@ def check_changes_xml(rep, repo, base, head):
 
 def check_action(rep, version, attrib, text):
     where = f"{CHANGES_XML} {version} issue={attrib.get('issue', '?')} '{text[:50]}'"
-    for attr in ("dev", "type", "issue", "system", "due-to"):
+    required = ("dev", "type", "due-to") if attrib.get("dev") == BOT_DEV else ("dev", "type", "issue", "system", "due-to")
+    for attr in required:
         if not attrib.get(attr):
             rep.add("ERROR", "changes-xml-attribute", where, f"missing {attr}")
     if attrib.get("system") and attrib["system"] != "github":
@@ -615,7 +620,13 @@ def main(argv):
     commit_list = commits(repo, base, head)
     head_changes = blob_lines(repo, head, CHANGES_XML) or []
     head_issues = set(re.findall(r'issue="(\d+)"', "\n".join(head_changes)))
-    for sha, _author, body in commit_list:
+    for sha, author, body in commit_list:
+        if AI_AUTHOR_RE.search(author):
+            rep.add("ERROR", "author-ai", f"{sha[:9]} {body.split(chr(10))[0][:60]}",
+                    f"authored by {author}: make the person who runs the agent the author and keep the "
+                    "agent in a Co-Authored-By trailer")
+        if BOT_AUTHOR_RE.match(author):
+            continue
         info = check_message(rep, sha, body, types, scopes)
         if info:
             check_commit_links(rep, repo, sha, info, head_issues)

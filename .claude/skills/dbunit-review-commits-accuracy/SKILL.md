@@ -45,7 +45,7 @@ Then check the range as a whole:
 * A commit that changes released behavior and names an issue with no action.
 * Each `REMOVED OR REWORDED` line of `status`: the new wording or the removal must be intended, and an action of a published release stays as it is.
 * The release `description` still sums up the release's themes in one or two sentences.
-* **Credit.** Run `python -I -X utf8 scripts/credit_check.py . <base> <head or dryrun-squash>`. Each action's `due-to` is the GitHub login of the author of the commit that owns it, its `dev` is that author when they can push to the repository (a committer) and otherwise whoever committed it, and the issue is assigned to the same logins. A commit an AI agent wrote counts as its committer's. Each `CREDIT` line is a finding. Each `ASSIGNEE` line, with the `gh issue edit` command it prints, goes to `dbunit-review-issues-status`.
+* **Credit.** Run `python -I -X utf8 scripts/credit_check.py . <base> <head or dryrun-squash>`. Each action's `due-to` is the GitHub login of the author of the commit that owns it, its `dev` is that author when they can push to the repository (a committer) and otherwise whoever committed it, and the issue is assigned to the same logins. A commit an AI agent wrote counts as its committer's, and an action of the Dependabot changelog workflow that a bot's commit wrote is not checked. Each `CREDIT` line is a finding. Each `ASSIGNEE` line, with the `gh issue edit` command it prints, goes to `dbunit-review-issues-status`.
 
 ## 4. Record, report and wait
 
