@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
 
 import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
@@ -446,6 +449,51 @@ class DefaultPrepAndExpectedTestCaseTest
                 .as("Null verify table definitions mean none to verify, not a null that fails"
                         + " later with a NullPointerException.")
                 .isEmpty();
+    }
+
+    @Test
+    void testConfigureTest_setUpDatabaseConfigOverrideFails_releasesTheConnectionTheTesterHandedOut()
+            throws Exception
+    {
+        final FreshConnectionDatabaseTester freshTester =
+                new FreshConnectionDatabaseTester(this::makeDatabaseConnection);
+        final DefaultPrepAndExpectedTestCase freshTestCase =
+                new InvalidDatabaseConfigTestCase(dataFileLoader, freshTester, true);
+
+        assertThatThrownBy(() -> freshTestCase.configureTest(new VerifyTableDefinition[] {},
+                new String[] {}, new String[] {}))
+                        .as("A failing setUpDatabaseConfig() override must fail configureTest().")
+                        .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(freshTester.getHandedOut())
+                .as("configureTest() must have acquired exactly one connection.").hasSize(1);
+        final MockDatabaseConnection handedOut =
+                (MockDatabaseConnection) freshTester.getHandedOut().get(0);
+        // the tester hands out a new connection on every call, so one that never reaches the
+        // shared connection field is referenced by nothing and can only leak
+        handedOut.setExpectedCloseCalls(1);
+        handedOut.verify();
+    }
+
+    @Test
+    void testConfigureTest_setUpDatabaseConfigOverrideFailsAndCloseConnectionAfterTestFalse_leavesTheConnectionOpen()
+            throws Exception
+    {
+        final FreshConnectionDatabaseTester freshTester =
+                new FreshConnectionDatabaseTester(this::makeDatabaseConnection);
+        final DefaultPrepAndExpectedTestCase keepingTestCase =
+                new InvalidDatabaseConfigTestCase(dataFileLoader, freshTester, false);
+
+        assertThatThrownBy(() -> keepingTestCase.configureTest(new VerifyTableDefinition[] {},
+                new String[] {}, new String[] {}))
+                        .as("A failing setUpDatabaseConfig() override must fail configureTest().")
+                        .isInstanceOf(IllegalArgumentException.class);
+
+        final MockDatabaseConnection handedOut =
+                (MockDatabaseConnection) freshTester.getHandedOut().get(0);
+        // closeConnectionAfterTest=false says the connection belongs to its real owner
+        handedOut.setExpectedCloseCalls(0);
+        handedOut.verify();
     }
 
     @Test
@@ -1469,13 +1517,21 @@ class DefaultPrepAndExpectedTestCaseTest
 
     protected IDatabaseConnection makeDatabaseConnection() throws Exception
     {
+        return configured(new MockDatabaseConnection());
+    }
+
+    /**
+     * Sets up {@code mockDbConnection} as {@link #makeDatabaseConnection()} sets up the one it
+     * makes.
+     */
+    private <T extends MockDatabaseConnection> T configured(final T mockDbConnection)
+            throws Exception
+    {
         final MockStatementFactory mockStatementFactory =
                 new MockStatementFactory();
         final IBatchStatement mockBatchStatement = new MockBatchStatement();
         mockStatementFactory.setupStatement(mockBatchStatement);
 
-        final MockDatabaseConnection mockDbConnection =
-                new MockDatabaseConnection();
         mockDbConnection.setupConnection(mockConnection);
         mockDbConnection.setupStatementFactory(mockStatementFactory);
         // the supported case: an autocommit connection. Individual tests
@@ -1487,5 +1543,49 @@ class DefaultPrepAndExpectedTestCaseTest
                 true);
 
         return mockDbConnection;
+    }
+
+    /** Tester that hands out a new connection on every call, as a pool or a JDBC URL does. */
+    private static final class FreshConnectionDatabaseTester extends AbstractDatabaseTester
+    {
+        private final Callable<IDatabaseConnection> connectionFactory;
+        private final List<IDatabaseConnection> handedOut = new ArrayList<>();
+
+        private FreshConnectionDatabaseTester(final Callable<IDatabaseConnection> connectionFactory)
+        {
+            this.connectionFactory = connectionFactory;
+        }
+
+        @Override
+        public IDatabaseConnection getConnection() throws Exception
+        {
+            final IDatabaseConnection connection = connectionFactory.call();
+            handedOut.add(connection);
+            return connection;
+        }
+
+        private List<IDatabaseConnection> getHandedOut()
+        {
+            return handedOut;
+        }
+    }
+
+    /**
+     * Test case whose {@code setUpDatabaseConfig()} override fails, as one does that sets a
+     * property to a class name where the property takes an instance.
+     */
+    private static class InvalidDatabaseConfigTestCase extends DefaultPrepAndExpectedTestCase
+    {
+        InvalidDatabaseConfigTestCase(final DataFileLoader dataFileLoader,
+                final IDatabaseTester databaseTester, final boolean closeConnectionAfterTest)
+        {
+            super(dataFileLoader, databaseTester, closeConnectionAfterTest);
+        }
+
+        @Override
+        protected void setUpDatabaseConfig(final DatabaseConfig config)
+        {
+            config.setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY, "not.a.real.ClassName");
+        }
     }
 }

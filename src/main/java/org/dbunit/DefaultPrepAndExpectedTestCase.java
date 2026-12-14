@@ -20,6 +20,8 @@
  */
 package org.dbunit;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -386,10 +388,43 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         }
         if (connection == null)
         {
-            connection = getConnection();
+            connection = acquireConnection();
             warnIfConnectionAutoCommitDisabled();
         }
         return connection;
+    }
+
+    /**
+     * Acquire the connection {@link #getReusableConnection()} shares: the
+     * databaseTester's connection with {@link #setUpDatabaseConfig(DatabaseConfig)}
+     * applied to it, as {@link #getConnection()} does. That method cannot
+     * release a connection whose configuration fails to apply, for example
+     * because a subclass's setUpDatabaseConfig() sets a property to a value of
+     * the wrong type, so one the databaseTester hands out afresh on each call
+     * would be referenced by nothing and leak. This releases it, closing it
+     * only when {@link #cleanupData()} would, before the failure propagates.
+     *
+     * @return The connection, configured.
+     * @throws Exception
+     *             If the databaseTester cannot supply a connection, or applying
+     *             the configuration fails.
+     */
+    private IDatabaseConnection acquireConnection() throws Exception
+    {
+        final IDatabaseTester tester = getDatabaseTester();
+        assertNotNull(tester, "DatabaseTester is not set");
+
+        final IDatabaseConnection acquired = tester.getConnection();
+        try
+        {
+            setUpDatabaseConfig(acquired.getConfig());
+        } catch (final Throwable t)
+        {
+            connection = acquired;
+            closeReusableConnectionSuppressing(t);
+            throw t;
+        }
+        return acquired;
     }
 
     /**
