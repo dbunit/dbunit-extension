@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 
@@ -1095,7 +1096,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *            columns. Key is column name, value is the
      *            {@link ValueComparer}. Can be <code>null</code> and will
      *            default to defaultValueComparer for all columns in all tables.
+     *            Since 3.5.4 a key matches its column without regard to case,
+     *            as the column names of excludeColumns and includeColumns do.
      * @throws DatabaseUnitException if the tables' row counts, columns, or data do not match.
+     * @throws IllegalArgumentException if two keys of columnValueComparers
+     *             differ only in case, as they name the same column.
      * @see #verifyData(ITable, ITable, String[], String[], ValueComparer, Map, boolean)
      *      to also control whether sorting considers only the filtered
      *      columns; this overload always sorts by all native columns.
@@ -1137,12 +1142,16 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *            columns. Key is column name, value is the
      *            {@link ValueComparer}. Can be <code>null</code> and will
      *            default to defaultValueComparer for all columns in all tables.
+     *            Since 3.5.4 a key matches its column without regard to case,
+     *            as the column names of excludeColumns and includeColumns do.
      * @param sortOnFilteredColumnsOnly
      *            True to sort the expected and actual tables by only the
      *            columns that survive excludeColumns/includeColumns, instead
      *            of by all of the actual table's native columns; see
      *            {@link VerifyTableDefinition#isSortOnFilteredColumnsOnly()}.
      * @throws DatabaseUnitException if the tables' row counts, columns, or data do not match.
+     * @throws IllegalArgumentException if two keys of columnValueComparers
+     *             differ only in case, as they name the same column.
      * @since 3.5.0
      */
     protected void verifyData(final ITable expectedTable,
@@ -1154,6 +1163,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             throws DatabaseUnitException
     {
         final String methodName = "verifyData";
+
+        final Map<String, ValueComparer> caseInsensitiveComparers =
+                withColumnNamesIgnoringCase(columnValueComparers);
 
         final ITableMetaData actualTableMetaData =
                 actualTable.getTableMetaData();
@@ -1215,10 +1227,101 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
         logSortedTables(expectedSortedTable, actualSortedTable);
 
+        addDefaultsOfTheMap(caseInsensitiveComparers, columnValueComparers,
+                expectedFilteredTable);
+
         log.debug("{}: Comparing expected table to actual table", methodName);
         compareData(expectedFilteredTable, actualFilteredTable,
                 additionalColumnInfo, defaultValueComparer,
-                columnValueComparers);
+                caseInsensitiveComparers);
+    }
+
+    /**
+     * Returns a copy of the column value comparers whose keys match the column
+     * names without regard to case, as the column names of the exclude and
+     * include filters do, so that a comparer keyed {@code created} compares a
+     * {@code CREATED} column. A null key names no column, so the copy leaves it
+     * out.
+     *
+     * @param columnValueComparers
+     *            The value comparers of the columns that have one; can be null.
+     * @return The copy, or null when columnValueComparers is null, so that the
+     *         comparison still falls back to its default comparers.
+     * @throws IllegalArgumentException
+     *             If two keys differ only in case, as they name the same
+     *             column.
+     */
+    private static Map<String, ValueComparer> withColumnNamesIgnoringCase(
+            final Map<String, ValueComparer> columnValueComparers)
+    {
+        if (columnValueComparers == null)
+        {
+            return null;
+        }
+
+        final TreeMap<String, ValueComparer> ignoringCase =
+                new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (final Map.Entry<String, ValueComparer> entry : columnValueComparers
+                .entrySet())
+        {
+            final String columnName = entry.getKey();
+            if (columnName != null)
+            {
+                if (ignoringCase.containsKey(columnName))
+                {
+                    final String existingKey = ignoringCase.floorKey(columnName);
+                    throw new IllegalArgumentException(
+                            "columnValueComparers has the keys '" + existingKey
+                                    + "' and '" + columnName
+                                    + "', which name the same column, as a key"
+                                    + " matches its column without regard to"
+                                    + " case; keep one of them.");
+                }
+                ignoringCase.put(columnName, entry.getValue());
+            }
+        }
+        return ignoringCase;
+    }
+
+    /**
+     * Adds to the copy that {@link #withColumnNamesIgnoringCase(Map)} made the
+     * comparer that the caller's map returns for a column that none of its keys
+     * names. Only a map whose {@code get()} supplies a default returns one, and
+     * the copy does not hold it, as it is no entry of the map.
+     *
+     * @param ignoringCase
+     *            The copy to add to; null when columnValueComparers is null.
+     * @param columnValueComparers
+     *            The caller's map; can be null.
+     * @param table
+     *            The table whose columns the comparison compares.
+     * @throws DataSetException
+     *             If the table cannot name its columns.
+     */
+    private static void addDefaultsOfTheMap(
+            final Map<String, ValueComparer> ignoringCase,
+            final Map<String, ValueComparer> columnValueComparers,
+            final ITable table) throws DataSetException
+    {
+        if (columnValueComparers == null)
+        {
+            return;
+        }
+
+        for (final Column column : table.getTableMetaData().getColumns())
+        {
+            final String columnName = column.getColumnName();
+            final boolean isNamed = ignoringCase.containsKey(columnName);
+            if (!isNamed)
+            {
+                final ValueComparer defaultOfTheMap =
+                        columnValueComparers.get(columnName);
+                if (defaultOfTheMap != null)
+                {
+                    ignoringCase.put(columnName, defaultOfTheMap);
+                }
+            }
+        }
     }
 
     /**
@@ -1377,7 +1480,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @param actualTable the table containing all actual results.
      * @param additionalColumnInfo the additional columns to include in failure messages.
      * @param defaultValueComparer the value comparer used when no more specific comparer is configured.
-     * @param columnValueComparers the per-column value comparers to use.
+     * @param columnValueComparers the per-column value comparers to use;
+     *            verifyData passes a copy whose keys match the column names
+     *            without regard to case, or null when it has none.
      * @throws DatabaseUnitException if the tables' row counts, columns, or data do not match.
      */
     protected void compareData(final ITable expectedTable,

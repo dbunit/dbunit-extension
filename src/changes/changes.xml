@@ -136,6 +136,9 @@
       </action>
       <!-- dependabot:dep=org.apache.maven.wrapper:maven-wrapper:new=3.3.4:pr=942 -->
       <action dev="dependabot" type="update" due-to="Dependabot">Update maven dependency org.apache.maven.wrapper:maven-wrapper from 3.3.2 to 3.3.4 (#942).</action>
+      <action dev="jeffjensen" type="fix" issue="1071" system="github" due-to="jeffjensen">
+          Fix DefaultPrepAndExpectedTestCase not using a column value comparer whose key names its column in another case, such as created for a CREATED column, so the default comparer compared that column instead and failed, while the column names of the exclude and include filters match without regard to case. A key now matches its column without regard to case, and two keys that differ only in case, which name the same column, are rejected with an IllegalArgumentException instead of one of them being ignored.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

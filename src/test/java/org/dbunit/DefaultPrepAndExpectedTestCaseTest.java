@@ -8,11 +8,15 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
 import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
+import org.dbunit.assertion.comparer.value.ValueComparer;
+import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.MockDatabaseConnection;
@@ -1003,6 +1007,77 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testVerifyData_comparerKeyedInAnotherCaseThanItsColumn_comparesTheColumnWithIt()
+            throws Exception
+    {
+        final DefaultTable expectedTable = makeCreatedTable("any value");
+        final DefaultTable actualTable = makeCreatedTable("2026-12-14 10:00:00");
+        final Map<String, ValueComparer> comparers = new HashMap<>();
+        comparers.put("created", ValueComparers.isActualNotNullValueComparer);
+
+        assertThatCode(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("A comparer keyed created must compare the CREATED column, as the"
+                                + " column names of the exclude and include filters match without"
+                                + " regard to case.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testVerifyData_comparerMapWithADefault_usesTheDefaultForAnUnnamedColumn()
+            throws Exception
+    {
+        final DefaultTable expectedTable = makeCreatedTable("any value");
+        final DefaultTable actualTable = makeCreatedTable("2026-12-14 10:00:00");
+        final Map<String, ValueComparer> comparers =
+                new DefaultingMap(ValueComparers.isActualNotNullValueComparer);
+        comparers.put("ID", ValueComparers.isActualEqualToExpected);
+
+        assertThatCode(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("A map whose get() returns a default for a column that none of its"
+                                + " keys names must compare the CREATED column with it.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testVerifyData_comparerMapWithADefault_keepsTheComparerKeyedInAnotherCase()
+            throws Exception
+    {
+        final DefaultTable expectedTable = makeCreatedTable("any value");
+        final DefaultTable actualTable = makeCreatedTable("2026-12-14 10:00:00");
+        final Map<String, ValueComparer> comparers =
+                new DefaultingMap(ValueComparers.isActualNotNullValueComparer);
+        comparers.put("created", ValueComparers.isActualEqualToExpected);
+
+        assertThatThrownBy(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("The comparer keyed created names the CREATED column, so the default"
+                                + " of the map must not replace it.")
+                        .isInstanceOf(DbComparisonFailure.class);
+    }
+
+    @Test
+    void testVerifyData_comparersKeyedByNamesDifferingOnlyInCase_throwsIllegalArgumentException()
+            throws Exception
+    {
+        final DefaultTable expectedTable = makeCreatedTable("any value");
+        final DefaultTable actualTable = makeCreatedTable("2026-12-14 10:00:00");
+        final Map<String, ValueComparer> comparers = new HashMap<>();
+        comparers.put("CREATED", ValueComparers.isActualNotNullValueComparer);
+        comparers.put("created", ValueComparers.isActualEqualToExpected);
+
+        assertThatThrownBy(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("Two comparers keyed by names that differ only in case name one"
+                                + " column, so they must be rejected instead of one silently"
+                                + " winning.")
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("'CREATED'")
+                        .hasMessageContaining("'created'");
+    }
+
+    @Test
     void testVerifyData_mismatchWithWildcardExclude_failureMessageOmitsTheExcludedColumn()
             throws Exception
     {
@@ -1672,6 +1747,40 @@ class DefaultPrepAndExpectedTestCaseTest
                 true);
 
         return mockDbConnection;
+    }
+
+    /**
+     * A map that returns a default for a key it does not have, as Groovy's {@code withDefault}
+     * makes one.
+     */
+    private static class DefaultingMap extends HashMap<String, ValueComparer>
+    {
+        private static final long serialVersionUID = 1L;
+
+        private final transient ValueComparer defaultComparer;
+
+        DefaultingMap(final ValueComparer defaultComparer)
+        {
+            this.defaultComparer = defaultComparer;
+        }
+
+        @Override
+        public ValueComparer get(final Object key)
+        {
+            return containsKey(key) ? super.get(key) : defaultComparer;
+        }
+    }
+
+    /**
+     * Makes an ACCOUNT table of one row, with the ID 1 and the given CREATED value.
+     */
+    private static DefaultTable makeCreatedTable(final String created) throws DataSetException
+    {
+        final Column[] columns =
+                {new Column("ID", DataType.INTEGER), new Column("CREATED", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {1, created});
+        return table;
     }
 
     /** Tester that hands out a new connection on every call, as a pool or a JDBC URL does. */
