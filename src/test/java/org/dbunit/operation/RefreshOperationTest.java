@@ -95,4 +95,84 @@ class RefreshOperationTest
                         + " instead of being lost.")
                 .containsExactly(closeFailure);
     }
+
+    @Test
+    void testExecute_whenBothStatementClosesFail_throwsTheFirstWithTheSecondSuppressed()
+            throws Exception
+    {
+        // the update matches no row, so the insert runs too
+        final PreparedStatement mockPreparedStatement =
+                Mockito.mock(PreparedStatement.class);
+        final SQLException updateCloseFailure =
+                new SQLException("The update statement failed to close.");
+        final SQLException insertCloseFailure =
+                new SQLException("The insert statement failed to close.");
+        Mockito.doThrow(updateCloseFailure).doThrow(insertCloseFailure)
+                .when(mockPreparedStatement).close();
+
+        final Throwable thrown = executeRefreshOfANewRow(mockPreparedStatement);
+
+        Mockito.verify(mockPreparedStatement, Mockito.times(2)).close();
+        assertThat(thrown)
+                .as("The first close failure must be the one thrown.")
+                .isSameAs(updateCloseFailure);
+        assertThat(updateCloseFailure.getSuppressed())
+                .as("The second close failure must be attached as suppressed"
+                        + " instead of being lost.")
+                .containsExactly(insertCloseFailure);
+    }
+
+    @Test
+    void testExecute_whenBothStatementClosesThrowTheSameFailure_throwsItUnchanged()
+            throws Exception
+    {
+        // the update matches no row, so the insert runs too, and both statements
+        // throw the connection's stored failure when they close
+        final PreparedStatement mockPreparedStatement =
+                Mockito.mock(PreparedStatement.class);
+        final SQLException closeFailure =
+                new SQLException("The connection is broken.");
+        Mockito.doThrow(closeFailure).when(mockPreparedStatement).close();
+
+        final Throwable thrown = executeRefreshOfANewRow(mockPreparedStatement);
+
+        Mockito.verify(mockPreparedStatement, Mockito.times(2)).close();
+        assertThat(thrown)
+                .as("A failure that both statements throw when they close must be"
+                        + " thrown as it is, not replaced by the IllegalArgumentException"
+                        + " that adding a throwable to its own suppressed ones throws.")
+                .isSameAs(closeFailure);
+        assertThat(closeFailure.getSuppressed())
+                .as("A failure is not suppressed by itself.")
+                .isEmpty();
+    }
+
+    /**
+     * Refreshes one ACCOUNT row on a connection whose statements are the
+     * given one, which reports no updated row, so the insert runs too.
+     */
+    private static Throwable executeRefreshOfANewRow(
+            final PreparedStatement preparedStatement) throws Exception
+    {
+        final Connection mockJdbcConnection = Mockito.mock(Connection.class);
+        Mockito.when(mockJdbcConnection.prepareStatement(anyString()))
+                .thenReturn(preparedStatement);
+
+        final MockDatabaseConnection connection = new MockDatabaseConnection();
+        connection.setupConnection(mockJdbcConnection);
+        connection.setExpectedCloseCalls(0);
+
+        final Column[] columns = {new Column("ID", DataType.INTEGER),
+                new Column("NAME", DataType.VARCHAR)};
+        final String[] primaryKeys = {"ID"};
+        final ITableMetaData metaData =
+                new DefaultTableMetaData("ACCOUNT", columns, primaryKeys);
+        final DefaultTable table = new DefaultTable(metaData);
+        table.addRow(new Object[] {1, "a"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+        connection.setupDataSet(table);
+
+        return catchThrowable(
+                () -> DatabaseOperation.REFRESH.execute(connection, dataSet));
+    }
 }

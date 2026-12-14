@@ -276,4 +276,30 @@ class TransactionOperationTest
         verify(jdbcConnection, never()).commit();
         verify(jdbcConnection).setAutoCommit(true);
     }
+
+    @Test
+    void testExecute_whenRollbackThrowsTheDelegatesFailureItself_rethrowsItUnchanged()
+            throws Exception
+    {
+        when(connection.getConnection()).thenReturn(jdbcConnection);
+        when(jdbcConnection.getAutoCommit()).thenReturn(true);
+        // a connection that stored its failure throws that same instance again on every call
+        final SQLException failure = new SQLException("The connection is broken.");
+        doThrow(failure).when(delegate).execute(connection, dataSet);
+        doThrow(failure).when(jdbcConnection).rollback();
+
+        final TransactionOperation operation = new TransactionOperation(delegate);
+        final Throwable thrown =
+                catchThrowable(() -> operation.execute(connection, dataSet));
+
+        assertThat(thrown)
+                .as("A failure that both the operation and the rollback throw must be"
+                        + " thrown as it is, not replaced by the IllegalArgumentException"
+                        + " that adding a throwable to its own suppressed ones throws.")
+                .isSameAs(failure);
+        assertThat(failure.getSuppressed())
+                .as("A failure is not suppressed by itself.")
+                .isEmpty();
+        verify(jdbcConnection).setAutoCommit(true);
+    }
 }

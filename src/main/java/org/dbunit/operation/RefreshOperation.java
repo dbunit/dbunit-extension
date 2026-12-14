@@ -158,7 +158,12 @@ public class RefreshOperation extends AbstractOperation
                 {
                     if (closeFailure != null)
                     {
-                        closeFailure.addSuppressed(e);
+                        // both statements can throw the connection's stored
+                        // failure, which a throwable cannot suppress itself
+                        if (e != closeFailure)
+                        {
+                            closeFailure.addSuppressed(e);
+                        }
                     }
                     else
                     {

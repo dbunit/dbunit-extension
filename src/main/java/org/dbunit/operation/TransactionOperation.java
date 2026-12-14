@@ -108,7 +108,9 @@ public class TransactionOperation extends DatabaseOperation
     /**
      * Rolls back the given connection, attaching a rollback failure to the
      * given exception as suppressed instead of letting it replace and hide
-     * the exception that triggered the rollback.
+     * the exception that triggered the rollback. A rollback failure that is
+     * the given exception itself, such as a connection that throws its stored
+     * failure again, leaves the exception as it is.
      *
      * @param jdbcConnection
      *            The connection to roll back.
@@ -123,7 +125,10 @@ public class TransactionOperation extends DatabaseOperation
         }
         catch (SQLException rollbackFailure)
         {
-            e.addSuppressed(rollbackFailure);
+            if (rollbackFailure != e)
+            {
+                e.addSuppressed(rollbackFailure);
+            }
         }
     }
 }
