@@ -41,15 +41,23 @@ public class BooleanDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(BooleanDataType.class);
 
-    BooleanDataType()
+    /**
+     * Creates the BOOLEAN data type.
+     */
+    public BooleanDataType()
     {
         this("BOOLEAN", Types.BOOLEAN);
     }
 
     /**
+     * Creates a boolean data type.
+     *
+     * @param name The data type name.
+     * @param sqlType The SQL type code.
+     *
      * @since 2.3
      */
-    BooleanDataType(final String name, final int sqlType)
+    public BooleanDataType(final String name, final int sqlType)
     {
         super(name, sqlType, Boolean.class, false);
     }

@@ -56,12 +56,12 @@ public class NumberTolerantDataType extends NumberDataType
     /**
      * Creates a new number tolerant datatype
      * 
-     * @param name the data type name.
-     * @param sqlType the SQL type code.
+     * @param name The data type name.
+     * @param sqlType The SQL type code.
      * @param delta
      *            The tolerated delta to be used for the comparison
      */
-    NumberTolerantDataType(String name, int sqlType, Precision delta)
+    public NumberTolerantDataType(String name, int sqlType, Precision delta)
     {
         super(name, sqlType);
 

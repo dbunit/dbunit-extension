@@ -41,7 +41,13 @@ public class IntegerDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(IntegerDataType.class);
 
-    IntegerDataType(final String name, final int sqlType)
+    /**
+     * Creates an integer data type.
+     *
+     * @param name The data type name.
+     * @param sqlType The SQL type code.
+     */
+    public IntegerDataType(final String name, final int sqlType)
     {
         super(name, sqlType, Integer.class, true);
     }

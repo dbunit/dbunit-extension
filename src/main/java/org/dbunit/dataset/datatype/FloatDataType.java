@@ -46,7 +46,10 @@ public class FloatDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(FloatDataType.class);
 
-    FloatDataType()
+    /**
+     * Creates the REAL data type.
+     */
+    public FloatDataType()
     {
         super("REAL", Types.REAL, Float.class, true);
     }

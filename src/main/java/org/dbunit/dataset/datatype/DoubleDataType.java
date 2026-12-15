@@ -41,7 +41,13 @@ public class DoubleDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(DoubleDataType.class);
 
-    DoubleDataType(final String name, final int sqlType)
+    /**
+     * Creates a double data type.
+     *
+     * @param name The data type name.
+     * @param sqlType The SQL type code.
+     */
+    public DoubleDataType(final String name, final int sqlType)
     {
         super(name, sqlType, Double.class, true);
     }

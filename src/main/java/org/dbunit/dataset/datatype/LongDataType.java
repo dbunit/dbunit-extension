@@ -42,7 +42,10 @@ public class LongDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(LongDataType.class);
 
-    LongDataType()
+    /**
+     * Creates the BIGINT data type.
+     */
+    public LongDataType()
     {
         super("BIGINT", Types.BIGINT, Long.class, true);
     }

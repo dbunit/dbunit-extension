@@ -32,7 +32,10 @@ import java.sql.Types;
  */
 public class BitDataType extends BooleanDataType
 {
-    BitDataType()
+    /**
+     * Creates the BIT data type.
+     */
+    public BitDataType()
     {
         super("BIT", Types.BIT);
     }
