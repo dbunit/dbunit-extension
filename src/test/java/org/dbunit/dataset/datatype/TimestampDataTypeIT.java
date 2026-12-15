@@ -31,6 +31,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.OffsetDateTime;
+import java.util.stream.Stream;
 
 import org.dbunit.AbstractDatabaseIT;
 import org.dbunit.DatabaseEnvironment;
@@ -38,7 +39,8 @@ import org.dbunit.TestFeature;
 import org.dbunit.database.IDatabaseConnection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Integration tests for {@link TimestampDataType#setSqlValue} against whichever real database is
@@ -61,6 +63,11 @@ import org.junit.jupiter.api.Test;
  * syntax, though it substitutes {@code DATETIME2} on SQL Server, whose {@code TIMESTAMP} type is
  * an unrelated, non-nullable row-versioning type rather than a date/time type.
  *
+ * <p>
+ * Both tests write the dataset string and the {@link OffsetDateTime} of the same wall-clock time
+ * and offset, proving issue #621's {@code java.time} values are written exactly like the
+ * equivalent dataset string.
+ *
  * @since 3.4.0
  */
 class TimestampDataTypeIT
@@ -70,6 +77,19 @@ class TimestampDataTypeIT
     private static final String PLAIN_TABLE = "TIMESTAMPTYPE_PLAIN_IT";
 
     private static final String DATASET_VALUE = "2026-07-22 15:00:00 -0200";
+
+    private static final OffsetDateTime DATASET_OFFSET_DATE_TIME =
+            OffsetDateTime.parse("2026-07-22T15:00:00-02:00");
+
+    /**
+     * The dataset string and the {@link OffsetDateTime} of the same wall-clock
+     * time and offset, which must be written alike.
+     * @return The values to write.
+     */
+    static Stream<Object> valuesWithOffsetDifferentFromLocalZone()
+    {
+        return Stream.of(DATASET_VALUE, DATASET_OFFSET_DATE_TIME);
+    }
 
     private IDatabaseConnection connection;
 
@@ -104,9 +124,10 @@ class TimestampDataTypeIT
         }
     }
 
-    @Test
-    void testSetSqlValue_withOffsetDifferentFromLocalZone_writesCorrectInstantToTimestampWithTimeZoneColumn()
-            throws Exception
+    @ParameterizedTest
+    @MethodSource("valuesWithOffsetDifferentFromLocalZone")
+    void testSetSqlValue_withOffsetDifferentFromLocalZone_writesCorrectInstantToTimestampWithTimeZoneColumn(
+            final Object value) throws Exception
     {
         assumeTrue(AbstractDatabaseIT.environmentHasFeature(TestFeature.TIMESTAMP_WITH_TIMEZONE),
                 "Skipping: active database profile declares TIMESTAMP_WITH_TIMEZONE unsupported "
@@ -128,7 +149,7 @@ class TimestampDataTypeIT
                     "Skipping: active database driver does not report TIMESTAMP_WITH_TIMEZONE "
                             + "parameter metadata for this column.");
 
-            new TimestampDataType().setSqlValue(DATASET_VALUE, 1, insert);
+            new TimestampDataType().setSqlValue(value, 1, insert);
             insert.executeUpdate();
         }
 
@@ -141,13 +162,14 @@ class TimestampDataTypeIT
             assertThat(stored)
                     .as("a TIMESTAMP WITH TIME ZONE column must store the offset implied by "
                             + "the dataset's own time zone, not the JVM's default time zone.")
-                    .isEqualTo(OffsetDateTime.parse("2026-07-22T15:00:00-02:00"));
+                    .isEqualTo(DATASET_OFFSET_DATE_TIME);
         }
     }
 
-    @Test
-    void testSetSqlValue_withOffsetDifferentFromLocalZone_writesLiteralDigitsToTimestampColumnWithoutTimeZone()
-            throws Exception
+    @ParameterizedTest
+    @MethodSource("valuesWithOffsetDifferentFromLocalZone")
+    void testSetSqlValue_withOffsetDifferentFromLocalZone_writesLiteralDigitsToTimestampColumnWithoutTimeZone(
+            final Object value) throws Exception
     {
         final Connection jdbcConnection = connection.getConnection();
         dropTableQuietly(PLAIN_TABLE);
@@ -163,7 +185,7 @@ class TimestampDataTypeIT
         try (PreparedStatement insert = jdbcConnection
                 .prepareStatement("INSERT INTO " + PLAIN_TABLE + " VALUES (1, ?)"))
         {
-            new TimestampDataType().setSqlValue(DATASET_VALUE, 1, insert);
+            new TimestampDataType().setSqlValue(value, 1, insert);
             insert.executeUpdate();
         }
 

@@ -22,16 +22,25 @@
 package org.dbunit.dataset.datatype;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 
 import org.dbunit.dataset.ITable;
@@ -51,8 +60,24 @@ class DateDataTypeTest extends AbstractDataTypeTest
 {
     private final static DataType THIS_TYPE = DataType.DATE;
 
+    /**
+     * A wall-clock date and time late enough in the day that its date differs
+     * from the date of the same instant in the test time zone Europe/Berlin.
+     */
+    private static final String LATE_EVENING_IN_NEW_YORK =
+            "2026-07-22T23:30:00-04:00";
+
+    private static final java.sql.Date JULY_22 =
+            java.sql.Date.valueOf("2026-07-22");
+
+    private static final java.sql.Date JULY_23 =
+            java.sql.Date.valueOf("2026-07-23");
+
     @Mock
     private ResultSet mockedResultSet;
+
+    @Mock
+    private PreparedStatement mockedStatement;
 
     @Override
     @Test
@@ -306,5 +331,128 @@ class DateDataTypeTest extends AbstractDataTypeTest
         final InOrder inOrder = Mockito.inOrder(mockedResultSet);
         inOrder.verify(mockedResultSet).getDate(columnIndex);
         inOrder.verify(mockedResultSet).wasNull();
+    }
+
+    @Test
+    void testTypeCast_withLocalDate_returnsSqlDateOfSameDay() throws Exception
+    {
+        final LocalDate localDate = LocalDate.of(2026, 7, 22);
+
+        final Object actual = THIS_TYPE.typeCast(localDate);
+
+        assertThat(actual).as("LocalDate cast to java.sql.Date.")
+                .isEqualTo(JULY_22);
+    }
+
+    @Test
+    void testTypeCast_withLocalDateTime_returnsSqlDateWithoutTimeOfDay()
+            throws Exception
+    {
+        final LocalDateTime localDateTime =
+                LocalDateTime.of(2026, 7, 22, 23, 30);
+
+        final Object actual = THIS_TYPE.typeCast(localDateTime);
+
+        assertThat(actual).as("LocalDateTime cast to java.sql.Date.")
+                .isEqualTo(JULY_22);
+    }
+
+    @Test
+    void testTypeCast_withOffsetDateTime_returnsSqlDateOfItsOwnWallClockDate()
+            throws Exception
+    {
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse(LATE_EVENING_IN_NEW_YORK);
+
+        final Object actual = THIS_TYPE.typeCast(offsetDateTime);
+
+        assertThat(actual).as(
+                "OffsetDateTime keeps its own date, not the date of its instant in the JVM time zone.")
+                .isEqualTo(JULY_22);
+    }
+
+    @Test
+    void testTypeCast_withZonedDateTime_returnsSqlDateOfItsOwnWallClockDate()
+            throws Exception
+    {
+        final ZonedDateTime zonedDateTime =
+                ZonedDateTime.parse(LATE_EVENING_IN_NEW_YORK);
+
+        final Object actual = THIS_TYPE.typeCast(zonedDateTime);
+
+        assertThat(actual).as(
+                "ZonedDateTime keeps its own date, not the date of its instant in the JVM time zone.")
+                .isEqualTo(JULY_22);
+    }
+
+    @Test
+    void testTypeCast_withInstant_returnsSqlDateInJvmTimeZone() throws Exception
+    {
+        final Instant instant =
+                OffsetDateTime.parse(LATE_EVENING_IN_NEW_YORK).toInstant();
+
+        final Object actual = THIS_TYPE.typeCast(instant);
+
+        assertThat(actual).as(
+                "Instant has no zone of its own, so its date is taken in the JVM time zone Europe/Berlin.")
+                .isEqualTo(JULY_23);
+    }
+
+    @Test
+    void testTypeCast_withLocalTime_throwsTypeCastException() throws Exception
+    {
+        final LocalTime localTime = LocalTime.of(23, 30);
+
+        assertThatExceptionOfType(TypeCastException.class)
+                .as("a time without a date cannot become a DATE.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(localTime));
+    }
+
+    @Test
+    void testTypeCast_withOffsetTime_throwsTypeCastException() throws Exception
+    {
+        final OffsetTime offsetTime = OffsetTime.parse("23:30:00-04:00");
+
+        assertThatExceptionOfType(TypeCastException.class)
+                .as("a time without a date cannot become a DATE.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(offsetTime));
+    }
+
+    @Test
+    void testCompare_withLocalDateAndEqualString_returnsZero() throws Exception
+    {
+        final LocalDate localDate = LocalDate.of(2026, 7, 22);
+
+        final int actual = THIS_TYPE.compare(localDate, "2026-07-22");
+
+        assertThat(actual).as("LocalDate compared to the equal date string.")
+                .isZero();
+    }
+
+    @Test
+    void testSetSqlValue_withLocalDate_callsSetDateWithSqlDate()
+            throws Exception
+    {
+        final LocalDate localDate = LocalDate.of(2026, 7, 22);
+
+        THIS_TYPE.setSqlValue(localDate, 1, mockedStatement);
+
+        verify(mockedStatement).setDate(1, JULY_22);
+    }
+
+    @Test
+    void testTypeCast_withMaxInstant_throwsTypeCastException()
+    {
+        assertThatExceptionOfType(TypeCastException.class).as(
+                "an Instant beyond the dates of the JVM time zone cannot become a DATE.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(Instant.MAX));
+    }
+
+    @Test
+    void testTypeCast_withMaxLocalDate_throwsTypeCastException()
+    {
+        assertThatExceptionOfType(TypeCastException.class).as(
+                "a date java.sql.Date cannot represent is rejected instead of changed.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(LocalDate.MAX));
     }
 }

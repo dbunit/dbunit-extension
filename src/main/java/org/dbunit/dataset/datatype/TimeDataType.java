@@ -26,8 +26,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Time;
 import java.sql.Types;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAccessor;
+import java.time.temporal.TemporalQueries;
 
 import org.dbunit.dataset.ITable;
 import org.slf4j.Logger;
@@ -35,6 +42,16 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Data type that maps a SQL {@link Types#TIME} object to a java object.
+ * <p>
+ * Besides {@link String}, {@link Long} and the {@link java.util.Date} types,
+ * {@link #typeCast(Object)} accepts the {@code java.time} types carrying a time
+ * of day: {@link LocalTime}, {@link LocalDateTime},
+ * {@link java.time.OffsetTime}, {@link java.time.OffsetDateTime} and
+ * {@link ZonedDateTime} contribute their own time of day, dropping the date and
+ * any offset or zone, as a SQL TIME has neither. An {@link Instant} has no time
+ * of day of its own and contributes its time of day in the JVM default time
+ * zone. Like {@link Time#valueOf(LocalTime)}, fractions of a second are
+ * dropped.
  *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$
@@ -79,6 +96,32 @@ public class TimeDataType extends AbstractDataType
         {
             final Long date = (Long) value;
             return new java.sql.Time(date);
+        }
+
+        if (value instanceof Instant)
+        {
+            final Instant instant = (Instant) value;
+            final ZonedDateTime zonedDateTime;
+            try
+            {
+                zonedDateTime = instant.atZone(ZoneId.systemDefault());
+            } catch (final DateTimeException e)
+            {
+                throw new TypeCastException(value, this, e);
+            }
+            return java.sql.Time.valueOf(zonedDateTime.toLocalTime());
+        }
+
+        if (value instanceof TemporalAccessor)
+        {
+            final TemporalAccessor temporal = (TemporalAccessor) value;
+            final LocalTime localTime =
+                    temporal.query(TemporalQueries.localTime());
+            if (localTime == null)
+            {
+                throw new TypeCastException(value, this);
+            }
+            return java.sql.Time.valueOf(localTime);
         }
 
         if (value instanceof String)

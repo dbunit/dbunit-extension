@@ -21,16 +21,25 @@
 package org.dbunit.dataset.datatype;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 
 import org.dbunit.dataset.ITable;
@@ -50,8 +59,22 @@ public class TimeDataTypeTest extends AbstractDataTypeTest
 {
     private final static DataType THIS_TYPE = DataType.TIME;
 
+    /**
+     * A wall-clock time in a zone whose offset differs from the one of the test
+     * time zone Europe/Berlin.
+     */
+    private static final String MORNING_IN_NEW_YORK =
+            "2026-07-22T10:15:30-04:00";
+
+    private static final Time QUARTER_PAST_TEN = Time.valueOf("10:15:30");
+
+    private static final Time QUARTER_PAST_FOUR = Time.valueOf("16:15:30");
+
     @Mock
     private ResultSet mockedResultSet;
+
+    @Mock
+    private PreparedStatement mockedStatement;
 
     @Override
     @Test
@@ -313,5 +336,124 @@ public class TimeDataTypeTest extends AbstractDataTypeTest
         final InOrder inOrder = Mockito.inOrder(mockedResultSet);
         inOrder.verify(mockedResultSet).getTime(columnIndex);
         inOrder.verify(mockedResultSet).wasNull();
+    }
+
+    @Test
+    void testTypeCast_withLocalTime_returnsSqlTimeOfSameTime() throws Exception
+    {
+        final LocalTime localTime = LocalTime.of(10, 15, 30);
+
+        final Object actual = THIS_TYPE.typeCast(localTime);
+
+        assertThat(actual).as("LocalTime cast to java.sql.Time.")
+                .isEqualTo(QUARTER_PAST_TEN);
+    }
+
+    @Test
+    void testTypeCast_withLocalDateTime_returnsSqlTimeWithoutDate()
+            throws Exception
+    {
+        final LocalDateTime localDateTime =
+                LocalDateTime.of(2026, 7, 22, 10, 15, 30);
+
+        final Object actual = THIS_TYPE.typeCast(localDateTime);
+
+        assertThat(actual).as("LocalDateTime cast to java.sql.Time.")
+                .isEqualTo(QUARTER_PAST_TEN);
+    }
+
+    @Test
+    void testTypeCast_withOffsetTime_returnsSqlTimeOfItsOwnWallClockTime()
+            throws Exception
+    {
+        final OffsetTime offsetTime =
+                OffsetDateTime.parse(MORNING_IN_NEW_YORK).toOffsetTime();
+
+        final Object actual = THIS_TYPE.typeCast(offsetTime);
+
+        assertThat(actual).as(
+                "OffsetTime keeps its own time, not the time of its instant in the JVM time zone.")
+                .isEqualTo(QUARTER_PAST_TEN);
+    }
+
+    @Test
+    void testTypeCast_withOffsetDateTime_returnsSqlTimeOfItsOwnWallClockTime()
+            throws Exception
+    {
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse(MORNING_IN_NEW_YORK);
+
+        final Object actual = THIS_TYPE.typeCast(offsetDateTime);
+
+        assertThat(actual).as(
+                "OffsetDateTime keeps its own time, not the time of its instant in the JVM time zone.")
+                .isEqualTo(QUARTER_PAST_TEN);
+    }
+
+    @Test
+    void testTypeCast_withZonedDateTime_returnsSqlTimeOfItsOwnWallClockTime()
+            throws Exception
+    {
+        final ZonedDateTime zonedDateTime =
+                ZonedDateTime.parse(MORNING_IN_NEW_YORK);
+
+        final Object actual = THIS_TYPE.typeCast(zonedDateTime);
+
+        assertThat(actual).as(
+                "ZonedDateTime keeps its own time, not the time of its instant in the JVM time zone.")
+                .isEqualTo(QUARTER_PAST_TEN);
+    }
+
+    @Test
+    void testTypeCast_withInstant_returnsSqlTimeInJvmTimeZone() throws Exception
+    {
+        final Instant instant =
+                OffsetDateTime.parse(MORNING_IN_NEW_YORK).toInstant();
+
+        final Object actual = THIS_TYPE.typeCast(instant);
+
+        assertThat(actual).as(
+                "Instant has no zone of its own, so its time is taken in the JVM time zone Europe/Berlin.")
+                .isEqualTo(QUARTER_PAST_FOUR);
+    }
+
+    @Test
+    void testTypeCast_withLocalDate_throwsTypeCastException() throws Exception
+    {
+        final LocalDate localDate = LocalDate.of(2026, 7, 22);
+
+        assertThatExceptionOfType(TypeCastException.class)
+                .as("a date without a time of day cannot become a TIME.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(localDate));
+    }
+
+    @Test
+    void testCompare_withLocalTimeAndEqualString_returnsZero() throws Exception
+    {
+        final LocalTime localTime = LocalTime.of(10, 15, 30);
+
+        final int actual = THIS_TYPE.compare(localTime, "10:15:30");
+
+        assertThat(actual).as("LocalTime compared to the equal time string.")
+                .isZero();
+    }
+
+    @Test
+    void testSetSqlValue_withLocalTime_callsSetTimeWithSqlTime()
+            throws Exception
+    {
+        final LocalTime localTime = LocalTime.of(10, 15, 30);
+
+        THIS_TYPE.setSqlValue(localTime, 1, mockedStatement);
+
+        verify(mockedStatement).setTime(1, QUARTER_PAST_TEN);
+    }
+
+    @Test
+    void testTypeCast_withMaxInstant_throwsTypeCastException()
+    {
+        assertThatExceptionOfType(TypeCastException.class).as(
+                "an Instant beyond the dates of the JVM time zone cannot become a TIME.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(Instant.MAX));
     }
 }
