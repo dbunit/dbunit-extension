@@ -55,9 +55,14 @@ We will gladly help you as needed with your ideas and contributions and look to 
 // the link:https://github.com/dbunit/dbunit-extension/issues?q=is%3Aissue+milestone%3A3.5.1%20type%3ABug[bug list]
 // for the snapshot contents (and subsequent updates).
 
-|TBD
+|2026-12-16
 |Release 3.5.4 available.
-It fixes the PostgreSQL and MSSQL vendor data types comparing a full XML dataset cell with no value as a value instead of as null.
+It has bug fixes only.
+It fixes reading and writing *JSON, YAML, XML, and Excel datasets*, also with older Jackson and SnakeYAML versions;
+*dates, timestamps, and numbers* that changed with the time zone or the default locale of the JVM;
+the PostgreSQL and MSSQL vendor data types comparing a full XML dataset cell with no value as a value instead of as null;
+`DefaultPrepAndExpectedTestCase` leaking its shared connection when a step of the test fails;
+and `DbUnitExtension` running the setup and teardown twice for a test class that registers it twice.
 Refer to the link:changes.html#a3.5.4[changes report],
 the link:https://github.com/dbunit/dbunit-extension/issues?q=is%3Aissue+milestone%3A3.5.4%20type%3AFeature[feature list], and
 the link:https://github.com/dbunit/dbunit-extension/issues?q=is%3Aissue+milestone%3A3.5.4%20type%3ABug[bug list]
