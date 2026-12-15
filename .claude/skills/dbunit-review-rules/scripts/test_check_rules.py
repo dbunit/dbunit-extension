@@ -43,6 +43,17 @@ CX = '''<?xml version="1.0"?>
 '''
 ACT = '      <action dev="d" type="fix" issue="%s" system="github" due-to="d">\n          %s\n      </action>\n'
 w("src/changes/changes.xml", CX % (ACT % ("1", "Old one.") + ACT % ("2", "Old two.")))
+POM = '''<?xml version="1.0" encoding="ISO-8859-1"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <version>%s</version>
+  <properties>
+    <project.build.outputTimestamp>%s</project.build.outputTimestamp>
+    <libVersion>%s</libVersion>
+  </properties>
+</project>
+'''
+OLD_TIME, NEW_TIME = "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"
+w("pom.xml", POM % ("1.0-SNAPSHOT", OLD_TIME, "1"))
 w("src/main/java/a/Old.java", "package a;\n")
 commit("build: Start")
 base = g("rev-parse", "HEAD").strip()
@@ -213,7 +224,7 @@ g("-c", "core.autocrlf=false", "commit", "-q", "-m", "build: Add the line ending
 BUMP = ("build(deps): bump lib from 1 to 2\n\nBumps [lib](https://example.org/lib) from 1 to 2.\n"
         "- [Commits](https://example.org/lib/commits)\n\n---\nupdated-dependencies:\n"
         "- dependency-name: lib\n  dependency-version: '2'\n\nSigned-off-by: dependabot[bot] <support@github.com>\n")
-w("pom.xml", "<project/>\n")
+w("pom.xml", POM % ("1.0-SNAPSHOT", OLD_TIME, "2"))
 g("add", "pom.xml")
 g("-c", "core.autocrlf=false", "commit", "-q", "--author=dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>", "-m", BUMP)
 with open(os.path.join(repo, "src/changes/changes.xml"), encoding="utf-8") as f:
@@ -223,6 +234,11 @@ w("src/changes/changes.xml", recorded)
 g("add", "src/changes/changes.xml")
 g("-c", "core.autocrlf=false", "commit", "-q", "--author=github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
   "-m", "docs(changes): record Dependabot update for lib [skip ci]")
+# A pom change that keeps the SNAPSHOT version needs no new build timestamp; a release prep does.
+snapshot = run("good")
+w("pom.xml", POM % ("1.0", NEW_TIME, "2"))
+g("add", "pom.xml")
+g("-c", "core.autocrlf=false", "commit", "-q", "-m", "release: Prep 1.0\n\nCo-Authored-By: X <x@x>\n")
 good = run("good")
 # ---- bad branch
 g("checkout", "-q", "-b", "bad", base)
@@ -314,8 +330,8 @@ g("commit", "-q", "--allow-empty", "-m", "amend! feat(ai): Add nothing\n\nfeat(a
 plant(".gitattributes", ATTRIBUTES)
 plant("tools/run.bat", b"@echo off\r\necho run\r\n")
 g("-c", "core.autocrlf=false", "commit", "-q", "-m", "build: Add the line ending attributes\n\nCo-Authored-By: X <x@x>\n")
-# The same message from a person breaks the rules.
-w("pom.xml", "<project/>\n")
+# The same message from a person breaks the rules, and the release version keeps the old timestamp.
+w("pom.xml", POM % ("1.0", OLD_TIME, "2"))
 g("add", "pom.xml")
 g("-c", "core.autocrlf=false", "commit", "-q", "-m", "build(deps): bump lib from 1 to 2\n\nCo-Authored-By: X <x@x>\n")
 human_bump = g("rev-parse", "HEAD").strip()[:9]
@@ -330,10 +346,13 @@ expected_bad = {"subject-format", "subject-type", "subject-scope", "subject-leng
     "logger-first", "util-helper-name", "test-class-suffix", "test-needs-db-it", "site-a-cell",
     "site-root-link", "changes-xml-order", "changes-xml-attribute", "changes-xml-type",
     "changes-xml-one-line", "eol-crlf-blob", "no-test-change", "changes-xml-without-refs",
-    "refs-without-changes-xml", "release-scope", "nul-byte", "author-ai"}
+    "refs-without-changes-xml", "release-scope", "nul-byte", "author-ai",
+    "release-timestamp"}
 missing = sorted(expected_bad - set(bad))
 unexpected = sorted(set(bad) - expected_bad)
 problems = []
+if snapshot:
+    problems.append(f"fired on the good branch before its release prep: {snapshot}")
 if good:
     problems.append(f"fired on the good branch: {good}")
 if missing:

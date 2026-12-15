@@ -236,7 +236,8 @@ and records the status of each finding in the plan.
 
 |`dbunit-review-rules`
 |Checks a commit range against the written rules: commit messages and placement,
-`changes.xml` entries, Java and test conventions, site AsciiDoc traps and line endings.
+`changes.xml` entries, the build timestamp of a release, Java and test conventions, site
+AsciiDoc traps, and line endings.
 |Reports, and changes nothing unless you ask.
 |A branch or pull request, another base, and "for a merge" (or `--strict`), which makes
 leftover `fixup!`, `amend!` and `squash!` commits errors.

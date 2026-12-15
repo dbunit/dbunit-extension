@@ -27,6 +27,7 @@ TRAILER_KEYS = ["BREAKING-CHANGE", "BREAKING CHANGE", "Refs", "Co-Authored-By", 
                 "Claude-Session", "Signed-off-by", "Reviewed-by", "Closes", "Fixes"]
 TRAILER_RE = re.compile(r"^(" + "|".join(re.escape(k) for k in TRAILER_KEYS) + r"): ")
 CHANGES_XML = "src/changes/changes.xml"
+POM_XML = "pom.xml"
 AI_AUTHOR_RE = re.compile(r"^Claude\b|<noreply@anthropic\.com>$")
 # Dependabot and the changelog workflow write their messages and actions in their own format.
 BOT_AUTHOR_RE = re.compile(r"^[\w.-]+\[bot\] <")
@@ -502,6 +503,29 @@ def check_action(rep, version, attrib, text):
         rep.add("ERROR", "changes-xml-one-line", where, "multi-line body breaks the release announcement")
 
 
+def version_and_timestamp(repo, ref):
+    """Returns the project version and the build timestamp of the pom at ref, None for a missing one."""
+    try:
+        root = ET.fromstring(git(repo, "show", f"{ref}:{POM_XML}", binary=True))
+    except (subprocess.CalledProcessError, ET.ParseError):
+        return None, None
+    return root.findtext("{*}version"), root.findtext("{*}properties/{*}project.build.outputTimestamp")
+
+
+def check_release_timestamp(rep, repo, base, head):
+    """Reports a range that sets a release version but keeps the build timestamp of an earlier one.
+
+    Compares base and head, not single commits, so that an amend! of the release prep counts.
+    """
+    base_version, base_timestamp = version_and_timestamp(repo, base)
+    version, timestamp = version_and_timestamp(repo, head)
+    if not version or version.endswith("-SNAPSHOT") or version == base_version:
+        return
+    if not timestamp or timestamp == base_timestamp:
+        rep.add("ERROR", "release-timestamp", f"{POM_XML} {version}",
+                f"project.build.outputTimestamp is still {timestamp}: set it to the current UTC time")
+
+
 def text_stats(data):
     """Counts the CRLF pairs and tells whether git calls the content binary.
 
@@ -639,6 +663,8 @@ def main(argv):
             check_site(rep, path, added)
     if CHANGES_XML in status:
         check_changes_xml(rep, repo, base, head)
+    if POM_XML in status:
+        check_release_timestamp(rep, repo, base, head)
     check_eol(rep, repo, head, [p for p, s in status.items() if s != "D"])
     counts = defaultdict(int)
     print(f"{len(commit_list)} commits, {len(status)} files, {base}..{head}")

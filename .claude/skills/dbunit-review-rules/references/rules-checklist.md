@@ -35,6 +35,11 @@ For each action the range adds or rewords:
 * Judgement: `due-to` is the author of the commit that owns the action, `dev` the committer who brought it in, and the issue's assignee the same person as `due-to`; `.claude/skills/dbunit-review-commits-accuracy/scripts/credit_check.py` checks them.
 * Judgement: only a change to released code gets an issue and an action (check with `git tag --contains` on the changed lines); the release `description` changes only for a new theme, and a commit that brings a new theme extends it in the same commit.
 
+## Release prep (CLAUDE.md "Commit Types")
+
+* When the range takes the pom to a release version, `project.build.outputTimestamp` changes too [release-timestamp]. It dates every entry of the jar: 3.5.2 and 3.5.3 shipped with the time of 3.5.1, as their prep commits were made by hand and the release steps did not name it.
+* Judgement: the prep commit holds everything CLAUDE.md lists for it, or an earlier commit of the branch already does, such as the API compatibility report and its menu item.
+
 ## Java (CLAUDE.md "Code Style" and "Java")
 
 * No JUnit 4 or TestNG: dbUnit 3.x supports neither [junit4-testng].
