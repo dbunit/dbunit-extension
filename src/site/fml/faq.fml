@@ -368,9 +368,9 @@ IDataSet dataSet = new CachedDataSet(producer);
       </p>
       <p>
       <a href="apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html">DefaultPrepAndExpectedTestCase</a>
-      manages its own connection for setupData(), verifyData() and cleanupData() rather than relying on
-      an IOperationListener, so pairing a shared CachingConnectionProvider with its databaseTester is not
-      by itself enough: also call
+      shares one connection across setupData(), verifyData(), and cleanupData(). With
+      IOperationListener.NO_OP_OPERATION_LISTENER on its databaseTester, cleanupData() leaves that
+      connection open for other tests to reuse. With a custom non-closing listener, also call
       <a href="apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html#setCloseConnectionAfterTest(boolean)">setCloseConnectionAfterTest(false)</a>
       so cleanupData() does not close a connection other tests still expect to reuse.
       </p>

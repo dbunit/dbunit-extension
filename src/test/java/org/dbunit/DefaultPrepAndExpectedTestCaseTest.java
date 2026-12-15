@@ -1371,6 +1371,80 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testCleanupData_databaseTesterListenerIsNoOp_leavesTheSharedConnectionOpen()
+            throws Exception
+    {
+        // The tester, not the test case, is what a caller configures with the NO_OP listener to
+        // say its connection is managed elsewhere; the test case must honor that signal too.
+        databaseTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+        tc.cleanupData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(0);
+        connection.verify();
+    }
+
+    @Test
+    void testCleanupData_databaseTesterListenerIsDefault_closesTheSharedConnection()
+            throws Exception
+    {
+        databaseTester.setOperationListener(new DefaultOperationListener());
+
+        tc.cleanupData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+    }
+
+    @Test
+    void testCleanupData_testCaseListenerIsNoOp_leavesTheSharedConnectionOpen() throws Exception
+    {
+        // A NO_OP operation listener is the established signal that the connection is managed
+        // elsewhere and must not be closed, whether it is the tester's or this test case's own.
+        final DefaultPrepAndExpectedTestCase noOpListenerTc =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester)
+                {
+                    @Override
+                    protected IOperationListener getOperationListener()
+                    {
+                        return IOperationListener.NO_OP_OPERATION_LISTENER;
+                    }
+                };
+
+        noOpListenerTc.cleanupData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(0);
+        connection.verify();
+    }
+
+    @Test
+    void testConfigureTest_databaseTesterListenerIsNoOpAndKeptConnectionClosedSinceLastTest_acquiresAnotherConnection()
+            throws Exception
+    {
+        final IDatabaseTester spyDatabaseTester = Mockito.spy(databaseTester);
+        spyDatabaseTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        tc.setDatabaseTester(spyDatabaseTester);
+        tc.cleanupData();
+        // the pool or the database closed the connection kept open for its owner
+        Mockito.when(mockConnection.isClosed()).thenReturn(true);
+
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                new String[] {});
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(0);
+        connection.verify();
+        Mockito.verify(spyDatabaseTester, Mockito.times(2)).getConnection();
+    }
+
+    @Test
     void testVerifyData_withVerifyTableDefinitions_verifiesActualTableFromConnection()
             throws Exception
     {

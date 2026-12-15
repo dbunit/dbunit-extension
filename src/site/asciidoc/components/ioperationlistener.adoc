@@ -56,6 +56,12 @@ first use:
 databaseTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
 ----
 
+link:../apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase]
+reads the same signal: when the listener of its `databaseTester`, or its own
+`getOperationListener()`, is `NO_OP_OPERATION_LISTENER`, `cleanupData()` leaves the connection
+it shares across a test's lifecycle open. A custom non-closing listener does not tell it so;
+with one, also call `setCloseConnectionAfterTest(false)`.
+
 [#custom]
 == Writing a Custom Listener
 

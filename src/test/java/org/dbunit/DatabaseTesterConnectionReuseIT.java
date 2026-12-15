@@ -45,7 +45,8 @@ import org.junit.jupiter.api.Test;
  * backward compatible otherwise.
  * <p>
  * Also proves {@link DefaultPrepAndExpectedTestCase} - which manages its own connection lifecycle
- * rather than delegating to a listener (see issue #800) - only joins that cross-test reuse when
+ * (see issue #800) - only joins that cross-test reuse when its tester is paired with
+ * {@link IOperationListener#NO_OP_OPERATION_LISTENER} (issue #986) or
  * {@link DefaultPrepAndExpectedTestCase#setCloseConnectionAfterTest(boolean)} is set to false;
  * left at its default, it must not close a connection a shared provider is still using for
  * other test methods (issue #801 code review feedback).
@@ -163,6 +164,41 @@ class DatabaseTesterConnectionReuseIT
                             + "3 simulated test methods - each building its own fresh tester and "
                             + "test case pointed at the same provider - must all observe the same "
                             + "underlying connection (issue #800/#801).")
+                    .hasSize(1);
+        } finally
+        {
+            sharedProvider.close();
+        }
+    }
+
+    @Test
+    void testDefaultPrepAndExpectedTestCase_acrossFreshInstancesSharingAProviderAndNoOpListener_reusesOneConnection()
+            throws Exception
+    {
+        final CachingConnectionProvider sharedProvider = new CachingConnectionProvider();
+        final List<IDatabaseConnection> connectionsUsed = new ArrayList<>();
+        try
+        {
+            for (int simulatedTestMethod = 0; simulatedTestMethod < 3; simulatedTestMethod++)
+            {
+                final IDatabaseTester tester = newSharedProviderTester(sharedProvider);
+                tester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+                final DefaultPrepAndExpectedTestCase tc = newTestCase(tester);
+
+                tc.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                        new String[] {});
+                tc.preTest();
+                tc.postTest();
+
+                connectionsUsed.add(tester.getConnection());
+            }
+
+            assertThat(new HashSet<>(connectionsUsed))
+                    .as("A tester paired with NO_OP_OPERATION_LISTENER, as a shared"
+                            + " CachingConnectionProvider needs, says its connection is managed"
+                            + " elsewhere, so DefaultPrepAndExpectedTestCase must leave it open with"
+                            + " closeConnectionAfterTest at its default, and 3 simulated test methods"
+                            + " must all observe the same underlying connection.")
                     .hasSize(1);
         } finally
         {
