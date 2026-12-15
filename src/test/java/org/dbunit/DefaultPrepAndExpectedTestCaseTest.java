@@ -1579,6 +1579,162 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testSetDatabaseTester_afterConfigureTestWithDifferentTester_runsOnTheNewTestersConnection()
+            throws Exception
+    {
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        final MockDatabaseConnection firstConnection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        final MockDatabaseConnection secondConnection =
+                (MockDatabaseConnection) makeDatabaseConnection();
+
+        tc.setDatabaseTester(new DefaultDatabaseTester(secondConnection));
+
+        // configureTest() acquired the first connection for this instance, so replacing its
+        // tester releases it
+        firstConnection.setExpectedCloseCalls(1);
+        firstConnection.verify();
+
+        tc.cleanupData();
+
+        // cleanupData() ran on, and closed, the connection of the new tester
+        secondConnection.setExpectedCloseCalls(1);
+        secondConnection.verify();
+        firstConnection.setExpectedCloseCalls(1);
+        firstConnection.verify();
+    }
+
+    @Test
+    void testSetDatabaseTester_closeOfTheReplacedConnectionThrowsSQLException_logsItAndReplacesTheTester()
+            throws Exception
+    {
+        final SQLException closeFailure = new SQLException("close failed");
+        final DefaultPrepAndExpectedTestCase swapping = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(
+                        configured(new CloseFailingDatabaseConnection(closeFailure))));
+        swapping.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        final IDatabaseTester newTester = new DefaultDatabaseTester(makeDatabaseConnection());
+        final Logger testCaseLogger =
+                (Logger) LoggerFactory.getLogger(DefaultPrepAndExpectedTestCase.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        testCaseLogger.addAppender(appender);
+        try
+        {
+            swapping.setDatabaseTester(newTester);
+
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                    .as("An exception from closing the replaced tester's connection is logged,"
+                            + " not thrown, as the connection is being discarded either way.")
+                    .singleElement()
+                    .satisfies(event -> assertThat(event.getThrowableProxy().getMessage())
+                            .isEqualTo("close failed"));
+        } finally
+        {
+            testCaseLogger.detachAppender(appender);
+            appender.stop();
+        }
+        assertThat(swapping.getDatabaseTester()).as("The swap completes.").isSameAs(newTester);
+    }
+
+    @Test
+    void testSetDatabaseTester_closeOfTheReplacedConnectionThrowsAnError_replacesTheTesterThenThrowsIt()
+            throws Exception
+    {
+        final AssertionError closeFailure = new AssertionError("close was not expected");
+        final DefaultPrepAndExpectedTestCase swapping = new DefaultPrepAndExpectedTestCase(
+                dataFileLoader, new DefaultDatabaseTester(
+                        configured(new CloseFailingDatabaseConnection(closeFailure))));
+        swapping.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        final MockDatabaseConnection newConnection =
+                (MockDatabaseConnection) makeDatabaseConnection();
+        final IDatabaseTester newTester = new DefaultDatabaseTester(newConnection);
+
+        final Throwable thrown = catchThrowable(() -> swapping.setDatabaseTester(newTester));
+
+        assertThat(thrown)
+                .as("An Error from the close, such as a verifying test double's, must still"
+                        + " reach the caller.")
+                .isSameAs(closeFailure);
+        assertThat(swapping.getDatabaseTester())
+                .as("The swap completes before the Error is thrown, as the other closes go on"
+                        + " with the steps after a close that fails.")
+                .isSameAs(newTester);
+
+        swapping.cleanupData();
+
+        // the next step acquired its connection from the new tester
+        newConnection.setExpectedCloseCalls(1);
+        newConnection.verify();
+    }
+
+    @Test
+    void testSetDatabaseTester_sameTesterInstance_keepsTheSharedConnection() throws Exception
+    {
+        final IDatabaseTester spyDatabaseTester = Mockito.spy(databaseTester);
+        tc.setDatabaseTester(spyDatabaseTester);
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+
+        tc.setDatabaseTester(spyDatabaseTester);
+        tc.cleanupData();
+
+        final MockDatabaseConnection connection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        connection.setExpectedCloseCalls(1);
+        connection.verify();
+        Mockito.verify(spyDatabaseTester, Mockito.times(1)).getConnection();
+    }
+
+    @Test
+    void testSetDatabaseTester_closeConnectionAfterTestFalse_forgetsButDoesNotCloseTheOldConnection()
+            throws Exception
+    {
+        final DefaultPrepAndExpectedTestCase keepingTestCase =
+                new DefaultPrepAndExpectedTestCase(dataFileLoader, databaseTester, false);
+        keepingTestCase.configureTest(new VerifyTableDefinition[] {}, new String[] {},
+                new String[] {});
+        final MockDatabaseConnection firstConnection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        final IDatabaseTester newTester =
+                Mockito.spy(new DefaultDatabaseTester(makeDatabaseConnection()));
+
+        keepingTestCase.setDatabaseTester(newTester);
+        keepingTestCase.cleanupData();
+
+        // closeConnectionAfterTest=false says the first connection belongs to its real owner
+        firstConnection.setExpectedCloseCalls(0);
+        firstConnection.verify();
+        Mockito.verify(newTester, Mockito.atLeastOnce().description(
+                "The replaced tester's connection must be forgotten even when it is left open"
+                        + " for its owner, so the next step acquires one from the new tester."))
+                .getConnection();
+    }
+
+    @Test
+    void testSetDatabaseTester_replacedTesterListenerIsNoOp_doesNotCloseTheOldConnection()
+            throws Exception
+    {
+        databaseTester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+        tc.configureTest(new VerifyTableDefinition[] {}, new String[] {}, new String[] {});
+        final MockDatabaseConnection firstConnection =
+                (MockDatabaseConnection) databaseTester.getConnection();
+        final IDatabaseTester newTester =
+                Mockito.spy(new DefaultDatabaseTester(makeDatabaseConnection()));
+
+        tc.setDatabaseTester(newTester);
+        tc.cleanupData();
+
+        // the replaced tester said its connection is managed elsewhere, and the decision must
+        // read that tester's listener rather than the new tester's
+        firstConnection.setExpectedCloseCalls(0);
+        firstConnection.verify();
+        Mockito.verify(newTester, Mockito.atLeastOnce().description(
+                "The replaced tester's connection must be forgotten even when its no-op"
+                        + " listener leaves it open."))
+                .getConnection();
+    }
+
+    @Test
     void testIsCloseConnectionAfterTest_withDefaultConfiguration_returnsTrue()
     {
         assertThat(tc.isCloseConnectionAfterTest())
@@ -1895,6 +2051,31 @@ class DefaultPrepAndExpectedTestCaseTest
         protected void setUpDatabaseConfig(final DatabaseConfig config)
         {
             config.setProperty(DatabaseConfig.PROPERTY_DATATYPE_FACTORY, "not.a.real.ClassName");
+        }
+    }
+
+    /**
+     * A connection whose {@code close()} counts the call and then throws the given failure,
+     * whether an {@link SQLException} or an {@link Error}.
+     */
+    private static class CloseFailingDatabaseConnection extends MockDatabaseConnection
+    {
+        private final Throwable closeFailure;
+
+        CloseFailingDatabaseConnection(final Throwable closeFailure)
+        {
+            this.closeFailure = closeFailure;
+        }
+
+        @Override
+        public void close() throws SQLException
+        {
+            super.close();
+            if (closeFailure instanceof SQLException)
+            {
+                throw (SQLException) closeFailure;
+            }
+            throw (Error) closeFailure;
         }
     }
 }
