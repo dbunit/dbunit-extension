@@ -264,6 +264,20 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
         this.operationListener = operationListener;
     }
 
+    /**
+     * Returns the listener that {@link #setOperationListener(IOperationListener)} last set, for
+     * {@link DefaultPrepAndExpectedTestCase} to read whether this tester's connection is managed
+     * elsewhere.
+     *
+     * @return The listener, or {@code null} when none was set before the first setup or tear
+     *         down.
+     * @since 3.6.0
+     */
+    IOperationListener getOperationListener()
+    {
+        return operationListener;
+    }
+
     @Override
     public String toString()
     {
