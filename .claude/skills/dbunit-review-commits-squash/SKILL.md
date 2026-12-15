@@ -130,7 +130,7 @@ Report the Do set, its commit count before and after, the cross-author rows that
 1. Run `git log --oneline -1` and check that the head is still the one the analysis used. If it moved, rebuild on the new head first. A head that only gained commits needs only the new steps checked.
 2. **Messages.** Write `<msgdir>/bodies.txt`: per group, `@@@ NAME n n n [+co]`, then a subject and body that describe the combined final state, as `CLAUDE.md` says. Never write the history of the members into it. Run `python -I -X utf8 scripts/assemble_msgs.py <clone> <msgdir>`. It adds the members' trailers, deduplicated, in one footer block in the `CLAUDE.md` order, and checks the format rules. Show the messages to the maintainer before moving the branch.
 3. Build the final history with the message files, then compile every changed commit (step 5.4). Reuse the OK trees of earlier builds.
-4. Make a backup branch: `git branch backup/<branch>-<yyyymmdd>-pre<round> <head>`.
+4. Make a backup branch: `git branch <prefix>backup/<branch>-<yyyymmdd>-pre<round> <head>`, with the person's branch prefix that CLAUDE.md describes.
 5. Bring the commits over and check them:
    * `git fetch <clone> <ref>`;
    * `bash scripts/verify_rewrite.sh . <base> <head> FETCH_HEAD`.

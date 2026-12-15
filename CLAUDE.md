@@ -129,6 +129,10 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - Remove any blank line after opening curly braces.
   - Do not create "utils" or "helper" packages or class names. Always create focused packages and classes, as utils and helpers are dumping grounds/not focused.
   - When making changes, always work on a branch that is not main and if necessary, create and switch to a branch to isolate the work.
+  - Start the name of every branch you create, a backup branch included, with the prefix of the person you work for, so that each person's branches sort together.
+    - The prefix is their `DBUNIT_BRANCH_PREFIX` setting, under `"env"` in `.claude/settings.local.json`, with its separator: with `jj-`, a work branch is `jj-1079-dst-gap`, and a backup is `jj-backup/<branch>-<yyyymmdd>-<reason>`.
+    - When it is unset, ask for it before you create the branch, and save the answer there. Suggest the initials of `git config user.name`, or the GitHub login when the name is one word or `git branch -a` shows that someone else's branches start with those initials.
+    - Keep the names of existing branches, and of the branches that a script or a workflow names.
   - When making changes, ensure unit tests cover it and add or update unit tests as needed.
 - Tests:
   - `<ClassName>Test` for unit test class

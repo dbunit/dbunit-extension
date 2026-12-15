@@ -48,7 +48,7 @@ Wait for the user's choice. Choices that change behavior are theirs: they decide
 
 ## 4. Fix
 
-* **Branch.** On main, create `<n>-<short-description>` from main. On any other branch, stay on it unless the user names another; do not create a working branch from a non-main branch.
+* **Branch.** On main, create `<prefix><n>-<short-description>` from main, with the person's branch prefix that CLAUDE.md describes, such as `jj-1047-json-type`. On any other branch, stay on it unless the user names another; do not create a working branch from a non-main branch.
 * **Test first.** Write the test that fails for the reported reason and watch it fail. A test that needs a database is an `IT`; name test methods `test<Method>_<State>_<Outcome>`; prefer AssertJ with an `.as()` message ending in a period.
 * **The fix.** The smallest change that fixes the cause for every database. Follow CLAUDE.md's code style and JavaDoc rules.
 * **Docs** for anything a user sees: the site page, the Javadoc, the FAQ.

@@ -38,7 +38,7 @@ Install what the skills you use need:
   link:integrationtests.html[Integration Tests].
 * The *JDK* that link:building.html[Building] names.
 
-Two environment variables hold per-machine settings. Set them under `"env"` in
+Three environment variables hold your own settings. Set them under `"env"` in
 `.claude/settings.local.json`, which Git ignores:
 
 [source,json]
@@ -46,7 +46,8 @@ Two environment variables hold per-machine settings. Set them under `"env"` in
 {
   "env": {
     "DBUNIT_PLANS_DIR": "/path/to/dbunit-plans",
-    "DBUNIT_JDK8_HOME": "/path/to/jdk8"
+    "DBUNIT_JDK8_HOME": "/path/to/jdk8",
+    "DBUNIT_BRANCH_PREFIX": "jj-"
   }
 }
 ----
@@ -58,6 +59,12 @@ unset, the skills that write one ask where to put it.
 
 `DBUNIT_JDK8_HOME`:: A JDK 8 for the Java 8 check of a code review. When it is unset, the
 review skips that check and says so.
+
+`DBUNIT_BRANCH_PREFIX`:: The start of the name of every branch Claude creates for you, with
+its separator, so that your branches sort together: with `jj-`, the branch for issue 1047 is
+`jj-1047-json-type`, and a backup branch starts with `jj-backup/`. Use your initials, or
+another short name that nobody else's branches start with. When it is unset, Claude asks for
+it before it creates the first branch, and saves it there.
 
 [#what-the-skills-do-not-do]
 == What the Skills Leave to You

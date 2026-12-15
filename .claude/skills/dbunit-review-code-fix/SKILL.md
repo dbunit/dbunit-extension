@@ -19,7 +19,7 @@ A findings plan was written so that this session can execute it without the revi
   * `git log --oneline -1` matches the plan's head.
 
   The branch may have been rewritten since the plan was written, for example autosquashed. Find the targets by subject (`git log --format='%h %s' main..HEAD | grep -F '<subject>'`) and say that they moved.
-* Make a backup branch, `backup/<branch>-<yyyymmdd>-preplan<N>`. Work on the plan's branch, never on `main`.
+* Make a backup branch, `<prefix>backup/<branch>-<yyyymmdd>-preplan<N>`, with the person's branch prefix that CLAUDE.md describes. Work on the plan's branch, never on `main`.
 * **Decisions.** Implement a finding marked *Needs maintainer decision: No* as written. Implement the others only with the option the maintainer chose.
   * "Per your recommendations" means the options marked recommended.
   * If a needed choice is missing, ask. First explain what happens today with a small example, then each option's good and bad, then your pick. The plan's option text is shorthand.

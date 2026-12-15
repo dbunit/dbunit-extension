@@ -79,6 +79,6 @@ The author who carries the substance stays the author (`@by=`), and the other au
 
 == 7. Applied <date>: <groups>
 
-* Backup: `backup/<branch>-<yyyymmdd>-pre<round>` = `<old tip>`.
+* Backup: `<prefix>backup/<branch>-<yyyymmdd>-pre<round>` = `<old tip>`.
 * `<branch>` = `<new tip>`: <m> commits, tree identical; authors <counts>. Each group has its oldest member's author date.
 * Every commit after the first group has a new SHA. The Status cells hold the SHAs of `<new tip>`.
