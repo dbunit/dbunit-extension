@@ -474,6 +474,17 @@ class TimestampDataTypeTest extends AbstractDataTypeTest
     }
 
     @Test
+    void testTypeCast_withTimezoneOffsetAndOutOfRangeFields_rollsFieldsOver()
+            throws Exception
+    {
+        final Object actual = THIS_TYPE.typeCast("2026-02-30 25:61:-1 +0100");
+        assertThat(actual)
+                .as("Fields out of their range must roll over, as they do in"
+                        + " a value without an offset.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-03-03T01:00:59Z")));
+    }
+
+    @Test
     void testTypeCast_preEpochFractionalSecondWithTimezone_correctInstant()
             throws Exception
     {
