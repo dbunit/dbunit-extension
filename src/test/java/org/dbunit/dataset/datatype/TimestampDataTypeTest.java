@@ -485,6 +485,17 @@ class TimestampDataTypeTest extends AbstractDataTypeTest
     }
 
     @Test
+    void testTypeCast_withTimezoneOffsetAndDateBeforeGregorianCutover_readsTheJulianCalendar()
+            throws Exception
+    {
+        final Timestamp expected = makeTimestamp(1, 0, 1, 0, 0, 0, "GMT+01:00");
+        assertThat(THIS_TYPE.typeCast("0001-01-01 00:00:00 +0100"))
+                .as("A date before 1582 must be read in the Julian calendar, as a value"
+                        + " without an offset is.")
+                .isEqualTo(expected);
+    }
+
+    @Test
     void testTypeCast_preEpochFractionalSecondWithTimezone_correctInstant()
             throws Exception
     {
