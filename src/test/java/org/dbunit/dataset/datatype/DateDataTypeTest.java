@@ -122,6 +122,17 @@ class DateDataTypeTest extends AbstractDataTypeTest
     }
 
     @Test
+    @DefaultTimeZone("America/Nuuk")
+    void testTypeCast_timestampWithOffsetInDstGapThatEndsAtMidnight_returnsTheWrittenDate()
+            throws Exception
+    {
+        assertThat(THIS_TYPE.typeCast("2026-03-28 23:30:00 +0100"))
+                .as("The date as written, not the next day, to which the gap of the JVM's zone"
+                        + " moves the time.")
+                .isEqualTo(java.sql.Date.valueOf("2026-03-28"));
+    }
+
+    @Test
     @DefaultTimeZone("America/Chicago")
     void testTypeCast_isoTimestampWithOffset_returnsTheWrittenDate() throws Exception
     {

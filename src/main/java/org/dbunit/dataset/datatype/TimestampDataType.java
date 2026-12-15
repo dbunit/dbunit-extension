@@ -252,7 +252,7 @@ public class TimestampDataType extends AbstractDataType
      * @param value The date, or the date and time, without a time zone suffix.
      * @return The wall-clock date and time as epoch milliseconds in UTC.
      */
-    private static long wallClockAsUtcMillis(final String value)
+    static long wallClockAsUtcMillis(final String value)
     {
         final String[] dateAndTime = value.trim().split(" ", 2);
         final String[] dateFields = dateAndTime[0].split("-");

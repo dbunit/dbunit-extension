@@ -28,6 +28,9 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.Calendar;
+import java.util.GregorianCalendar;
+import java.util.TimeZone;
 
 import org.dbunit.dataset.ITable;
 import org.slf4j.Logger;
@@ -140,6 +143,8 @@ public class DateDataType extends AbstractDataType
     /**
      * Returns the date of a timestamp text without its offset, parsed as
      * {@link TimestampDataType#typeCast(Object)} parses it: a date alone, or a date and a time.
+     * It reads the date and the time in UTC, as the JVM's time zone can move a time in its
+     * daylight saving gap to the next day.
      */
     private static java.sql.Date writtenDate(final String textWithoutOffset)
     {
@@ -147,8 +152,10 @@ public class DateDataType extends AbstractDataType
         {
             return java.sql.Date.valueOf(textWithoutOffset);
         }
-        final java.sql.Timestamp written = java.sql.Timestamp.valueOf(textWithoutOffset);
-        final LocalDate date = written.toLocalDateTime().toLocalDate();
+        final Calendar written = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
+        written.setTimeInMillis(TimestampDataType.wallClockAsUtcMillis(textWithoutOffset));
+        final LocalDate date = LocalDate.of(written.get(Calendar.YEAR),
+                written.get(Calendar.MONTH) + 1, written.get(Calendar.DAY_OF_MONTH));
         return java.sql.Date.valueOf(date);
     }
 
