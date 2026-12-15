@@ -30,7 +30,7 @@ link:datasets/values.html[Dataset Values].
 |`BooleanDataType` |`Boolean` |The default mapping for SQL `BOOLEAN`.
 |`BytesDataType` |`byte[]` |Abstract base for the binary types above/below; not itself registered for any SQL type.
 |`ClobDataType` |`String` |The default mapping for SQL `CLOB`; extends `StringDataType`.
-|`DateDataType` |`java.sql.Date` |The default mapping for SQL `DATE`. See link:datasets/values.html#datetime[Dataset Values] for literal and relative (`[now...]`) date syntax.
+|`DateDataType` |`java.sql.Date` |The default mapping for SQL `DATE`. See link:datasets/values.html#datetime[Dataset Values] for literal and relative (`[now...]`) date syntax, and <<javatime,java.time Values>> for `LocalDate` and the other `java.time` objects it accepts.
 |`DoubleDataType` |`Double` |The default mapping for SQL `DOUBLE` *and* SQL `FLOAT` — see the naming note under `FloatDataType`.
 |`FloatDataType` |`Float` |The default mapping for SQL `REAL`. Confusingly, SQL `FLOAT` maps to `DoubleDataType`/Java `Double` while SQL `REAL` maps here, to Java `Float` — this mirrors `java.sql.Types`, not a dbUnit choice.
 |`IntegerDataType` |`Integer` |The default mapping for SQL `TINYINT`, `SMALLINT`, and `INTEGER`.
@@ -39,10 +39,51 @@ link:datasets/values.html[Dataset Values].
 |`NumberTolerantDataType` |`java.math.BigDecimal` |A `NumberDataType` variant comparing within a tolerance instead of requiring an exact match. See <<numbertolerant,NumberTolerantDataType>> below.
 |`StringDataType` |`String` |The default mapping for SQL `CHAR`, `VARCHAR`, `LONGVARCHAR`, `NCHAR`, `NVARCHAR`, and `LONGNVARCHAR`.
 |`StringIgnoreCaseDataType` |`String` |A `StringDataType` variant comparing case-insensitively. See <<stringignorecase,StringIgnoreCaseDataType>> below.
-|`TimeDataType` |`java.sql.Time` |The default mapping for SQL `TIME`. See link:datasets/values.html#datetime[Dataset Values] for literal and relative (`[now...]`) time syntax.
-|`TimestampDataType` |`java.sql.Timestamp` |The default mapping for SQL `TIMESTAMP`. See link:datasets/values.html#datetime[Dataset Values] for literal and relative (`[now...]`) timestamp syntax.
+|`TimeDataType` |`java.sql.Time` |The default mapping for SQL `TIME`. See link:datasets/values.html#datetime[Dataset Values] for literal and relative (`[now...]`) time syntax, and <<javatime,java.time Values>> for `LocalTime` and the other `java.time` objects it accepts.
+|`TimestampDataType` |`java.sql.Timestamp` |The default mapping for SQL `TIMESTAMP`. See link:datasets/values.html#datetime[Dataset Values] for literal and relative (`[now...]`) timestamp syntax, and <<javatime,java.time Values>> for `LocalDateTime` and the other `java.time` objects it accepts.
 |`UuidAwareBytesDataType` |`byte[]` |The default mapping for SQL `BINARY`/`VARBINARY`/`LONGVARBINARY` — a `BytesDataType` variant additionally recognizing a UUID literal. See <<uuidawarebytes,UuidAwareBytesDataType>> below and link:datasets/values.html#uuid[Dataset Values] for the syntax.
 |===
+
+[#javatime]
+== java.time Values
+
+Besides strings, `DateDataType`, `TimeDataType` and `TimestampDataType` accept
+`java.time` objects directly as values, for example ones put into a dataset by a
+link:apidocs/org/dbunit/dataset/ReplacementDataSet.html[ReplacementDataSet]:
+
+[source,java]
+----
+ReplacementDataSet dataSet = new ReplacementDataSet(flatXmlDataSet);
+dataSet.addReplacementObject("[today]", LocalDate.now());
+dataSet.addReplacementObject("[deadline]", OffsetDateTime.parse("2026-07-22T15:00:00-02:00"));
+----
+
+[cols="3,2,2,3", options="header"]
+|===
+|Value |`DateDataType` |`TimeDataType` |`TimestampDataType`
+
+|`LocalDate` |its date |rejected |its date at midnight
+|`LocalTime` |rejected |its time |rejected
+|`LocalDateTime` |its date |its time |its date and time in the JVM time zone
+|`OffsetDateTime`, `ZonedDateTime` |its own date |its own time |its instant
+|`OffsetTime` |rejected |its own time |rejected
+|`Instant` |its date in the JVM time zone |its time in the JVM time zone |its instant
+|===
+
+A value is rejected with a `TypeCastException` when it lacks a part the SQL type
+needs, such as a `LocalTime` for a `DATE`, or lies beyond the range of the
+`java.sql` type, such as `LocalDate.MAX`. `DATE` and `TIME` columns have no
+time zone, so a value with an offset or zone keeps its own date or time of day:
+`2026-07-22T23:30-04:00` is July 22, whatever the JVM time zone. `TimeDataType`
+drops fractions of a second, like `java.sql.Time.valueOf(LocalTime)`.
+
+`TimestampDataType` writes an `OffsetDateTime` or `ZonedDateTime` exactly like
+the dataset string with the same time zone suffix, for example
+`2026-07-22 15:00:00 -0200`: a column the driver's parameter metadata reports as
+`TIMESTAMP WITH TIME ZONE` gets the instant in the value's own offset or zone,
+any other column gets the value's own wall-clock digits, `15:00`, which a driver
+may store differently in a time-zone-aware column. A `LocalDateTime` is written like a string without
+a suffix, and an `Instant` like a `java.util.Date`.
 
 [#numbertolerant]
 == NumberTolerantDataType

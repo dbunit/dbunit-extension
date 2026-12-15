@@ -40,17 +40,25 @@ import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.TimeZone;
+import java.util.stream.Stream;
 
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -74,6 +82,22 @@ class TimestampDataTypeTest extends AbstractDataTypeTest
 
     @Mock
     private ParameterMetaData mockedParameterMetaData;
+
+    /**
+     * A wall-clock date and time with nanoseconds in a zone whose offset
+     * differs from the one of the test time zone Europe/Berlin.
+     */
+    private static final String AFTERNOON_IN_NEW_YORK =
+            "2026-07-22T15:00:00.123456789-04:00";
+
+    private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+
+    /**
+     * A date and time in an offset with seconds, which a
+     * {@link java.util.TimeZone} made by its ID cannot represent on every JDK.
+     */
+    private static final String AFTERNOON_WITH_SECONDS_IN_OFFSET =
+            "2026-07-22T15:00:00+05:30:15";
 
     @Override
     @Test
@@ -921,5 +945,275 @@ class TimestampDataTypeTest extends AbstractDataTypeTest
         assertThat(THIS_TYPE.compare(ts, tsStr))
                 .as("Timestamp and its equivalent timezone string should compare equal.")
                 .isZero();
+    }
+
+    @Test
+    void testTypeCast_withLocalDateTime_returnsTimestampOfSameWallClockTime()
+            throws Exception
+    {
+        final LocalDateTime localDateTime =
+                LocalDateTime.of(2026, 7, 22, 15, 0, 0, 123456789);
+
+        final Object actual = THIS_TYPE.typeCast(localDateTime);
+
+        assertThat(actual).as(
+                "LocalDateTime cast to java.sql.Timestamp in the JVM time zone, keeping nanoseconds.")
+                .isEqualTo(Timestamp.valueOf("2026-07-22 15:00:00.123456789"));
+    }
+
+    @Test
+    void testTypeCast_withLocalDate_returnsTimestampAtLocalMidnight()
+            throws Exception
+    {
+        final LocalDate localDate = LocalDate.of(2026, 7, 22);
+
+        final Object actual = THIS_TYPE.typeCast(localDate);
+
+        assertThat(actual)
+                .as("LocalDate cast to java.sql.Timestamp at midnight.")
+                .isEqualTo(Timestamp.valueOf("2026-07-22 00:00:00"));
+    }
+
+    @Test
+    void testTypeCast_withOffsetDateTime_returnsTimestampOfSameInstant()
+            throws Exception
+    {
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse(AFTERNOON_IN_NEW_YORK);
+
+        final Object actual = THIS_TYPE.typeCast(offsetDateTime);
+
+        assertThat(actual).as(
+                "OffsetDateTime cast to the java.sql.Timestamp of the same instant, keeping nanoseconds.")
+                .isEqualTo(Timestamp.from(offsetDateTime.toInstant()));
+    }
+
+    @Test
+    void testTypeCast_withOffsetDateTime_returnsSameTimestampAsEquivalentString()
+            throws Exception
+    {
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse("2026-07-22T15:00:00-02:00");
+
+        final Object actual = THIS_TYPE.typeCast(offsetDateTime);
+
+        assertThat(actual).as(
+                "OffsetDateTime cast like the dataset string with the same offset.")
+                .isEqualTo(THIS_TYPE.typeCast("2026-07-22 15:00:00 -0200"));
+    }
+
+    @Test
+    void testTypeCast_withZonedDateTime_returnsTimestampOfSameInstant()
+            throws Exception
+    {
+        final ZonedDateTime zonedDateTime = OffsetDateTime
+                .parse(AFTERNOON_IN_NEW_YORK).atZoneSameInstant(NEW_YORK);
+
+        final Object actual = THIS_TYPE.typeCast(zonedDateTime);
+
+        assertThat(actual).as(
+                "ZonedDateTime cast to the java.sql.Timestamp of the same instant, keeping nanoseconds.")
+                .isEqualTo(Timestamp.from(zonedDateTime.toInstant()));
+    }
+
+    @Test
+    void testTypeCast_withInstant_returnsTimestampOfSameInstant()
+            throws Exception
+    {
+        final Instant instant =
+                OffsetDateTime.parse(AFTERNOON_IN_NEW_YORK).toInstant();
+
+        final Object actual = THIS_TYPE.typeCast(instant);
+
+        assertThat(actual).as(
+                "Instant cast to the java.sql.Timestamp of the same instant.")
+                .isEqualTo(Timestamp.from(instant));
+    }
+
+    @Test
+    void testTypeCast_withLocalTime_throwsTypeCastException() throws Exception
+    {
+        final LocalTime localTime = LocalTime.of(15, 0);
+
+        assertThatExceptionOfType(TypeCastException.class)
+                .as("a time without a date cannot become a TIMESTAMP.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(localTime));
+    }
+
+    @Test
+    void testTypeCast_withOffsetTime_throwsTypeCastException() throws Exception
+    {
+        final OffsetTime offsetTime = OffsetTime.parse("15:00:00-04:00");
+
+        assertThatExceptionOfType(TypeCastException.class)
+                .as("a time without a date cannot become a TIMESTAMP.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(offsetTime));
+    }
+
+    @Test
+    void testCompare_withOffsetDateTimeAndEquivalentTimezoneString_returnsZero()
+            throws Exception
+    {
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse("2013-01-27T01:22:41.900+01:00");
+
+        final int actual = THIS_TYPE.compare(offsetDateTime,
+                "2013-01-27 00:22:41.900 +0000");
+
+        assertThat(actual).as(
+                "OffsetDateTime and the string of the same instant should compare equal.")
+                .isZero();
+    }
+
+    @Test
+    void testSetSqlValue_withLocalDateTime_callsSetTimestampWithoutCalendar()
+            throws TypeCastException, SQLException
+    {
+        final LocalDateTime localDateTime =
+                LocalDateTime.of(2026, 7, 22, 15, 0);
+
+        new TimestampDataType().setSqlValue(localDateTime, 1, mockedStatement);
+
+        verify(mockedStatement).setTimestamp(1,
+                Timestamp.valueOf(localDateTime));
+        verify(mockedStatement, never()).setTimestamp(anyInt(),
+                any(Timestamp.class), any(Calendar.class));
+    }
+
+    @Test
+    void testSetSqlValue_withInstant_callsSetTimestampWithoutCalendar()
+            throws TypeCastException, SQLException
+    {
+        final Instant instant =
+                OffsetDateTime.parse(AFTERNOON_IN_NEW_YORK).toInstant();
+
+        new TimestampDataType().setSqlValue(instant, 1, mockedStatement);
+
+        verify(mockedStatement).setTimestamp(1, Timestamp.from(instant));
+        verify(mockedStatement, never()).setTimestamp(anyInt(),
+                any(Timestamp.class), any(Calendar.class));
+    }
+
+    @Test
+    void testSetSqlValue_withOffsetDateTime_callsSetTimestampWithCalendarOfItsOffset()
+            throws TypeCastException, SQLException
+    {
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse(AFTERNOON_IN_NEW_YORK);
+        final ArgumentCaptor<Calendar> calCaptor =
+                ArgumentCaptor.forClass(Calendar.class);
+
+        new TimestampDataType().setSqlValue(offsetDateTime, 1, mockedStatement);
+
+        verify(mockedStatement).setTimestamp(eq(1),
+                eq(Timestamp.from(offsetDateTime.toInstant())),
+                calCaptor.capture());
+        assertThat(calCaptor.getValue().getTimeZone().toZoneId()).as(
+                "calendar timezone is the OffsetDateTime's own offset, so the column keeps its own wall-clock digits.")
+                .isEqualTo(offsetDateTime.getOffset());
+    }
+
+    @Test
+    void testSetSqlValue_withZonedDateTime_callsSetTimestampWithCalendarOfItsZone()
+            throws TypeCastException, SQLException
+    {
+        final ZonedDateTime zonedDateTime = OffsetDateTime
+                .parse(AFTERNOON_IN_NEW_YORK).atZoneSameInstant(NEW_YORK);
+        final ArgumentCaptor<Calendar> calCaptor =
+                ArgumentCaptor.forClass(Calendar.class);
+
+        new TimestampDataType().setSqlValue(zonedDateTime, 1, mockedStatement);
+
+        verify(mockedStatement).setTimestamp(eq(1),
+                eq(Timestamp.from(zonedDateTime.toInstant())),
+                calCaptor.capture());
+        assertThat(calCaptor.getValue().getTimeZone().toZoneId())
+                .as("calendar timezone is the ZonedDateTime's own zone.")
+                .isEqualTo(NEW_YORK);
+    }
+
+    @Test
+    void testSetSqlValue_withOffsetDateTimeAndTimestampWithTimeZoneColumn_callsSetObjectWithSameOffsetDateTime()
+            throws TypeCastException, SQLException
+    {
+        when(mockedStatement.getParameterMetaData())
+                .thenReturn(mockedParameterMetaData);
+        when(mockedParameterMetaData.getParameterType(1))
+                .thenReturn(Types.TIMESTAMP_WITH_TIMEZONE);
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse(AFTERNOON_IN_NEW_YORK);
+
+        new TimestampDataType().setSqlValue(offsetDateTime, 1, mockedStatement);
+
+        verify(mockedStatement).setObject(1, offsetDateTime);
+        verify(mockedStatement, never()).setTimestamp(anyInt(),
+                any(Timestamp.class), any(Calendar.class));
+    }
+
+    @Test
+    void testSetSqlValue_withZonedDateTimeAndTimestampWithTimeZoneColumn_callsSetObjectWithItsOffsetDateTime()
+            throws TypeCastException, SQLException
+    {
+        when(mockedStatement.getParameterMetaData())
+                .thenReturn(mockedParameterMetaData);
+        when(mockedParameterMetaData.getParameterType(1))
+                .thenReturn(Types.TIMESTAMP_WITH_TIMEZONE);
+        final ZonedDateTime zonedDateTime = OffsetDateTime
+                .parse(AFTERNOON_IN_NEW_YORK).atZoneSameInstant(NEW_YORK);
+
+        new TimestampDataType().setSqlValue(zonedDateTime, 1, mockedStatement);
+
+        verify(mockedStatement).setObject(1, zonedDateTime.toOffsetDateTime());
+    }
+
+    static Stream<Object> valuesBeyondTimestampRange()
+    {
+        return Stream.of(Instant.MAX, LocalDateTime.MAX, LocalDate.MAX,
+                OffsetDateTime.MAX, OffsetDateTime.MIN.toZonedDateTime());
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesBeyondTimestampRange")
+    void testTypeCast_withValueBeyondTimestampRange_throwsTypeCastException(
+            final Object value)
+    {
+        assertThatExceptionOfType(TypeCastException.class).as(
+                "a value java.sql.Timestamp cannot represent is rejected instead of changed.")
+                .isThrownBy(() -> THIS_TYPE.typeCast(value));
+    }
+
+    @Test
+    void testSetSqlValue_withOffsetDateTimeWithSecondsInOffset_callsSetTimestampWithCalendarOfItsOffset()
+            throws TypeCastException, SQLException
+    {
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse(AFTERNOON_WITH_SECONDS_IN_OFFSET);
+        final ArgumentCaptor<Calendar> calCaptor =
+                ArgumentCaptor.forClass(Calendar.class);
+
+        new TimestampDataType().setSqlValue(offsetDateTime, 1, mockedStatement);
+
+        verify(mockedStatement).setTimestamp(eq(1),
+                eq(Timestamp.from(offsetDateTime.toInstant())),
+                calCaptor.capture());
+        assertThat(calCaptor.getValue().getTimeZone().toZoneId())
+                .as("calendar timezone is the OffsetDateTime's own offset, including its seconds.")
+                .isEqualTo(offsetDateTime.getOffset());
+    }
+
+    @Test
+    void testSetSqlValue_withOffsetDateTimeWithSecondsInOffsetAndTimestampWithTimeZoneColumn_callsSetObjectWithSameOffsetDateTime()
+            throws TypeCastException, SQLException
+    {
+        when(mockedStatement.getParameterMetaData())
+                .thenReturn(mockedParameterMetaData);
+        when(mockedParameterMetaData.getParameterType(1))
+                .thenReturn(Types.TIMESTAMP_WITH_TIMEZONE);
+        final OffsetDateTime offsetDateTime =
+                OffsetDateTime.parse(AFTERNOON_WITH_SECONDS_IN_OFFSET);
+
+        new TimestampDataType().setSqlValue(offsetDateTime, 1, mockedStatement);
+
+        verify(mockedStatement).setObject(1, offsetDateTime);
     }
 }

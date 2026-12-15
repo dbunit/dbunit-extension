@@ -25,8 +25,15 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAccessor;
+import java.time.temporal.TemporalQueries;
 
 import org.dbunit.dataset.ITable;
 import org.slf4j.Logger;
@@ -34,6 +41,14 @@ import org.slf4j.LoggerFactory;
 
 /**
  * {@link DataType} mapping the SQL DATE type to {@link java.sql.Date}.
+ * <p>
+ * Besides {@link String}, {@link Long} and the {@link java.util.Date} types,
+ * {@link #typeCast(Object)} accepts the {@code java.time} types carrying a
+ * date: {@link LocalDate}, {@link LocalDateTime},
+ * {@link java.time.OffsetDateTime} and {@link ZonedDateTime} contribute their
+ * own date, dropping the time of day and any offset or zone, as a SQL DATE has
+ * neither. An {@link Instant} has no date of its own and contributes its date
+ * in the JVM default time zone.
  *
  * @author Manuel Laflamme
  * @version $Revision$
@@ -77,6 +92,32 @@ public class DateDataType extends AbstractDataType
         {
             final Long date = (Long) value;
             return new java.sql.Date(date.longValue());
+        }
+
+        if (value instanceof Instant)
+        {
+            final Instant instant = (Instant) value;
+            final ZonedDateTime zonedDateTime;
+            try
+            {
+                zonedDateTime = instant.atZone(ZoneId.systemDefault());
+            } catch (final DateTimeException e)
+            {
+                throw new TypeCastException(value, this, e);
+            }
+            return toSqlDate(value, zonedDateTime.toLocalDate());
+        }
+
+        if (value instanceof TemporalAccessor)
+        {
+            final TemporalAccessor temporal = (TemporalAccessor) value;
+            final LocalDate localDate =
+                    temporal.query(TemporalQueries.localDate());
+            if (localDate == null)
+            {
+                throw new TypeCastException(value, this);
+            }
+            return toSqlDate(value, localDate);
         }
 
         if (value instanceof String)
@@ -123,6 +164,26 @@ public class DateDataType extends AbstractDataType
         }
 
         throw new TypeCastException(value, this);
+    }
+
+    /**
+     * Converts a date to a {@link java.sql.Date}, rejecting a date it cannot
+     * represent, such as {@link LocalDate#MAX}, instead of changing it.
+     * @param value The value being cast, for the exception.
+     * @param localDate The date to convert.
+     * @return The {@link java.sql.Date} of the same date.
+     * @throws TypeCastException If the {@link java.sql.Date} would hold a
+     *         different date.
+     */
+    private java.sql.Date toSqlDate(final Object value,
+            final LocalDate localDate) throws TypeCastException
+    {
+        final java.sql.Date sqlDate = java.sql.Date.valueOf(localDate);
+        if (!sqlDate.toLocalDate().equals(localDate))
+        {
+            throw new TypeCastException(value, this);
+        }
+        return sqlDate;
     }
 
     @Override

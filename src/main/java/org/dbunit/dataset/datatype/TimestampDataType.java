@@ -28,11 +28,17 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Calendar;
+import java.util.SimpleTimeZone;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,6 +49,23 @@ import org.slf4j.LoggerFactory;
 
 /**
  * {@link DataType} mapping the SQL TIMESTAMP type to {@link java.sql.Timestamp}.
+ * <p>
+ * Besides {@link String}, {@link Long} and the {@link java.util.Date} types,
+ * {@link #typeCast(Object)} accepts these {@code java.time} types:
+ * <ul>
+ * <li>{@link LocalDateTime}, and {@link LocalDate} at the start of its day, are
+ * wall-clock values in the JVM default time zone, like a dataset string without
+ * a time zone suffix.</li>
+ * <li>{@link OffsetDateTime} and {@link ZonedDateTime} become the
+ * {@link Timestamp} of the same instant, like a dataset string with a time zone
+ * suffix. {@link #setSqlValue(Object, int, PreparedStatement)} writes them like
+ * such a string, too: a column the driver's {@link ParameterMetaData} reports
+ * as {@code TIMESTAMP WITH TIME ZONE} gets the instant in the value's own
+ * offset or zone, any other column gets the value's own wall-clock digits,
+ * which a driver may store differently in a time-zone-aware column.</li>
+ * <li>{@link Instant} becomes the {@link Timestamp} of the same instant and is
+ * written like a {@link java.util.Date}.</li>
+ * </ul>
  *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$
@@ -94,6 +117,37 @@ public class TimestampDataType extends AbstractDataType
         {
             final Long date = (Long) value;
             return new java.sql.Timestamp(date);
+        }
+
+        if (value instanceof LocalDateTime)
+        {
+            final LocalDateTime localDateTime = (LocalDateTime) value;
+            return toTimestamp(value, localDateTime);
+        }
+
+        if (value instanceof LocalDate)
+        {
+            final LocalDate localDate = (LocalDate) value;
+            final LocalDateTime startOfDay = localDate.atStartOfDay();
+            return toTimestamp(value, startOfDay);
+        }
+
+        if (value instanceof OffsetDateTime)
+        {
+            final OffsetDateTime offsetDateTime = (OffsetDateTime) value;
+            return toTimestamp(value, offsetDateTime.toInstant());
+        }
+
+        if (value instanceof ZonedDateTime)
+        {
+            final ZonedDateTime zonedDateTime = (ZonedDateTime) value;
+            return toTimestamp(value, zonedDateTime.toInstant());
+        }
+
+        if (value instanceof Instant)
+        {
+            final Instant instant = (Instant) value;
+            return toTimestamp(value, instant);
         }
 
         if (value instanceof String)
@@ -200,6 +254,60 @@ public class TimestampDataType extends AbstractDataType
     }
 
     /**
+     * Converts a wall-clock date and time to a {@link Timestamp} in the JVM
+     * default time zone, rejecting one beyond the range of a {@link Timestamp},
+     * such as {@link LocalDateTime#MAX}, instead of changing it.
+     * <p>
+     * Only the date is compared: a wall-clock time in a daylight saving gap of
+     * the JVM default time zone moves forward, like a dataset string without a
+     * time zone suffix, but stays on its day.
+     * @param value The value being cast, for the exception.
+     * @param localDateTime The wall-clock date and time to convert.
+     * @return The {@link Timestamp} of the wall-clock date and time.
+     * @throws TypeCastException If the {@link Timestamp} would be on a
+     *         different day.
+     */
+    private Timestamp toTimestamp(final Object value,
+            final LocalDateTime localDateTime) throws TypeCastException
+    {
+        final Timestamp timestamp = Timestamp.valueOf(localDateTime);
+        final LocalDate date = timestamp.toLocalDateTime().toLocalDate();
+        if (!date.equals(localDateTime.toLocalDate()))
+        {
+            throw new TypeCastException(value, this);
+        }
+        return timestamp;
+    }
+
+    /**
+     * Converts an instant to a {@link Timestamp}, rejecting one beyond the
+     * range of a {@link Timestamp}, such as {@link Instant#MAX}, instead of
+     * changing it.
+     * @param value The value being cast, for the exception.
+     * @param instant The instant to convert.
+     * @return The {@link Timestamp} of the same instant.
+     * @throws TypeCastException If the {@link Timestamp} would hold a
+     *         different instant.
+     */
+    private Timestamp toTimestamp(final Object value, final Instant instant)
+            throws TypeCastException
+    {
+        final Timestamp timestamp;
+        try
+        {
+            timestamp = Timestamp.from(instant);
+        } catch (final IllegalArgumentException e)
+        {
+            throw new TypeCastException(value, this, e);
+        }
+        if (!timestamp.toInstant().equals(instant))
+        {
+            throw new TypeCastException(value, this);
+        }
+        return timestamp;
+    }
+
+    /**
      * Cheaply rules out strings that {@link #TIMEZONE_REGEX} can never match, so
      * the majority of plain timestamp values never pay for constructing a
      * {@link Matcher} and running the greedy {@code (.*)}-leading pattern.
@@ -257,38 +365,90 @@ public class TimestampDataType extends AbstractDataType
                     value, column, statement);
         }
         final Timestamp ts = (Timestamp) typeCast(value);
-        if (value instanceof String)
-        {
-            final String stringValue = (String) value;
-            setSqlValueFromString(stringValue, column, statement, ts);
-        } else
+        final ZoneId ownZone = findOwnZone(value);
+        if (ownZone == null)
         {
             statement.setTimestamp(column, ts);
+        } else
+        {
+            setSqlValueInZone(ts, ownZone, column, statement);
         }
     }
 
-    private void setSqlValueFromString(final String value, final int column,
-            final PreparedStatement statement, final Timestamp ts)
+    /**
+     * Finds the time zone a value carries itself: the suffix of a dataset
+     * string, the offset of an {@link OffsetDateTime} or the zone of a
+     * {@link ZonedDateTime}.
+     * @param value The value to write.
+     * @return The value's own time zone, or {@code null} if it has none.
+     * @throws TypeCastException If the suffix of a dataset string is no valid
+     *         offset.
+     */
+    private ZoneId findOwnZone(final Object value) throws TypeCastException
+    {
+        if (value instanceof String)
+        {
+            final String stringValue = (String) value;
+            final Matcher timezoneMatcher = TIMEZONE_REGEX.matcher(stringValue);
+            if (timezoneMatcher.matches() && timezoneMatcher.group(2) != null)
+            {
+                try
+                {
+                    return ZoneOffset.of(timezoneMatcher.group(2));
+                } catch (final DateTimeException e)
+                {
+                    throw new TypeCastException(value, this, e);
+                }
+            }
+        }
+        if (value instanceof OffsetDateTime)
+        {
+            final OffsetDateTime offsetDateTime = (OffsetDateTime) value;
+            return offsetDateTime.getOffset();
+        }
+        if (value instanceof ZonedDateTime)
+        {
+            final ZonedDateTime zonedDateTime = (ZonedDateTime) value;
+            return zonedDateTime.getZone();
+        }
+        return null;
+    }
+
+    private void setSqlValueInZone(final Timestamp ts, final ZoneId zone,
+            final int column, final PreparedStatement statement)
             throws SQLException
     {
-        final Matcher timezoneMatcher = TIMEZONE_REGEX.matcher(value);
-        if (timezoneMatcher.matches() && timezoneMatcher.group(2) != null)
+        if (isTimestampWithTimeZoneColumn(column, statement))
         {
-            final Calendar cal = makeCalendar(timezoneMatcher);
-            if (isTimestampWithTimeZoneColumn(column, statement))
-            {
-                final ZoneId zoneId = cal.getTimeZone().toZoneId();
-                final OffsetDateTime offsetDateTime =
-                        OffsetDateTime.ofInstant(ts.toInstant(), zoneId);
-                statement.setObject(column, offsetDateTime);
-            } else
-            {
-                statement.setTimestamp(column, ts, cal);
-            }
+            final OffsetDateTime offsetDateTime =
+                    OffsetDateTime.ofInstant(ts.toInstant(), zone);
+            statement.setObject(column, offsetDateTime);
         } else
         {
-            statement.setTimestamp(column, ts);
+            final Calendar cal = Calendar.getInstance(toTimeZone(zone));
+            statement.setTimestamp(column, ts, cal);
         }
+    }
+
+    /**
+     * Converts a zone to a {@link TimeZone} with the same rules.
+     * <p>
+     * {@link TimeZone#getTimeZone(ZoneId)} silently falls back to GMT on some
+     * JDKs for an offset with seconds, such as {@code +05:30:15}, so a fixed
+     * offset becomes a {@link SimpleTimeZone} of exactly that offset.
+     * @param zone The zone to convert.
+     * @return The time zone of the same rules.
+     */
+    private static TimeZone toTimeZone(final ZoneId zone)
+    {
+        final ZoneId normalizedZone = zone.normalized();
+        if (normalizedZone instanceof ZoneOffset)
+        {
+            final ZoneOffset offset = (ZoneOffset) normalizedZone;
+            final int offsetMillis = offset.getTotalSeconds() * 1000;
+            return new SimpleTimeZone(offsetMillis, offset.getId());
+        }
+        return TimeZone.getTimeZone(zone);
     }
 
     /**
@@ -330,18 +490,5 @@ public class TimestampDataType extends AbstractDataType
                     column, e);
             return false;
         }
-    }
-
-    private Calendar makeCalendar(final Matcher timezoneMatcher)
-    {
-        final String zoneValue = timezoneMatcher.group(2);
-        final String sign = zoneValue.substring(0, 1);
-        final int hours = Integer.parseInt(zoneValue.substring(1, 3));
-        final int minutes = Integer.parseInt(zoneValue.substring(3, 5));
-        final String timezoneId =
-                String.format("GMT%s%02d:%02d", sign, hours, minutes);
-        final TimeZone timeZone = TimeZone.getTimeZone(timezoneId);
-        final Calendar cal = Calendar.getInstance(timeZone);
-        return cal;
     }
 }
