@@ -76,6 +76,23 @@ public class BigIntegerDataType extends AbstractDataType
         {
             final long l = ((Number) value).longValue();
             return new BigInteger(String.valueOf(l));
+        } else if (value instanceof Boolean)
+        {
+            return ((Boolean) value) ? BigInteger.ONE : BigInteger.ZERO;
+        }
+
+        // Treat "false" as 0, "true" as 1, like IntegerDataType
+        if (value instanceof String)
+        {
+            final String string = (String) value;
+            if ("false".equalsIgnoreCase(string))
+            {
+                return BigInteger.ZERO;
+            }
+            if ("true".equalsIgnoreCase(string))
+            {
+                return BigInteger.ONE;
+            }
         }
 
         try

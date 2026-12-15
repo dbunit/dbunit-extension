@@ -64,6 +64,11 @@ public class IntegerDataType extends AbstractDataType
             return ((Number) value).intValue();
         }
 
+        if (value instanceof Boolean)
+        {
+            return ((Boolean) value) ? 1 : 0;
+        }
+
         // Treat "false" as 0, "true" as 1
         if (value instanceof String)
         {

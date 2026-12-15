@@ -122,6 +122,30 @@ class BigIntegerDataTypeTest extends AbstractDataTypeTest
         }
     }
 
+    @Test
+    void testTypeCastBool_withBooleanObject_returnsBigIntegerZeroOrOne()
+            throws Exception
+    {
+        assertThat(THIS_TYPE.typeCast(Boolean.FALSE)).as("typecast false.")
+                .isEqualTo(BigInteger.ZERO);
+        assertThat(THIS_TYPE.typeCast(Boolean.TRUE)).as("typecast true.")
+                .isEqualTo(BigInteger.ONE);
+    }
+
+    @Test
+    void testTypeCastBool_withBoolStringValue_returnsBigIntegerZeroOrOne()
+            throws Exception
+    {
+        assertThat(THIS_TYPE.typeCast("false")).as("typecast \"false\".")
+                .isEqualTo(BigInteger.ZERO);
+        assertThat(THIS_TYPE.typeCast("FALSE")).as("typecast \"FALSE\".")
+                .isEqualTo(BigInteger.ZERO);
+        assertThat(THIS_TYPE.typeCast("true")).as("typecast \"true\".")
+                .isEqualTo(BigInteger.ONE);
+        assertThat(THIS_TYPE.typeCast("TRUE")).as("typecast \"TRUE\".")
+                .isEqualTo(BigInteger.ONE);
+    }
+
     @Override
     @Test
     public void testTypeCastNone_withNullInput_returnsNull() throws Exception

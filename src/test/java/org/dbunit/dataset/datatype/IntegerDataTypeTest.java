@@ -157,6 +157,18 @@ class IntegerDataTypeTest extends AbstractDataTypeTest
     }
 
     @Test
+    void testTypeCastBool_withBooleanObject_returnsIntegerZeroOrOne() throws Exception
+    {
+        for (final DataType type : TYPES)
+        {
+            assertThat(type.typeCast(Boolean.FALSE)).as("typecast " + type + ".")
+                    .isEqualTo(0);
+            assertThat(type.typeCast(Boolean.TRUE)).as("typecast " + type + ".")
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
     void testTypeCastBool_withBoolStringValue_returnsIntegerZeroOrOne() throws Exception
     {
         for (final DataType type : TYPES)
