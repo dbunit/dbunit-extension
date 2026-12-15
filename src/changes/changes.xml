@@ -160,6 +160,9 @@
       <action dev="jeffjensen" type="fix" issue="1074" system="github" due-to="jeffjensen">
           Fix the site leaving out every NOTE and TIP paragraph of its pages, such as the one saying that DbUnitExtension does not support @Nested test classes. The eight notes and tips now show as plain paragraphs with a bold Note or Tip label.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1075" system="github" due-to="jeffjensen">
+          Fix XlsDataSet reading a formatted number as another value in some default locales, as it wrote the number with that locale's symbols before parsing it. Where a dot separates thousands, such as in de-DE, es-ES, it-IT, nl-NL, or pt-BR, a number from 1,000 to 999,999, or the same below zero, in a format with a thousands separator and no decimals, such as 1234 in #,##0, read as a thousandth of its value, 1.234. On Java 9 or later, where the minus sign is not the ASCII one or has a mark before it, such as in sv-SE, fi-FI, nb-NO, or ar-EG, a negative number in a decimal format, such as -1.006 in 0.00, read as that raw value instead of the -1.01 the cell shows. Every locale now reads the values that English reads. A dataset or a test that made up for a wrong value must now use the right one.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

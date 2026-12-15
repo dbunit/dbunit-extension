@@ -26,6 +26,7 @@ import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -61,8 +62,12 @@ class XlsTable extends AbstractTable
 
     private final ITableMetaData _metaData;
     private final Sheet _sheet;
-    
-    private final DecimalFormatSymbols symbols = new DecimalFormatSymbols();
+
+    /**
+     * The symbols of {@link Locale#ROOT}, so that a formatted number has the ASCII digits, minus
+     * sign, and decimal point that {@link BigDecimal} parses, whatever the default locale.
+     */
+    private final DecimalFormatSymbols symbols = DecimalFormatSymbols.getInstance(Locale.ROOT);
 
     /**
      * Cache of {@link DecimalFormat} instances keyed by format string, avoiding
@@ -86,9 +91,6 @@ class XlsTable extends AbstractTable
         }
 
         _sheet = sheet;
-        
-        // Needed for later "BigDecimal"/"Number" conversion
-        symbols.setDecimalSeparator('.');
     }
 
     static ITableMetaData createMetaData(String tableName, Row sampleRow)
