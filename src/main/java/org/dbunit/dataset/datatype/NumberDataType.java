@@ -45,7 +45,13 @@ public class NumberDataType extends AbstractDataType
     private static final Number TRUE = new BigDecimal((double) 1);
     private static final Number FALSE = new BigDecimal((double) 0);
 
-    NumberDataType(final String name, final int sqlType)
+    /**
+     * Creates a number data type.
+     *
+     * @param name The data type name.
+     * @param sqlType The SQL type code.
+     */
+    public NumberDataType(final String name, final int sqlType)
     {
         super(name, sqlType, BigDecimal.class, true);
     }

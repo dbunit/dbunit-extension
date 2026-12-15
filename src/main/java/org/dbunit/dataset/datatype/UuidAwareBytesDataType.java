@@ -49,7 +49,13 @@ public class UuidAwareBytesDataType extends BytesDataType
     private static final Pattern UUID_RE = Pattern.compile(
             "uuid'([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})'");
 
-    UuidAwareBytesDataType(final String name, final int sqlType)
+    /**
+     * Creates a bytes data type that also accepts UUID literals.
+     *
+     * @param name The data type name.
+     * @param sqlType The SQL type code.
+     */
+    public UuidAwareBytesDataType(final String name, final int sqlType)
     {
         super(name, sqlType);
     }

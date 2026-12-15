@@ -44,7 +44,10 @@ public class DateDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(DateDataType.class);
 
-    DateDataType()
+    /**
+     * Creates the DATE data type.
+     */
+    public DateDataType()
     {
         super("DATE", Types.DATE, java.sql.Date.class, false);
     }

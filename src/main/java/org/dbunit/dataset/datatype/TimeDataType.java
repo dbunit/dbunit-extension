@@ -46,7 +46,10 @@ public class TimeDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(TimeDataType.class);
 
-    TimeDataType()
+    /**
+     * Creates the TIME data type.
+     */
+    public TimeDataType()
     {
         super("TIME", Types.TIME, Time.class, false);
     }

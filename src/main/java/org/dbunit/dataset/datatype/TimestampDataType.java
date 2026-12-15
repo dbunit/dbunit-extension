@@ -61,7 +61,10 @@ public class TimestampDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(TimestampDataType.class);
 
-    TimestampDataType()
+    /**
+     * Creates the TIMESTAMP data type.
+     */
+    public TimestampDataType()
     {
         super("TIMESTAMP", Types.TIMESTAMP, Timestamp.class, false);
     }

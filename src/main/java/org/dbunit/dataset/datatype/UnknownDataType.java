@@ -44,7 +44,10 @@ public class UnknownDataType extends AbstractDataType
     private static final Logger logger =
             LoggerFactory.getLogger(UnknownDataType.class);
 
-    UnknownDataType()
+    /**
+     * Creates the data type for columns of an unknown type.
+     */
+    public UnknownDataType()
     {
         super("UNKNOWN", Types.OTHER, Object.class, false);
     }
