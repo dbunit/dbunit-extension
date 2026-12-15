@@ -40,6 +40,7 @@ import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -406,6 +407,70 @@ class TimestampDataTypeTest extends AbstractDataTypeTest
         assertThat(THIS_TYPE.typeCast(ts))
                 .as("sub-millisecond nanoseconds should survive the timezone offset arithmetic.")
                 .isEqualTo(expected);
+    }
+
+    @Test
+    void testTypeCast_withTimezoneOffsetAndWallClockInDefaultZoneDstGap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Object actual =
+                THIS_TYPE.typeCast("2026-03-29 02:30:00 +0100");
+        assertThat(actual)
+                .as("A wall-clock time in the spring-forward gap of the JVM"
+                        + " default time zone must not shift the instant of"
+                        + " a value with its own offset.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-03-29T01:30:00Z")));
+    }
+
+    @Test
+    void testTypeCast_withTimezoneOffsetAndFractionInDefaultZoneDstGap_preservesNanoseconds()
+            throws Exception
+    {
+        final Object actual =
+                THIS_TYPE.typeCast("2026-03-29 02:30:00.123456789 +0100");
+        assertThat(actual)
+                .as("A fractional second in the spring-forward gap of the JVM"
+                        + " default time zone must keep its nanoseconds.")
+                .isEqualTo(Timestamp
+                        .from(Instant.parse("2026-03-29T01:30:00.123456789Z")));
+    }
+
+    @Test
+    void testTypeCast_withTimezoneOffsetAndWallClockAfterDefaultZoneDstGap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Object actual =
+                THIS_TYPE.typeCast("2026-03-29 04:30:00 +0200");
+        assertThat(actual)
+                .as("A wall-clock time after the spring-forward gap of the JVM"
+                        + " default time zone keeps the instant of its offset.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-03-29T02:30:00Z")));
+    }
+
+    @Test
+    void testTypeCast_withStandardTimeOffsetAndWallClockInDefaultZoneDstOverlap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Object actual =
+                THIS_TYPE.typeCast("2026-10-25 02:30:00 +0100");
+        assertThat(actual)
+                .as("The standard time offset selects the later of the two"
+                        + " instants of a wall-clock time in the fall-back"
+                        + " overlap of the JVM default time zone.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-10-25T01:30:00Z")));
+    }
+
+    @Test
+    void testTypeCast_withDaylightSavingTimeOffsetAndWallClockInDefaultZoneDstOverlap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Object actual =
+                THIS_TYPE.typeCast("2026-10-25 02:30:00 +0200");
+        assertThat(actual)
+                .as("The daylight saving time offset selects the earlier of"
+                        + " the two instants of a wall-clock time in the"
+                        + " fall-back overlap of the JVM default time zone.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-10-25T00:30:00Z")));
     }
 
     @Test
