@@ -2035,7 +2035,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
-     * Set the databaseTester.
+     * Set the databaseTester. Replacing a different one first releases the
+     * shared connection acquired from it, closing it only when
+     * {@link #cleanupData()} would, and forgets what was resolved from it, so
+     * the next step acquires its connection and case sensitivity setting from
+     * the new one. An exception from that close is logged, not thrown, as the
+     * connection is being discarded either way. An {@link Error} from it, such
+     * as a verifying test double's, is thrown once the databaseTester is
+     * replaced.
      *
      * @see #databaseTester
      *
@@ -2044,7 +2051,49 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     public void setDatabaseTester(final IDatabaseTester databaseTester)
     {
-        this.databaseTester = databaseTester;
+        if (databaseTester == this.databaseTester)
+        {
+            return;
+        }
+
+        try
+        {
+            releaseReplacedTestersConnection();
+        } finally
+        {
+            this.databaseTester = databaseTester;
+            this.cachedIsCaseSensitiveTableNames = null;
+        }
+    }
+
+    /**
+     * Release the shared connection acquired from the databaseTester about to
+     * be replaced, closing it only when this instance owns it, and forget it
+     * so the next step acquires one from the new databaseTester. Called before
+     * the field is reassigned because {@link #isConnectionLeftOpen()} reads the
+     * outgoing databaseTester's listener to decide whether to close. An
+     * exception from the close is logged, not thrown, as the connection is
+     * being discarded either way; an {@link Error} is thrown, after the
+     * connection is forgotten.
+     */
+    private void releaseReplacedTestersConnection()
+    {
+        if (connection == null)
+        {
+            return;
+        }
+
+        try
+        {
+            closeReusableConnection();
+        } catch (final Exception e)
+        {
+            log.warn("setDatabaseTester: could not close the connection of the"
+                    + " tester it replaced", e);
+        } finally
+        {
+            connection = null;
+        }
     }
 
     /**
