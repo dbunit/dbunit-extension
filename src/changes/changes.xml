@@ -157,6 +157,9 @@
       <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency actions/setup-java from 5.7.0 to 6.0.0 (#970).</action>
       <!-- dependabot:dep=actions/setup-java:new=6.0.1:pr=984 -->
       <action dev="dependabot" type="update" due-to="Dependabot">Update github_actions dependency actions/setup-java from 6.0.0 to 6.0.1 (#984).</action>
+      <action dev="jeffjensen" type="fix" issue="1074" system="github" due-to="jeffjensen">
+          Fix the site leaving out every NOTE and TIP paragraph of its pages, such as the one saying that DbUnitExtension does not support @Nested test classes. The eight notes and tips now show as plain paragraphs with a bold Note or Tip label.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

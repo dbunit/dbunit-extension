@@ -59,7 +59,7 @@ fields, including inherited ones:
 * Static fields are ignored.
 * Private fields are found; the field's own access modifier doesn't matter.
 
-NOTE: `@Nested` test classes are not supported — field discovery only walks
+*Note:* `@Nested` test classes are not supported — field discovery only walks
 the innermost test instance and its superclasses, not enclosing class
 instances, since a Java nested class does not extend its enclosing class.
 

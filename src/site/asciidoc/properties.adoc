@@ -27,7 +27,7 @@ else
 
 Each Feature Flag ID and Property ID has a corresponding constant on link:apidocs/org/dbunit/database/DatabaseConfig.html[DatabaseConfig].
 
-NOTE: This page's tables use plain-text cells throughout, deliberately avoiding
+*Note:* This page's tables use plain-text cells throughout, deliberately avoiding
 AsciiDoc's `a|` (AsciiDoc-content) cell style — this project's Doxia/Asciidoctor
 table renderer does not process `a|` cells (verified empirically: anchors,
 bullet lists, and inline formatting inside an `a|` cell all render as literal,

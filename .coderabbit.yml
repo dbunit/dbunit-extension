@@ -50,9 +50,12 @@ reviews:
       instructions: >-
         Rendered by the Maven site through the Doxia Asciidoctor bridge, not asciidoctor
         directly. Do not raise these known bridge limits as bugs: "a|" AsciiDoc table cells
-        are never processed (plain "|" is used deliberately); admonition and open blocks
-        always render as "Fallback behaviour"; body "link:" macros need repository-relative
-        paths and never a leading slash. Never propose deleting src/site/asciidoc/README.adoc.
+        are never processed (plain "|" is used deliberately); an open block logs "Fallback
+        behaviour" but keeps its content; body "link:" macros need repository-relative paths
+        and never a leading slash. Do flag an admonition (NOTE:, TIP:, and the like): the
+        bridge leaves it out of the page, text and all, so a page writes a plain paragraph
+        with a label such as *Note:* instead, and SiteAdmonitionTest fails the build on one.
+        Never propose deleting src/site/asciidoc/README.adoc.
     - path: "src/changes/changes.xml"
       instructions: >-
         The Maven Changes changelog for the library. New <action> entries go at the bottom of
