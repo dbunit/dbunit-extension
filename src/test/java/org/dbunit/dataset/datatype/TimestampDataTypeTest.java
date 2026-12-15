@@ -40,6 +40,7 @@ import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -65,6 +66,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class TimestampDataTypeTest extends AbstractDataTypeTest
 {
     private final static DataType THIS_TYPE = DataType.TIMESTAMP;
+
+    private static final TimeZone BERLIN =
+            TimeZone.getTimeZone("Europe/Berlin");
 
     @Mock
     private ResultSet mockedResultSet;
@@ -329,6 +333,93 @@ class TimestampDataTypeTest extends AbstractDataTypeTest
         assertThat(THIS_TYPE.typeCast(ts))
                 .as("sub-millisecond nanoseconds should survive the timezone offset arithmetic.")
                 .isEqualTo(expected);
+    }
+
+    @Test
+    void testTypeCast_withTimezoneOffsetAndWallClockInDefaultZoneDstGap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Timestamp actual = typeCastWithDefaultTimeZone(BERLIN,
+                "2026-03-29 02:30:00 +0100");
+        assertThat(actual)
+                .as("A wall-clock time in the spring-forward gap of the JVM"
+                        + " default time zone must not shift the instant of"
+                        + " a value with its own offset.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-03-29T01:30:00Z")));
+    }
+
+    @Test
+    void testTypeCast_withTimezoneOffsetAndFractionInDefaultZoneDstGap_preservesNanoseconds()
+            throws Exception
+    {
+        final Timestamp actual = typeCastWithDefaultTimeZone(BERLIN,
+                "2026-03-29 02:30:00.123456789 +0100");
+        assertThat(actual)
+                .as("A fractional second in the spring-forward gap of the JVM"
+                        + " default time zone must keep its nanoseconds.")
+                .isEqualTo(Timestamp
+                        .from(Instant.parse("2026-03-29T01:30:00.123456789Z")));
+    }
+
+    @Test
+    void testTypeCast_withTimezoneOffsetAndWallClockAfterDefaultZoneDstGap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Timestamp actual = typeCastWithDefaultTimeZone(BERLIN,
+                "2026-03-29 04:30:00 +0200");
+        assertThat(actual)
+                .as("A wall-clock time after the spring-forward gap of the JVM"
+                        + " default time zone keeps the instant of its offset.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-03-29T02:30:00Z")));
+    }
+
+    @Test
+    void testTypeCast_withStandardTimeOffsetAndWallClockInDefaultZoneDstOverlap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Timestamp actual = typeCastWithDefaultTimeZone(BERLIN,
+                "2026-10-25 02:30:00 +0100");
+        assertThat(actual)
+                .as("The standard time offset selects the later of the two"
+                        + " instants of a wall-clock time in the fall-back"
+                        + " overlap of the JVM default time zone.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-10-25T01:30:00Z")));
+    }
+
+    @Test
+    void testTypeCast_withDaylightSavingTimeOffsetAndWallClockInDefaultZoneDstOverlap_returnsInstantOfSuffix()
+            throws Exception
+    {
+        final Timestamp actual = typeCastWithDefaultTimeZone(BERLIN,
+                "2026-10-25 02:30:00 +0200");
+        assertThat(actual)
+                .as("The daylight saving time offset selects the earlier of"
+                        + " the two instants of a wall-clock time in the"
+                        + " fall-back overlap of the JVM default time zone.")
+                .isEqualTo(Timestamp.from(Instant.parse("2026-10-25T00:30:00Z")));
+    }
+
+    /**
+     * Casts a value while the JVM default time zone is the given one, and
+     * restores the previous default afterward.
+     * @param timeZone The JVM default time zone to cast in.
+     * @param value The value to cast.
+     * @return The cast value.
+     * @throws TypeCastException If the value cannot be cast.
+     */
+    private static Timestamp typeCastWithDefaultTimeZone(
+            final TimeZone timeZone, final String value)
+            throws TypeCastException
+    {
+        final TimeZone previousDefault = TimeZone.getDefault();
+        TimeZone.setDefault(timeZone);
+        try
+        {
+            return (Timestamp) THIS_TYPE.typeCast(value);
+        } finally
+        {
+            TimeZone.setDefault(previousDefault);
+        }
     }
 
     @Test

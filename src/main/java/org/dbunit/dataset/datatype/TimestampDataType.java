@@ -153,14 +153,9 @@ public class TimestampDataType extends AbstractDataType
             // Apply zone if any
             if (zoneValue != null)
             {
-                final long tsTime = ts.getTime();
-
-                final TimeZone localTZ = java.util.TimeZone.getDefault();
-                final int offset = localTZ.getOffset(tsTime);
-                final BigInteger localTZOffset = BigInteger.valueOf(offset);
-                BigInteger time = BigInteger
-                        .valueOf(Math.floorDiv(tsTime, 1000L) * 1000L)
-                        .add(localTZOffset).multiply(ONE_BILLION)
+                final long wallClockTime = wallClockAsUtcMillis(stringValue);
+                BigInteger time = BigInteger.valueOf(wallClockTime)
+                        .multiply(ONE_BILLION)
                         .add(BigInteger.valueOf(ts.getNanos()));
                 final int hours = Integer.parseInt(zoneValue.substring(1, 3));
                 final int minutes = Integer.parseInt(zoneValue.substring(3, 5));
@@ -197,6 +192,37 @@ public class TimestampDataType extends AbstractDataType
         }
 
         throw new TypeCastException(value, this);
+    }
+
+    /**
+     * Reads the whole-second wall-clock date and time of a string that
+     * {@link java.sql.Timestamp#valueOf(String)} or
+     * {@link java.sql.Date#valueOf(String)} already accepted, as epoch
+     * milliseconds in UTC.
+     * <p>
+     * Both of those methods interpret the digits in the JVM default time zone,
+     * which moves a wall-clock time in its daylight saving gap, so the digits
+     * are read again here in UTC. The lenient {@link java.util.GregorianCalendar}
+     * rolls fields over and switches to the Julian calendar like they do, so
+     * only the time zone differs.
+     * @param value The date, or the date and time, without a time zone suffix.
+     * @return The wall-clock date and time as epoch milliseconds in UTC.
+     */
+    private static long wallClockAsUtcMillis(final String value)
+    {
+        final String[] fields = value.trim().split("[- :.]");
+        final Calendar calendar =
+                new java.util.GregorianCalendar(TimeZone.getTimeZone("UTC"));
+        calendar.clear();
+        calendar.set(Integer.parseInt(fields[0]),
+                Integer.parseInt(fields[1]) - 1, Integer.parseInt(fields[2]));
+        if (fields.length > 3)
+        {
+            calendar.set(Calendar.HOUR_OF_DAY, Integer.parseInt(fields[3]));
+            calendar.set(Calendar.MINUTE, Integer.parseInt(fields[4]));
+            calendar.set(Calendar.SECOND, Integer.parseInt(fields[5]));
+        }
+        return calendar.getTimeInMillis();
     }
 
     /**
