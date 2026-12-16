@@ -13,6 +13,8 @@
   </properties>
 
   <body>
+    <release version="3.6.0-SNAPSHOT" date="TBD" description="In development">
+    </release>
     <release version="3.5.4" date="Dec 16, 2026" description="Dataset format fixes for reading and writing JSON, YAML, XML, and Excel, also with older Jackson and SnakeYAML versions or a missing optional library; vendor data type, type cast, and locale-dependent formatting fixes; DefaultPrepAndExpectedTestCase, DatabaseTestCase, and operation fixes for the shared connection, clean up failures, and comparer keys; and fixes for DbUnitExtension registered twice, the operation listener after a failure, DatabaseConfig short names, sorting a table without a primary key, and the site's notes and tips">
       <action dev="jeffjensen" type="fix" issue="1061" system="github" due-to="jeffjensen">
           Fix the vendor data types of the PostgreSQL extension (ArrayType, CitextType, GenericEnumType, GeometryType, InetType, IntervalType, JsonType, UuidType) and of the MSSQL extension (DateTimeOffsetType, UniqueIdentifierType) comparing a full XML cell with no value (the none element) as a value instead of as null, so it never matched a database null, or failing to parse it; GeometryType, IntervalType and UniqueIdentifierType also no longer throw a NullPointerException for null.
