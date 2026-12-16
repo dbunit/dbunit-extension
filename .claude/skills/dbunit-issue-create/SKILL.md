@@ -36,7 +36,7 @@ python -I -X utf8 .claude/skills/dbunit-issue-create/scripts/create_issue.py . -
 ```
 
 * `--like` copies a sibling's labels, type and assignees; `--label` and `--assignee` add to them. Without a sibling, pick the labels from `gh label list -R dbunit/dbunit-extension --limit 200`: an `area:` label, `db:` for one database, `format:` for one dataset format.
-* The milestone defaults to the next minor release (newest `dbunit-X.Y.0` tag plus one minor), which is not the `changes.xml` SNAPSHOT version. Pass the next patch, such as `--milestone 3.5.4`, for a fix that goes to a release branch or to a work branch cut from one.
+* The milestone defaults to the next minor release (newest `dbunit-X.Y.0` tag plus one minor), which is not the `changes.xml` SNAPSHOT version. Pass the next patch, such as `--milestone 3.5.4`, for a fix that goes to a release branch or to a work branch cut from one. A minor's work branch that starts at a patch tag takes the default.
 * `--lines` names the code a Bug is about, at `HEAD`; the script blames it and checks the owning commits against the release tags. A backport has another SHA on its release branch, so a line on main can be released though no tag contains its commit: then check the release branch and pass `--no-release-check`, saying why.
 * The assignee is whoever does the work. Ask when you are not sure; CLAUDE.md wants one set.
 

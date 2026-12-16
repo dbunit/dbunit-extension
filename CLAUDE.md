@@ -203,7 +203,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - Do not create GitHub issues for verification-type tasks, only create them for features, bugs, and file changing actions.
   - In issues, do not refer to files that are not committed.
   - When a commit with a `Refs:` line lands on a working branch, a cherry-picked commit included, set three fields of that issue right then, without asking: do not leave them for the release.
-    - Milestone: the release the branch ships in, which is the next patch for a branch from a release branch (`3.5.4` from `releases/3.5.x`) and the next minor release for a branch from main.
+    - Milestone: the release the branch ships in, which is the next patch for a branch from a release branch (`3.5.4` from `releases/3.5.x`) and the next minor release for a branch from main, or for a minor's work branch that starts at a patch tag (`3.6.0` from `dbunit-3.5.4`).
     - Project Status: In progress.
     - Assignee: the commit's author.
     - For an issue that is already closed, change only the milestone, and only to an earlier release.

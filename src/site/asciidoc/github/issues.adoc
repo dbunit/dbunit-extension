@@ -40,7 +40,7 @@ then, not at the release, so that nobody starts on work that is already done:
 
 * *Milestone* — the release the branch ships in: the next patch release for a branch from
   a release branch such as `releases/3.5.x`, the next minor release for a branch from
-  `main`.
+  `main` or for the work branch of that minor release when it starts at a patch tag.
 * *Project Status* — In progress.
 * *Assignee* — the author of the commit.
 

@@ -25,7 +25,7 @@ A migrated issue starts with a SourceForge header. Cite only its GitHub number, 
 
 ## 2. Claim it, when the user agrees
 
-Ask before changing the issue, as it notifies people. Then assign it to the user and set its project Status to In progress: `gh issue edit <n> -R dbunit/dbunit-extension --add-assignee @me`, and the project commands of the `dbunit-review-issues-status` skill. Set its milestone to the release the branch ships in: the next patch for a branch from a release branch, and the next minor release for one from main.
+Ask before changing the issue, as it notifies people. Then assign it to the user and set its project Status to In progress: `gh issue edit <n> -R dbunit/dbunit-extension --add-assignee @me`, and the project commands of the `dbunit-review-issues-status` skill. Set its milestone to the release the branch ships in: the next patch for a branch from a release branch, and the next minor release for one from main, or for a minor's work branch that starts at a patch tag.
 
 ## 3. Investigate before changing anything
 
