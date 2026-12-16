@@ -16,16 +16,23 @@ Paths such as `scripts/` and `references/` are relative to this skill's folder, 
 python -I -X utf8 .claude/skills/dbunit-ci-diagnose/scripts/ci_summary.py . [--run <id> | --pr <n> | --sha <sha> | --branch <name>] --out <work>/ci
 ```
 
-With no selector it takes the runs of the local `HEAD`. A push and its pull request each start a run of the same commit; it shows both. It prints:
+With no selector it takes the runs of the local `HEAD`. It leaves out skipped runs: a pull request from a branch of this repository skips its run, as the push run of the branch builds the same commit. Only a fork's pull request has a run of its own. It prints:
 * one line per job, and a `MISSING` line for a profile of `database-profiles.txt` that has no job;
 * for each failed job, the cause, the failing tests and the evidence lines, with the cleaned log saved under `--out`;
 * for each Oracle job, the license high water mark, with a verdict, or that the log has none.
 
-Read the `NOTE` line when there is one. The workflow ignores pushes that change only `src/site`, `.adoc` or `.md` files, so the newest commit may have no run of its own. When the run's commit is not an ancestor of the local one, the branch was rewritten since (an autosquash) and the run may test other code: compare the trees (`git diff <run sha> HEAD --stat`) before relying on it.
+Read the `NOTE` line when there is one. The workflow ignores pushes that change only `src/site`, `.adoc` or `.md` files, so the newest commit may have no run of its own. The script then shows the newest run of the branch, and the note says what differs between the two commits:
+* only docs: the run tested the same code, so it counts for the newest commit too;
+* code: the run tested other code, such as before a commit or a rewrite that is not pushed, so do not rely on it;
+* a commit that the checkout lacks: fetch it, then compare the trees (`git diff <run sha> HEAD --stat`).
+
+When the run it shows was cancelled, no complete run tested the code. Offer to start one by hand, and run `gh workflow run build-any-branch-with-all-dbs.yml --ref <branch> -R dbunit/dbunit-extension` only when the user asks.
 
 A run still in progress: wait with `gh run watch <id> -R dbunit/dbunit-extension --exit-status` in the background and summarise when it ends. Don't poll.
 
 Other workflows: `--workflow lint-workflows.yml` works the same. `publish-docs.yml` runs only for main; see the reference for checking the site of a branch.
+
+After a change to `ci_summary.py`, run `python -I -X utf8 .claude/skills/dbunit-ci-diagnose/scripts/test_ci_summary.py <empty work dir>`. It must print that every case behaves.
 
 ## 2. Diagnose
 
