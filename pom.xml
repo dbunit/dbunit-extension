@@ -1056,9 +1056,6 @@
             <skipTests>${surefirePluginSkip}</skipTests>
             <argLine>${argLine} -Duser.timezone=${test.timezone}</argLine>
             <redirectTestOutputToFile>true</redirectTestOutputToFile>
-            <excludes>
-              <exclude>**/Abstract*.java</exclude>
-            </excludes>
             <includes>
               <include>**/*Test.java</include>
             </includes>
