@@ -4,13 +4,17 @@ usage: ci_summary.py <repo dir> [--run <id> | --pr <n> | --sha <sha> | --branch 
                      [--out <dir>] [--gh-repo dbunit/dbunit-extension]
                      [--workflow build-any-branch-with-all-dbs.yml]
 
-Without a selector it takes the runs of the checkout's HEAD commit. When that commit has no run
-(the workflow ignores pushes that change only docs), it falls back to the newest run of the
-branch and says that its commit differs. It prints one line per job, the cause of each failed
-job with the failing tests and the evidence lines, and the Oracle license high water mark, which
-shows a connection leak in the ITs even on a green run, or that the log has none. The logs of the failed jobs and the
-Oracle jobs are saved under --out (default: a ci-logs folder in the system temp folder), without
-color codes or timestamps. Read-only: it never re-runs or cancels anything.
+Without a selector it takes the runs of the checkout's HEAD commit. It leaves out skipped runs:
+the workflow skips the pull request run of a branch of this repository, as the push run builds
+the same commit. When the commit has no other run (the workflow ignores pushes that change only
+docs), it falls back to the newest run of the branch and says whether that run tested the same
+code.
+
+It prints one line per job, the cause of each failed job with the failing tests and the evidence
+lines, and the Oracle license high water mark, which shows a connection leak in the ITs even on a
+green run, or that the log has none. The logs of the failed jobs and the Oracle jobs are saved
+under --out (default: a ci-logs folder in the system temp folder), without color codes or
+timestamps. Read-only: it never re-runs or cancels anything.
 """
 import json
 import os
@@ -75,6 +79,29 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], capture_output=True).stdout.decode("utf-8", "replace").strip()
 
 
+def without_skipped(runs):
+    return [r for r in runs if r["conclusion"] != "skipped"]
+
+
+def is_docs(path):
+    """Returns whether a push that changes only such files starts no run: the workflow's paths-ignore."""
+    return path.startswith("src/site/") or path.endswith((".adoc", ".md"))
+
+
+def coverage(repo, run_sha, sha):
+    """Returns a sentence that says whether the run of one commit tested the code of another."""
+    diff = subprocess.run(["git", "-C", repo, "diff", "--name-only", "--no-renames", "-z", run_sha, sha],
+                          capture_output=True)
+    if diff.returncode != 0:
+        return ("The local checkout lacks one of the two commits: fetch it, and compare their trees "
+                "before trusting the run.")
+    code = [p for p in diff.stdout.decode("utf-8", "replace").split("\0") if p and not is_docs(p)]
+    if not code:
+        return "Only docs differ between the two, so the run tested the same code."
+    files = "1 other file differs" if len(code) == 1 else f"{len(code)} other files differ"
+    return f"Besides docs, {files} between the two, such as {code[0]}, so the run did not test {sha[:9]}."
+
+
 def find_runs(opts, repo):
     base = f"repos/{opts['gh_repo']}/actions/workflows/{opts['workflow']}/runs"
     fields = "{id, head_sha, head_branch, event, status, conclusion, created_at, html_url}"
@@ -91,11 +118,11 @@ def find_runs(opts, repo):
     if sha and len(sha) < 40:
         sha = git(repo, "rev-parse", sha) or sha
     if sha:
-        runs = gh_json_lines(f"{base}?head_sha={sha}&per_page=100", f".workflow_runs[] | {fields}")
+        runs = without_skipped(gh_json_lines(f"{base}?head_sha={sha}&per_page=100", f".workflow_runs[] | {fields}"))
         if runs:
             return runs, None
     if branch:
-        runs = gh_json_lines(f"{base}?branch={branch}&per_page=20", f".workflow_runs[] | {fields}")
+        runs = without_skipped(gh_json_lines(f"{base}?branch={branch}&per_page=20", f".workflow_runs[] | {fields}"))
         if runs:
             runs.sort(key=lambda r: r["created_at"], reverse=True)
             latest = [r for r in runs if r["head_sha"] == runs[0]["head_sha"]]
@@ -103,13 +130,7 @@ def find_runs(opts, repo):
             if sha:
                 note = (f"No run for {sha[:9]}: the workflow ignores pushes that change only src/site, "
                         f".adoc or .md files, or the commit is not pushed. Showing the newest run of "
-                        f"{branch}, for {latest[0]['head_sha'][:9]}.")
-                ancestor = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor",
-                                           latest[0]["head_sha"], sha], capture_output=True).returncode
-                if ancestor != 0:
-                    note += (" That commit is not an ancestor of the local one: the branch was rewritten "
-                             "since (an autosquash), or the local checkout lacks it. Compare the trees "
-                             "before trusting the run.")
+                        f"{branch}, for {latest[0]['head_sha'][:9]}. " + coverage(repo, latest[0]["head_sha"], sha))
             return latest, note
     return [], f"No run found for {sha or branch}."
 
@@ -188,6 +209,10 @@ def main(argv):
     for run in runs:
         print(f"\nRun {run['id']} ({run['event']}, {run['head_branch']} {run['head_sha'][:9]}): "
               f"{run['status']} {run.get('conclusion') or ''}  {run.get('html_url', '')}")
+        if run["conclusion"] == "skipped":
+            print(f"  It skipped every job. When it is the pull request run of a branch of this repository, "
+                  f"the push run builds the commit: --sha {run['head_sha'][:9]}")
+            continue
         jobs = gh_json_lines(f"repos/{opts['gh_repo']}/actions/runs/{run['id']}/jobs?per_page=100",
                              ".jobs[] | {id, name, status, conclusion}")
         jobs.sort(key=lambda j: short_name(j["name"]))

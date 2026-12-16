@@ -126,13 +126,15 @@ def main(argv):
     print(f"merge methods allowed: {', '.join(methods)}")
 
     print("\n== checks")
-    failing = 0
+    failing = skipped = 0
     for check in pr["statusCheckRollup"] or []:
         state = check.get("conclusion") or check.get("state") or check.get("status")
-        if state not in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+        if state == "SKIPPED":
+            skipped += 1
+        elif state not in ("SUCCESS", "NEUTRAL"):
             failing += 1
             print(f"  {state}: {check.get('workflowName', '')} {check.get('name') or check.get('context')}")
-    print(f"  {len(pr['statusCheckRollup'] or [])} checks, {failing} not green" if pr["statusCheckRollup"] else "  none")
+    print(f"  {len(pr['statusCheckRollup'] or [])} checks, {failing} not green, {skipped} skipped" if pr["statusCheckRollup"] else "  none")
 
     print("\n== reviews (latest deciding review per reviewer; a later comment does not clear it)")
     latest, commented = {}, {}

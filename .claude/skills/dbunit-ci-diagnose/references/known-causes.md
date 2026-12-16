@@ -41,11 +41,12 @@ Real failures of the code. Reproduce in a snapshot: `./mvnw clean test-compile`,
 
 It compiles against JUnit Jupiter 5.7.0 and Spring Framework 6.2.0 and runs the binding and YAML tests against them and SnakeYAML 1.26. A failure there means the code calls an API newer than the documented minimum, or a test relies on newer behavior. The fix is code that works on the minimum, or a raised minimum in the docs and the workflow together, which is the maintainer's decision.
 
-## timeout, runner, cancelled
+## timeout, runner, cancelled, skipped
 
 * `timeout`: the job hit its `timeout-minutes`. Find the step that hung; a hang in the ITs is often a lock wait on a row another connection holds.
 * `runner`: the runner died or ran out of disk. Re-run.
 * `cancelled`: a newer push to the same ref cancelled the run (the workflow's concurrency group). Look at the newer run.
+* `skipped`: a job that needs a failed job is skipped, so look at the failed one. A build run that skipped every job is the pull request run of a branch of this repository: look at the push run of the same commit.
 
 ## Workflows other than the build
 
