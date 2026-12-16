@@ -26,6 +26,10 @@ guide] for how the 3 hooks fit into the setup/teardown lifecycle in practice.
 Both `*Finished` methods exist so a listener can decide whether the connection should
 be closed at that point — the two built-in implementations below make opposite choices.
 
+When one of them throws after the operation, or `connectionRetrieved()`, already failed,
+the tester throws the first failure, with this one attached to it as suppressed (since
+3.5.4).
+
 [#defaultoperationlistener]
 == DefaultOperationListener
 

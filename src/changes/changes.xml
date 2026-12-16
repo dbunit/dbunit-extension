@@ -13,7 +13,7 @@
   </properties>
 
   <body>
-    <release version="3.5.4-SNAPSHOT" date="TBD" description="Dataset format fixes for reading and writing JSON, YAML, XML, and Excel, also with older Jackson and SnakeYAML versions or a missing optional library; vendor data type, type cast, and locale-dependent formatting fixes; DefaultPrepAndExpectedTestCase, DatabaseTestCase, and operation fixes for the shared connection, clean up failures, and comparer keys; and fixes for DbUnitExtension registered twice, the operation listener after a failed connection, DatabaseConfig short names, sorting a table without a primary key, and the site's notes and tips">
+    <release version="3.5.4-SNAPSHOT" date="TBD" description="Dataset format fixes for reading and writing JSON, YAML, XML, and Excel, also with older Jackson and SnakeYAML versions or a missing optional library; vendor data type, type cast, and locale-dependent formatting fixes; DefaultPrepAndExpectedTestCase, DatabaseTestCase, and operation fixes for the shared connection, clean up failures, and comparer keys; and fixes for DbUnitExtension registered twice, the operation listener after a failure, DatabaseConfig short names, sorting a table without a primary key, and the site's notes and tips">
       <action dev="jeffjensen" type="fix" issue="1061" system="github" due-to="jeffjensen">
           Fix the vendor data types of the PostgreSQL extension (ArrayType, CitextType, GenericEnumType, GeometryType, InetType, IntervalType, JsonType, UuidType) and of the MSSQL extension (DateTimeOffsetType, UniqueIdentifierType) comparing a full XML cell with no value (the none element) as a value instead of as null, so it never matched a database null, or failing to parse it; GeometryType, IntervalType and UniqueIdentifierType also no longer throw a NullPointerException for null.
       </action>
@@ -165,6 +165,9 @@
       </action>
       <action dev="jeffjensen" type="fix" issue="1079" system="github" due-to="benno-mueller-saxess">
           Fix TimestampDataType casting a string with a time zone suffix, such as "2026-03-29 02:30:00 +0100", to an instant shifted by the daylight saving gap when its wall-clock time falls into a spring-forward gap of the JVM default time zone. The instant now depends only on the digits and the suffix, whatever the JVM default time zone; values outside such a gap and strings without a suffix are unchanged.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1084" system="github" due-to="jeffjensen">
+          Fix AbstractDatabaseTester throwing the operation listener's failure in place of the failed operation's. When the set up or tear down operation failed and the listener's operationSetUpFinished() or operationTearDownFinished() then threw too, its failure replaced the one that says why the operation failed. The operation's failure is now thrown, with the listener's attached as suppressed. This takes a listener that throws there, such as one of your own; DefaultOperationListener only logs an SQLException from closing the connection.
       </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">

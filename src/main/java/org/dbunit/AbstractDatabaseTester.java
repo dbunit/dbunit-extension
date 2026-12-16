@@ -203,44 +203,38 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
             }
 
             IDatabaseConnection connection = getConnection();
-            notifyConnectionRetrieved(connection, type);
 
             try
             {
+                operationListener.connectionRetrieved(connection);
                 operation.execute(connection, getDataSet());
-            } finally
+            } catch (final Throwable failure)
             {
-                notifyOperationFinished(connection, type);
+                notifyOperationFinishedSuppressing(connection, type, failure);
+                throw failure;
             }
+            notifyOperationFinished(connection, type);
         }
     }
 
     /**
-     * Tells the listener that the connection was retrieved. When the listener throws, which one
-     * that configures or inspects the connection there can do, this also tells it that the
-     * operation finished (since 3.5.4), as closing the connection is up to the listener. It throws
-     * the listener's first failure, with a failure of the finished notification attached as
-     * suppressed, unless the two are the same instance, which a throwable cannot suppress.
+     * Tells the listener that the operation finished after the operation, or the listener's own
+     * connectionRetrieved() (since 3.5.4), failed. A failure of this notification is attached to
+     * the given one as suppressed rather than hiding it, unless the two are the same instance,
+     * which a throwable cannot suppress.
      */
-    private void notifyConnectionRetrieved(final IDatabaseConnection connection,
-            final OperationType type)
+    private void notifyOperationFinishedSuppressing(final IDatabaseConnection connection,
+            final OperationType type, final Throwable failure)
     {
         try
         {
-            operationListener.connectionRetrieved(connection);
-        } catch (final Throwable retrievedFailure)
+            notifyOperationFinished(connection, type);
+        } catch (final Throwable finishedFailure)
         {
-            try
+            if (finishedFailure != failure)
             {
-                notifyOperationFinished(connection, type);
-            } catch (final Throwable finishedFailure)
-            {
-                if (finishedFailure != retrievedFailure)
-                {
-                    retrievedFailure.addSuppressed(finishedFailure);
-                }
+                failure.addSuppressed(finishedFailure);
             }
-            throw retrievedFailure;
         }
     }
 

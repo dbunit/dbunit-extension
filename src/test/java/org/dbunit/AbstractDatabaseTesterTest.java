@@ -21,9 +21,12 @@
 package org.dbunit;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+
+import java.sql.SQLException;
 
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
@@ -130,5 +133,50 @@ class AbstractDatabaseTesterTest
         assertThatThrownBy(() -> tester.onSetup())
                 .as("A throwable cannot suppress itself, so it must be thrown unchanged.")
                 .isSameAs(failure).hasNoSuppressedExceptions();
+    }
+
+    @Test
+    void testOnSetup_operationAndSetUpFinishedThrow_throwsTheFirstWithTheSecondSuppressed()
+            throws Exception
+    {
+        final SQLException failure = new SQLException("The set up operation failed.");
+        final IllegalStateException finishedFailure = new IllegalStateException("setUpFinished");
+        final DatabaseOperation operation = mock(DatabaseOperation.class);
+        doThrow(failure).when(operation).execute(any(), any());
+        doThrow(finishedFailure).when(listener).operationSetUpFinished(connection);
+        tester.setSetUpOperation(operation);
+
+        assertThatThrownBy(() -> tester.onSetup())
+                .as("The finished notification's failure must not hide why the set up failed.")
+                .isSameAs(failure).hasSuppressedException(finishedFailure);
+    }
+
+    @Test
+    void testOnTearDown_operationAndTearDownFinishedThrow_throwsTheFirstWithTheSecondSuppressed()
+            throws Exception
+    {
+        final SQLException failure = new SQLException("The tear down operation failed.");
+        final IllegalStateException finishedFailure = new IllegalStateException("tearDownFinished");
+        final DatabaseOperation operation = mock(DatabaseOperation.class);
+        doThrow(failure).when(operation).execute(any(), any());
+        doThrow(finishedFailure).when(listener).operationTearDownFinished(connection);
+        tester.setTearDownOperation(operation);
+
+        assertThatThrownBy(() -> tester.onTearDown())
+                .as("The finished notification's failure must not hide why the tear down failed.")
+                .isSameAs(failure).hasSuppressedException(finishedFailure);
+    }
+
+    @Test
+    void testOnSetup_onlySetUpFinishedThrows_throwsItAfterNotifyingOnce() throws Exception
+    {
+        final IllegalStateException finishedFailure = new IllegalStateException("setUpFinished");
+        doThrow(finishedFailure).when(listener).operationSetUpFinished(connection);
+
+        assertThatThrownBy(() -> tester.onSetup())
+                .as("With no failure before it, the finished notification's failure must propagate.")
+                .isSameAs(finishedFailure).hasNoSuppressedExceptions();
+
+        verify(listener).operationSetUpFinished(connection);
     }
 }
