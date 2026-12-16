@@ -8,7 +8,7 @@ Two GitHub Actions workflows matter for a branch's coding work in progress:
 `build-any-branch-with-all-dbs.yml`::
 link:https://github.com/dbunit/dbunit-extension/actions/workflows/build-any-branch-with-all-dbs.yml[Monitor
 this workflow's runs]. Triggers on push and pull request, *except* when every changed
-path is documentation (`src/site/**`, `**/*.adoc`, `**/*.md`) — a pure documentation
+path is documentation (`+src/site/**+`, `+**/*.adoc+`, `+**/*.md+`) — a pure documentation
 change never triggers it. Compiles, runs unit tests, then runs the full multi-database
 integration-test matrix, next to a build against
 <<oldest-supported-versions,the oldest supported versions>>.
