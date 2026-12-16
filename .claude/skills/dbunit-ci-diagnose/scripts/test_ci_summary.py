@@ -1,4 +1,4 @@
-"""Checks which runs ci_summary.py picks, on canned runs and a throwaway repository.
+"""Checks the runs ci_summary.py picks and what it says of them, on canned runs and a throwaway repository.
 
 usage: test_ci_summary.py <empty work dir>
 
@@ -60,10 +60,10 @@ def find(repo, runs, sha):
     return [run["id"] for run in picked], note or ""
 
 
-def summarise(repo, work, run):
-    """Returns what the script prints for one run, named by its id."""
+def summarise(repo, work, run, job="compile-and-unit-test", conclusion="success"):
+    """Returns what the script prints for one run, named by its id, with one job."""
     ci_summary.gh = lambda *args: json.dumps(run)
-    ci_summary.gh_json_lines = lambda *args: [{"id": 1, "name": "ITs", "status": "completed", "conclusion": "skipped"}]
+    ci_summary.gh_json_lines = lambda *args: [{"id": 1, "name": job, "status": "completed", "conclusion": conclusion}]
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
         ci_summary.main([repo, "--run", str(run["id"]), "--out", os.path.join(work, "logs")])
@@ -109,6 +109,19 @@ def main(work):
     expect("a skipped run named by its id misses no profile", "MISSING" in printed, False)
     expect("it points to the push run", f"--sha {code[:9]}" in printed, True)
     expect("a run that lacks a profile's job is told", "MISSING" in summarise(repo, work, run_of(1, code)), True)
+    printed = summarise(repo, work, run_of(1, code, conclusion="failure"), "ITs", "skipped")
+    expect("ITs skipped with the job they need miss no profile", "MISSING" in printed, False)
+    expect("but the summary says that they did not run", "NOT RUN" in printed, True)
+
+    extension = "Unresolveable build extension: Plugin org.example:plugin:1.0 or one of its dependencies could not be resolved:"
+    causes, _, evidence = ci_summary.classify(
+        ["[ERROR] " + extension, "\tFailed to read artifact descriptor for org.example:plugin:jar:1.0"])
+    expect("a refused build extension is a failed download", [cause for cause, _ in causes], ["maven-download"])
+    expect("its evidence names the artifact", evidence,
+           ["Failed to read artifact descriptor for org.example:plugin:jar:1.0"])
+    causes, _, _ = ci_summary.classify(
+        ["[ERROR] " + extension, "\tCould not find artifact org.example:plugin:jar:1.0 in central"])
+    expect("a build extension that does not exist is none", causes, [])
 
     print("every case behaves")
 

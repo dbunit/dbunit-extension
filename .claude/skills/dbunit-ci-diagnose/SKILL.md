@@ -17,7 +17,7 @@ python -I -X utf8 .claude/skills/dbunit-ci-diagnose/scripts/ci_summary.py . [--r
 ```
 
 With no selector it takes the runs of the local `HEAD`. It leaves out skipped runs: a pull request from a branch of this repository skips its run, as the push run of the branch builds the same commit. Only a fork's pull request has a run of its own. It prints:
-* one line per job, and a `MISSING` line for a profile of `database-profiles.txt` that has no job;
+* one line per job, a `MISSING` line for a profile of `database-profiles.txt` that has no job, and a `NOT RUN` line when the ITs were skipped because the job that they need did not succeed;
 * for each failed job, the cause, the failing tests and the evidence lines, with the cleaned log saved under `--out`;
 * for each Oracle job, the license high water mark, with a verdict, or that the log has none.
 

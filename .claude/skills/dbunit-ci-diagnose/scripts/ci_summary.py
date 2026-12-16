@@ -42,7 +42,7 @@ SIGNATURES = [
      "The Maven wrapper's jar did not download, so ./mvnw could not start. Infrastructure: "
      "re-run the job. The jar-free wrapper script (distributionType=only-script) has no jar."),
     ("maven-download", r"status code: 429|Too Many Requests|Could not transfer artifact|"
-                       r"Connection reset by peer",
+                       r"Failed to read artifact descriptor|Connection reset by peer",
      "A Maven Central download failed. Infrastructure: re-run; if it repeats, check the cache "
      "steps of the workflow."),
     ("compile", r"COMPILATION ERROR|Compilation failure",
@@ -164,6 +164,7 @@ def classify(lines):
         if tests and re.match(r"^\[ERROR\] org\.dbunit\.\S+ -- Time elapsed", line):
             continue
         if re.search(r"ORA-\d{5}|<<< (FAILURE|ERROR)!|Failed to execute goal|Unable to pull|"
+                     r"^\s*Failed to read artifact descriptor|"
                      r"COMPILATION ERROR|\.java:\[\d+,\d+\]|^\[ERROR\] +\S+:\d+ ", line):
             text = line.strip()[:220]
             if text not in evidence:
@@ -217,9 +218,13 @@ def main(argv):
                              ".jobs[] | {id, name, status, conclusion}")
         jobs.sort(key=lambda j: short_name(j["name"]))
         names = " ".join(j["name"] for j in jobs)
-        for profile in expected_profiles(repo, run["head_sha"]):
-            if profile not in names:
-                print(f"  MISSING  no job for profile {profile} of database-profiles.txt")
+        if any(j["name"] == "ITs" and j["conclusion"] == "skipped" for j in jobs):
+            # GitHub lists a skipped matrix as one job, without its profiles.
+            print("  NOT RUN  the ITs of every database profile, as the job that they need did not succeed")
+        else:
+            for profile in expected_profiles(repo, run["head_sha"]):
+                if profile not in names:
+                    print(f"  MISSING  no job for profile {profile} of database-profiles.txt")
         run_info = {"run": run, "jobs": []}
         for job in jobs:
             state = job["conclusion"] or job["status"]
