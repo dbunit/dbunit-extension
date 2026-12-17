@@ -76,7 +76,7 @@ column one further.
 [#what-ci-does-not-cover]
 == What CI Does Not Cover
 
-Two more workflows exist but aren't something your pull request runs directly:
+More workflows exist that your pull request doesn't run directly, such as:
 
 * `release.yml` — triggered only by pushing a `dbunit-*` tag, deploys to Maven Central.
   See link:../releasing.html[Releasing].
@@ -94,7 +94,7 @@ system to satisfy.
 [#dependency-submission]
 == Dependency Graph Submission
 
-`build-any-branch-with-all-dbs.yml` also runs
-`advanced-security/maven-dependency-submission-action`, keeping GitHub's dependency
-graph current. It's skipped when the actor is `dependabot[bot]`, to avoid redundant
-submissions on dependency-bump PRs.
+`dependency-submission.yml` runs `advanced-security/maven-dependency-submission-action`,
+which keeps GitHub's dependency graph current. It triggers on a push to `main` that changes
+more than documentation, and manually via `workflow_dispatch`. It never runs for a pull
+request, as its token can write to the repository.
