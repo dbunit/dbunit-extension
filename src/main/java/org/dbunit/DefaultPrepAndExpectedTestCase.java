@@ -23,6 +23,7 @@ package org.dbunit;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,11 +39,14 @@ import org.dbunit.assertion.FailureHandler;
 import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.IResultSetTableFactory;
+import org.dbunit.database.QuotedColumnsTableMetaData;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.ColumnFilterTable;
 import org.dbunit.dataset.CompositeDataSet;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.DefaultDataSet;
+import org.dbunit.dataset.DefaultTableMetaData;
 import org.dbunit.dataset.FilteredTableMetaData;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
@@ -996,8 +1000,18 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                 verifyTableDefinition.isSortOnFilteredColumnsOnly();
 
         final ITable expectedTable = loadTableDataFromDataSet(tableName);
-        final ITable actualTable =
-                loadTableDataFromDatabase(tableName, connection);
+        final ITable actualTable;
+        if (sortOnFilteredColumnsOnly
+                && !isLoadTableDataFromDatabaseOverridden())
+        {
+            final Column[] tableColumns =
+                    new FreshTableColumns(connection).read(tableName);
+            actualTable = loadComparedColumnsFromDatabase(tableName,
+                    connection, tableColumns, excludeColumns, includeColumns);
+        } else
+        {
+            actualTable = loadTableDataFromDatabase(tableName, connection);
+        }
 
         if (sortOnFilteredColumnsOnly)
         {
@@ -1068,6 +1082,246 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             throw new DataSetException(msg, e);
         }
         return table;
+    }
+
+    /**
+     * Loads the given table's actual data from the database selecting only
+     * the columns that survive the exclude and include column filters, which
+     * are the only ones that play a part when sorting only on the filtered
+     * columns and comparing. An excluded column, often a large one such as a
+     * BLOB or CLOB, is not fetched. The columns are those of the table as the
+     * comparison reads them, so one of a type the data type factory does not
+     * know is selected, and so is one added since the connection first read
+     * the table, and the table is made by the connection's configured
+     * {@link DatabaseConfig#PROPERTY_RESULTSET_TABLE_FACTORY}. With no
+     * {@link DatabaseConfig#PROPERTY_ESCAPE_PATTERN escape pattern} set, the
+     * selected column names are written between the database's identifier quote
+     * string, so that a column named as a reserved word or in mixed case is
+     * selected as the database stores it. When the table's columns could not be
+     * read, when none of them is filtered out, so that selecting them by name
+     * saves nothing, or when all of them are filtered out, which would leave
+     * nothing to select, it loads every column as
+     * {@link #loadTableDataFromDatabase(String, IDatabaseConnection)} does.
+     *
+     * @param tableName
+     *            The name of the table to load.
+     * @param connection
+     *            The database connection to load the data from.
+     * @param tableColumns
+     *            The columns of the table, or null when they could not be read.
+     * @param excludeColumns
+     *            The column names to exclude; null or empty to exclude none.
+     * @param includeColumns
+     *            The column names to only include; null or empty to include
+     *            all.
+     * @return The table's actual data for the compared columns.
+     * @throws Exception
+     *             If loading the table fails.
+     */
+    private ITable loadComparedColumnsFromDatabase(final String tableName,
+            final IDatabaseConnection connection, final Column[] tableColumns,
+            final String[] excludeColumns, final String[] includeColumns)
+            throws Exception
+    {
+        final String methodName = "loadComparedColumnsFromDatabase";
+
+        final ITableMetaData comparedMetaData = findComparedColumns(tableName,
+                connection, tableColumns, excludeColumns, includeColumns);
+        if (comparedMetaData == null)
+        {
+            return loadTableDataFromDatabase(tableName, connection);
+        }
+
+        log.debug("{}: Loading table {} from database, selecting only the"
+                + " compared columns", methodName, tableName);
+        try
+        {
+            final IResultSetTableFactory tableFactory =
+                    (IResultSetTableFactory) connection.getConfig().getProperty(
+                            DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY);
+            final ITableMetaData selectMetaData =
+                    quoteColumnNamesUnlessEscaped(comparedMetaData, connection);
+            return tableFactory.createTable(selectMetaData, connection);
+        } catch (final Exception e)
+        {
+            final String msg = methodName + ": Problem obtaining table '"
+                    + tableName + "' from database";
+            log.error(msg, e);
+            throw new DataSetException(msg, e);
+        }
+    }
+
+    /**
+     * Finds the given table's columns that survive the exclude and include
+     * column filters.
+     *
+     * @param tableName
+     *            The name of the table.
+     * @param connection
+     *            The database connection whose dataset knows the table's
+     *            primary key, when it has read the table.
+     * @param tableColumns
+     *            The columns of the table, or null when they could not be read.
+     * @param excludeColumns
+     *            The column names to exclude; null or empty to exclude none.
+     * @param includeColumns
+     *            The column names to only include; null or empty to include
+     *            all.
+     * @return The metadata of just those columns, with those of the table's
+     *         primary key that are among them, or null when the table's
+     *         columns could not be read, no column is filtered out, or no
+     *         column is left.
+     */
+    private ITableMetaData findComparedColumns(final String tableName,
+            final IDatabaseConnection connection, final Column[] tableColumns,
+            final String[] excludeColumns, final String[] includeColumns)
+    {
+        if (tableColumns == null)
+        {
+            log.debug("findComparedColumns: Cannot determine the columns of"
+                    + " table {}, selecting every column", tableName);
+            return null;
+        }
+
+        final Column[] comparedColumns = filterColumns(tableColumns,
+                excludeColumns, includeColumns, tableName);
+        if (comparedColumns.length == 0)
+        {
+            log.debug("findComparedColumns: No column of table {} is"
+                    + " compared, selecting every column", tableName);
+            return null;
+        }
+        if (comparedColumns.length == tableColumns.length)
+        {
+            log.debug("findComparedColumns: No column of table {} is"
+                    + " filtered out, selecting every column", tableName);
+            return null;
+        }
+        final Column[] comparedPrimaryKeys = findComparedPrimaryKeys(tableName,
+                connection, comparedColumns);
+        return new DefaultTableMetaData(tableName, comparedColumns,
+                comparedPrimaryKeys);
+    }
+
+    /**
+     * Wraps the metadata so that the select of its columns writes each column
+     * name between the database's identifier quote string, which the names, as
+     * the database's own metadata gave them, need to be read as stored. With an
+     * escape pattern set, or when the driver cannot quote, the metadata is
+     * returned as it is, and the escape pattern or the plain name applies.
+     */
+    private ITableMetaData quoteColumnNamesUnlessEscaped(
+            final ITableMetaData metaData, final IDatabaseConnection connection)
+    {
+        final String escapePattern = (String) connection.getConfig()
+                .getProperty(DatabaseConfig.PROPERTY_ESCAPE_PATTERN);
+        if (escapePattern != null)
+        {
+            return metaData;
+        }
+
+        final String quoteString = findIdentifierQuoteString(connection);
+        if (quoteString == null)
+        {
+            return metaData;
+        }
+        return new QuotedColumnsTableMetaData(metaData, quoteString);
+    }
+
+    /**
+     * Finds the string the database quotes identifiers with.
+     *
+     * @return The quote string, or null when the driver cannot quote or does
+     *         not tell.
+     */
+    private String findIdentifierQuoteString(
+            final IDatabaseConnection connection)
+    {
+        try
+        {
+            final DatabaseMetaData databaseMetaData =
+                    connection.getConnection().getMetaData();
+            final String quoteString =
+                    databaseMetaData.getIdentifierQuoteString();
+            if (quoteString == null || quoteString.trim().isEmpty())
+            {
+                return null;
+            }
+            return quoteString.trim();
+        } catch (final SQLException e)
+        {
+            log.debug("findIdentifierQuoteString: Cannot determine the quote"
+                    + " string of the database, selecting the column names as"
+                    + " they are", e);
+            return null;
+        }
+    }
+
+    /**
+     * Finds the columns of the table's primary key that are among the compared
+     * columns, in the order of the key, so that the select of the compared
+     * columns is ordered by the key as it is for the whole table. The key comes
+     * from the connection's cached {@link org.dbunit.database.DatabaseDataSet}
+     * when it has read the table; a key column that the dataset does not list
+     * among the compared columns is left out, and with no key known the select
+     * has no order.
+     */
+    private Column[] findComparedPrimaryKeys(final String tableName,
+            final IDatabaseConnection connection, final Column[] comparedColumns)
+    {
+        final List<Column> comparedPrimaryKeys = new ArrayList<>();
+        try
+        {
+            final IDataSet databaseDataSet = connection.createDataSet();
+            if (databaseDataSet == null)
+            {
+                return new Column[0];
+            }
+
+            final ITableMetaData databaseMetaData =
+                    databaseDataSet.getTableMetaData(tableName);
+            for (final Column primaryKey : databaseMetaData.getPrimaryKeys())
+            {
+                final String primaryKeyName = primaryKey.getColumnName();
+                for (final Column comparedColumn : comparedColumns)
+                {
+                    if (comparedColumn.getColumnName()
+                            .equalsIgnoreCase(primaryKeyName))
+                    {
+                        comparedPrimaryKeys.add(comparedColumn);
+                    }
+                }
+            }
+        } catch (final SQLException | DataSetException e)
+        {
+            log.debug("findComparedPrimaryKeys: Cannot determine the primary"
+                    + " key of table {}, selecting without an order", tableName,
+                    e);
+            return new Column[0];
+        }
+        return comparedPrimaryKeys.toArray(new Column[0]);
+    }
+
+    /**
+     * Returns whether a subclass overrides
+     * {@link #loadTableDataFromDatabase(String, IDatabaseConnection)}, for
+     * example to add a where clause, in which case it, not this class,
+     * decides what is loaded.
+     *
+     * @return True if a subclass overrides it.
+     */
+    private boolean isLoadTableDataFromDatabaseOverridden()
+    {
+        try
+        {
+            final Class<?> declaringClass = getClass().getMethod(
+                    "loadTableDataFromDatabase", String.class,
+                    IDatabaseConnection.class).getDeclaringClass();
+            return declaringClass != DefaultPrepAndExpectedTestCase.class;
+        } catch (final NoSuchMethodException e)
+        {
+            return true;
+        }
     }
 
     /**
