@@ -111,5 +111,5 @@ including sorting by column data type instead of string value.
 If you are comparing through
 link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase] rather than
 calling `assertEquals` directly, see
-link:../components/verifytabledefinition.html#sortmode[VerifyTableDefinition.sortOnFilteredColumnsOnly]
-for its opt-in fix to this same problem.
+link:../components/verifytabledefinition.html#sortmode[Sort Mode]
+for how it sorts both tables.

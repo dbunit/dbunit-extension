@@ -116,6 +116,10 @@ See
 link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase overview]
 for examples with it.
 
+The columns of the expected table, in their order, decide which rows are compared with each
+other, whichever `ValueComparer` a column has. Put the column that identifies a row first;
+see link:../components/verifytabledefinition.html#columnorder[Choosing the Column Order].
+
 == Example
 
 This example shows defining the value comparers

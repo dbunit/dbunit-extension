@@ -27,6 +27,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1357,7 +1358,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      *             differ only in case, as they name the same column.
      * @see #verifyData(ITable, ITable, String[], String[], ValueComparer, Map, boolean)
      *      to also control whether sorting considers only the filtered
-     *      columns; this overload always sorts by all native columns.
+     *      columns; this overload always sorts by all of the expected
+     *      table's columns.
      */
     protected void verifyData(final ITable expectedTable,
             final ITable actualTable, final String[] excludeColumns,
@@ -1373,6 +1375,12 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * For the specified expected and actual tables (and excluding and including
      * the specified columns), verify the actual data is as expected.
+     * <p>
+     * The expected table decides which rows this method compares with each
+     * other: it sorts both tables by the columns that the expected table
+     * declares, in the order in which the expected table declares them, with
+     * the actual table's data types. A column that the expected table omits
+     * does not order the rows.
      *
      * @param expectedTable
      *            The expected table to compare the actual table to.
@@ -1401,7 +1409,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * @param sortOnFilteredColumnsOnly
      *            True to sort the expected and actual tables by only the
      *            columns that survive excludeColumns/includeColumns, instead
-     *            of by all of the actual table's native columns; see
+     *            of by all of the expected table's columns; see
      *            {@link VerifyTableDefinition#isSortOnFilteredColumnsOnly()}.
      * @throws DatabaseUnitException if the tables' row counts, columns, or data do not match.
      * @throws IllegalArgumentException if two keys of columnValueComparers
@@ -1431,30 +1439,29 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                 actualTableColumns, expectedTableMetaData);
         final String tableName = actualTableMetaData.getTableName();
 
-        final Column[] actualSortColumns;
-        final Column[] expectedSortColumns;
+        final Column[] sortColumns;
         if (sortOnFilteredColumnsOnly)
         {
-            log.debug("{}: Sorting using only filtered columns", methodName);
-            actualSortColumns = filterColumns(actualTableColumns,
-                    excludeColumns, includeColumns, tableName);
-            expectedSortColumns = filterColumns(expectedTableColumns,
-                    excludeColumns, includeColumns, tableName);
+            log.debug(
+                    "{}: Sorting using only the expected table's filtered columns",
+                    methodName);
+            sortColumns = filterColumns(expectedTableColumns, excludeColumns,
+                    includeColumns, tableName);
         } else
         {
-            log.debug("{}: Sorting using all columns", methodName);
-            actualSortColumns = actualTableColumns;
-            expectedSortColumns = expectedTableColumns;
+            log.debug("{}: Sorting using all of the expected table's columns",
+                    methodName);
+            sortColumns = expectedTableColumns;
         }
 
         final SortedTable expectedSortedTable =
-                new SortedTable(expectedTable, expectedSortColumns, true);
+                new SortedTable(expectedTable, sortColumns, true);
         expectedSortedTable.setUseComparable(true);
         log.trace("{}: Sorted expected table={}", methodName,
                 expectedSortedTable);
 
         final SortedTable actualSortedTable =
-                new SortedTable(actualTable, actualSortColumns);
+                new SortedTable(actualTable, sortColumns);
         actualSortedTable.setUseComparable(true);
         log.trace("{}: Sorted actual table={}", methodName, actualSortedTable);
 
@@ -1644,8 +1651,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Make the expected table's columns from the actual table's column
      * definitions, so the expected data is sorted and compared the same way as
-     * the actual data whichever types and column order its source declared.
-     * With no expected columns, none are made.
+     * the actual data whichever types its source declared. They keep the
+     * expected table's column order, as that order sorts both tables. With no
+     * expected columns, none are made.
      *
      * @throws DataSetException If the expected table's columns cannot be retrieved.
      */
@@ -1659,13 +1667,21 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Make expected Column[] from actual table column definitions so expected
      * data comparisons use data types from database (and expected data columns
-     * handled same as actual data in comparisons). Don't include columns from
-     * actual that are not in expected.
+     * handled same as actual data in comparisons), in the order of the expected
+     * columns. Don't include columns from actual that are not in expected.
      */
     private Column[] makeExpectedTableColumns(final Column[] actualColumns,
             final Column[] expectedColumns)
     {
-        return columnsNamedIn(actualColumns, expectedColumns);
+        final Set<Column> columns = new LinkedHashSet<>();
+        for (final Column expectedColumn : expectedColumns)
+        {
+            final Column[] namedColumn = {expectedColumn};
+            final Column[] definitions =
+                    columnsNamedIn(actualColumns, namedColumn);
+            columns.addAll(Arrays.asList(definitions));
+        }
+        return columns.toArray(new Column[0]);
     }
 
     /**

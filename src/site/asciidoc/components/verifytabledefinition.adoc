@@ -24,7 +24,7 @@ per table you want verified after a test runs.
 |`columnInclusionFilters` (`getColumnInclusionFilters()`) |Columns to restrict the comparison to; `null` means include all, empty means include none.
 |`defaultValueComparer` (`getDefaultValueComparer()`, since 2.6.0) |The `ValueComparer` used for any column not present in `columnValueComparers`. `null` defaults to equality comparison.
 |`columnValueComparers` (`getColumnValueComparers()`, since 2.6.0) |A `Map<String, ValueComparer>` of per-column comparers, keyed by column name. Since 3.5.4 `DefaultPrepAndExpectedTestCase` matches a key to its column without regard to case, as it matches the exclusion and inclusion filters, and rejects two keys that differ only in case with `IllegalArgumentException`.
-|`sortOnFilteredColumnsOnly` (`isSortOnFilteredColumnsOnly()`/`setSortOnFilteredColumnsOnly()`, since 3.5.0) |Whether comparison sorts both tables by only this table's filtered columns instead of all of the actual table's native columns, and, since 3.6.0, also selects only those columns from the database when a filter leaves a column out. Default `false`. See <<sortmode,Sort Mode>> below.
+|`sortOnFilteredColumnsOnly` (`isSortOnFilteredColumnsOnly()`/`setSortOnFilteredColumnsOnly()`, since 3.5.0) |Whether comparison sorts both tables by only this table's filtered columns instead of all of the columns that the expected table declares, and, since 3.6.0, also selects only those columns from the database when a filter leaves a column out. Default `false`. See <<sortmode,Sort Mode>> below.
 |===
 
 [#constructors]
@@ -42,7 +42,7 @@ per table you want verified after a test runs.
 |`VerifyTableDefinition(String table, String[] excludeColumns, ValueComparer defaultValueComparer, Map<String, ValueComparer> columnValueComparers)` |Exclusions plus `ValueComparer`-based comparison.
 |`VerifyTableDefinition(String table, String[] excludeColumns, ValueComparer defaultValueComparer, Map<String, ValueComparer> columnValueComparers, boolean sortOnFilteredColumnsOnly)` |Exclusions plus `ValueComparer`-based comparison, with sort mode control (<<sortmode,since 3.5.0>>) — the common case for opting into `sortOnFilteredColumnsOnly` when include filters aren't also needed.
 |`VerifyTableDefinition(String table, String[] excludeColumns, String[] includeColumns)` |Explicit include *and* exclude column filters, equality comparison.
-|`VerifyTableDefinition(String table, String[] excludeColumns, String[] includeColumns, ValueComparer defaultValueComparer, Map<String, ValueComparer> columnValueComparers)` |Exclude/include filters plus `ValueComparer`-based comparison; sorts by all columns (`sortOnFilteredColumnsOnly` defaults to `false`).
+|`VerifyTableDefinition(String table, String[] excludeColumns, String[] includeColumns, ValueComparer defaultValueComparer, Map<String, ValueComparer> columnValueComparers)` |Exclude/include filters plus `ValueComparer`-based comparison; sorts by all of the expected table's columns (`sortOnFilteredColumnsOnly` defaults to `false`).
 |`VerifyTableDefinition(String table, String[] excludeColumns, String[] includeColumns, ValueComparer defaultValueComparer, Map<String, ValueComparer> columnValueComparers, boolean sortOnFilteredColumnsOnly)` |The canonical form (<<sortmode,since 3.5.0>>) — every other constructor is a convenience overload of this one, filling unspecified arguments with `null`/`false`.
 |===
 
@@ -70,18 +70,72 @@ verifier, since the setter can only be called on an instance that already exists
 == Sort Mode
 
 link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase] sorts both the
-actual and expected tables before comparing them row-by-row. By default (`sortOnFilteredColumnsOnly`
-is `false`) it sorts the actual table by *all* of its native database columns and the
-expected table by only the columns its dataset file declares — typically every column
-*except* a generated/identity one, since its value is unknown ahead of time.
+actual and expected tables before comparing them row-by-row. The expected table decides
+how: since 3.6.0, both tables are sorted by the columns that the expected table declares,
+in the order in which it declares them, using the database's data types. A column that the
+expected table omits does not order the rows.
 
-That default breaks down for a table whose generated column is excluded from comparison
-when production code does not insert rows in a predictable order — for example, Hibernate
-reordering a batch insert. The database still assigns the excluded column's value in
-insertion order, so the actual table ends up sorted primarily by that unpredictable value
-while the expected table sorts by data content, misaligning same-data rows and failing
-the comparison even though both sides hold identical data. See
-https://github.com/dbunit/dbunit-extension/issues/672[issue #672].
+[#columnorder]
+=== Choosing the Column Order
+
+The first column of the expected table sorts first, so begin with the column that says
+which row is which. That is usually the ID, numbered from 1 in the order in which the code
+under test inserts the rows, and compared with a `ValueComparer` because the database
+generates the real value:
+
+[source,xml]
+----
+<dataset>
+    <ACCOUNT ID="1" NAME="Savings" CREATED="2026-01-01 00:00:00"/>
+    <ACCOUNT ID="2" NAME="Checking" CREATED="2026-01-01 00:00:00"/>
+</dataset>
+----
+
+[source,java]
+----
+Map<String, ValueComparer> comparers = new HashMap<>();
+comparers.put("ID", ValueComparers.isActualGreaterThanOrEqualToExpected);
+comparers.put("CREATED", ValueComparers.isActualGreaterThanOrEqualToExpected);
+VerifyTableDefinition table =
+        new VerifyTableDefinition("ACCOUNT", null, null, comparers);
+----
+
+The row with the lowest actual ID is compared with the row numbered 1, and so on. This also
+verifies that the rows were inserted in that order.
+
+* Put a column whose expected value is the same in several rows, such as a lower bound for
+a timestamp or a part of a longer text, after the columns that identify the row. Before
+them, it sorts the actual rows by values that the expected rows do not have, and the
+comparison pairs the wrong rows.
+* Leave the ID out of the expected table, and exclude it, when the order in which the rows
+are inserted is not known, for example when Hibernate reorders a batch insert. The other
+columns then pair the rows.
+
+The column order of an expected file is the order of the attributes of a table's first row
+in flat XML, or that of the DTD when the dataset takes its columns from one, the order of
+the `column` elements in full XML, the header row in CSV and Excel, and the order of the
+keys in JSON and YAML. When several expected files hold the same table, the first one
+gives the order.
+
+[#sortchange]
+=== Upgrading to 3.6.0
+
+Releases 2.7.0 to 3.5.4 sorted by the database's column order instead, and sorted the
+actual table by all of its columns, the ones that the expected table omits included. A test
+that passed only because of that order can fail with rows that do not match:
+
+* When the expected table declares the ID after a column that does not identify the row, put
+the ID first.
+* When the expected table omits the ID, and its first columns do not identify the row, add
+the ID as the first column, numbered in the order of the rows.
+
+[#filteredsort]
+=== Sorting by Only the Filtered Columns
+
+By default (`sortOnFilteredColumnsOnly` is `false`), a column that the expected table
+declares sorts both tables even when the test excludes it from the comparison. This lets an
+excluded ID pair the rows. It pairs the wrong ones when production code does not insert the
+rows in a predictable order.
 
 Set `sortOnFilteredColumnsOnly` to `true`
 to sort both actual and expected tables by only the columns that
@@ -114,19 +168,12 @@ VerifyTableDefinition table = new VerifyTableDefinition("IDENTITY_TABLE",
         new String[] {"IDENTITY_TABLE_ID"}, null, null, null, true);
 ----
 
-Default is `false`, preserving the historical sort-by-all-columns behavior. It remains
-safe whenever every column needed to tell otherwise-identical rows apart is present on
-both the actual and expected tables. Opt in per table whenever such a distinguishing
-column is absent from the expected table - typically because it is excluded from
-comparison - regardless of whether that column happens to be generated/identity or not.
-
 Since 3.6.0, `sortOnFilteredColumnsOnly` set to `true` also narrows what is read from the
 database: the actual table is loaded selecting only the columns that survive the filters, so
 an excluded column, often a large one such as a BLOB or CLOB, is not fetched. A column that
 only the include filter drops is not fetched either, so the additional row info of a failure
 message, which in the default mode lists such a column to help identify the mismatching row,
-then lists only the compared columns. The default `false` still selects every column, because
-each one is a sort key there.
+then lists only the compared columns. The default `false` still selects every column.
 
 The columns are those of the table as the comparison reads them, read with a select that
 returns no row, so a column of a type the data type factory does not know is selected, and so

@@ -878,7 +878,7 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
-    void testVerifyData_withSortOnFilteredColumnsOnlyFalse_generatedIdOutOfDataOrder_throwsOnMismatch()
+    void testVerifyData_withSortOnFilteredColumnsOnlyFalse_generatedIdOutOfDataOrder_passesWhenEqual()
             throws Exception
     {
         final Column[] actualColumns = {new Column("ID", DataType.INTEGER),
@@ -896,16 +896,13 @@ class DefaultPrepAndExpectedTestCaseTest
 
         final String[] excludeColumns = {"ID"};
 
-        final Throwable thrown = catchThrowable(() -> tc.verifyData(
-                expectedTable, actualTable, excludeColumns, null, null, null,
-                false));
-
-        assertThat(thrown)
-                .as("Default sortOnFilteredColumnsOnly=false must sort the"
-                        + " actual table primarily by its excluded ID column,"
-                        + " misaligning same-data rows and failing the"
-                        + " comparison.")
-                .isInstanceOf(DbComparisonFailure.class);
+        assertThatCode(() -> tc.verifyData(expectedTable, actualTable,
+                excludeColumns, null, null, null, false))
+                        .as("The expected table omits the ID column, so the"
+                                + " default must not sort the actual table by"
+                                + " it, and same-data rows line up regardless"
+                                + " of ID order.")
+                        .doesNotThrowAnyException();
     }
 
     @Test
@@ -981,8 +978,8 @@ class DefaultPrepAndExpectedTestCaseTest
         assertThatCode(() -> tc.verifyData(expectedTable, actualTable, null, null, null, null,
                 sortOnFilteredColumnsOnly))
                         .as("Typed expected columns declared in another order than the database's"
-                                + " must sort in the database's order, the same as the actual"
-                                + " table, so the same rows line up.")
+                                + " must sort the actual table in that order too, so the same"
+                                + " rows line up.")
                         .doesNotThrowAnyException();
     }
 

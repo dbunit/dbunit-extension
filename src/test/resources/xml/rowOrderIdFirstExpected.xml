@@ -1,0 +1,13 @@
+<dataset>
+    <PK_TABLE PK0='1' PK2='0' NORMAL0='code' NORMAL1='name 10'/>
+    <PK_TABLE PK0='2' PK2='7' NORMAL0='code' NORMAL1='name 14'/>
+    <PK_TABLE PK0='3' PK2='3' NORMAL0='code' NORMAL1='name 18'/>
+    <PK_TABLE PK0='4' PK2='10' NORMAL0='code' NORMAL1='name 11'/>
+    <PK_TABLE PK0='5' PK2='6' NORMAL0='code' NORMAL1='name 15'/>
+    <PK_TABLE PK0='6' PK2='2' NORMAL0='code' NORMAL1='name 19'/>
+    <PK_TABLE PK0='7' PK2='9' NORMAL0='code' NORMAL1='name 12'/>
+    <PK_TABLE PK0='8' PK2='5' NORMAL0='code' NORMAL1='name 16'/>
+    <PK_TABLE PK0='9' PK2='1' NORMAL0='code' NORMAL1='name 20'/>
+    <PK_TABLE PK0='10' PK2='8' NORMAL0='code' NORMAL1='name 13'/>
+    <PK_TABLE PK0='11' PK2='4' NORMAL0='code' NORMAL1='name 17'/>
+</dataset>
