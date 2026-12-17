@@ -68,17 +68,18 @@ public class VerifyTableDefinition
 
     /**
      * Whether to sort the expected and actual tables by only this table's
-     * filtered columns (post exclude/include) instead of by all of the actual
-     * table's native columns. Default is <code>false</code>, preserving the
-     * historical sort-by-all-columns behavior for backward compatibility.
+     * filtered columns (post exclude/include) instead of by all of the columns
+     * that the expected table declares. Default is <code>false</code>. Either
+     * way the expected table's column order is the order of the sort, and a
+     * column that the expected table omits does not order the rows.
      * <p>
-     * Set <code>true</code> for tables whose first column - or any excluded
-     * column - is a generated/surrogate value not under the test's control
-     * (e.g. an identity column assigned in an insertion order production code
-     * does not guarantee, such as with Hibernate batch inserts): sorting by all
-     * columns then sorts the actual table primarily by that unpredictable value
-     * while the expected table usually sorts differently by its data content -
-     * misaligning same-data rows and failing the comparison.
+     * Set <code>true</code> when the expected table declares an excluded column
+     * whose values are not under the test's control, such as an identity column
+     * assigned in an insertion order that production code does not guarantee
+     * (e.g. with Hibernate batch inserts): by default that column still orders
+     * the rows of both tables, misaligning same-data rows and failing the
+     * comparison. Leaving the column out of the expected table has the same
+     * effect on the sort.
      * <p>
      * Since 3.6.0, <code>true</code> also makes
      * {@link DefaultPrepAndExpectedTestCase} select only the filtered columns
@@ -93,8 +94,8 @@ public class VerifyTableDefinition
      * <code>loadTableDataFromDatabase()</code>.
      * Where it selects only the filtered columns, a column that only the
      * include filter drops is not read either, so the additional row info of a
-     * failure message, which lists such a column in the default sort to help
-     * identify the mismatching row, lists only the compared columns.
+     * failure message, which lists such a column by default to help identify
+     * the mismatching row, lists only the compared columns.
      *
      * @since 3.5.0
      */
@@ -256,8 +257,8 @@ public class VerifyTableDefinition
      *            all tables.
      * @param sortOnFilteredColumnsOnly
      *            True to sort the expected and actual tables by only this
-     *            table's filtered columns instead of by all of the actual
-     *            table's native columns. See {@link #sortOnFilteredColumnsOnly}.
+     *            table's filtered columns instead of by all of the expected
+     *            table's columns. See {@link #sortOnFilteredColumnsOnly}.
      * @since 3.5.0
      */
     public VerifyTableDefinition(final String table,
@@ -296,8 +297,8 @@ public class VerifyTableDefinition
      *            all tables.
      * @param sortOnFilteredColumnsOnly
      *            True to sort the expected and actual tables by only this
-     *            table's filtered columns instead of by all of the actual
-     *            table's native columns. See {@link #sortOnFilteredColumnsOnly}.
+     *            table's filtered columns instead of by all of the expected
+     *            table's columns. See {@link #sortOnFilteredColumnsOnly}.
      * @since 3.5.0
      */
     public VerifyTableDefinition(final String table,
@@ -432,12 +433,12 @@ public class VerifyTableDefinition
 
     /**
      * Returns whether this table sorts by only its filtered columns instead
-     * of all native columns.
+     * of all of the expected table's columns.
      *
      * @see #sortOnFilteredColumnsOnly
      *
      * @return True if it sorts by only its filtered columns, false if by all
-     *         native columns.
+     *         of the expected table's columns.
      * @since 3.5.0
      */
     public boolean isSortOnFilteredColumnsOnly()
@@ -447,13 +448,13 @@ public class VerifyTableDefinition
 
     /**
      * Sets whether this table sorts by only its filtered columns instead of
-     * all native columns. Default is <code>false</code>.
+     * all of the expected table's columns. Default is <code>false</code>.
      *
      * @see #sortOnFilteredColumnsOnly
      *
      * @param sortOnFilteredColumnsOnly
      *            True to sort by only its filtered columns, false to sort by
-     *            all native columns.
+     *            all of the expected table's columns.
      * @since 3.5.0
      */
     public void setSortOnFilteredColumnsOnly(

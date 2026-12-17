@@ -1,0 +1,13 @@
+<dataset>
+    <PK_TABLE PK0='104' PK1='0' PK2='47' NORMAL0='t-code' NORMAL1='name 12'/>
+    <PK_TABLE PK0='108' PK1='2' PK2='43' NORMAL0='x-code' NORMAL1='name 18'/>
+    <PK_TABLE PK0='101' PK1='4' PK2='50' NORMAL0='q-code' NORMAL1='name 13'/>
+    <PK_TABLE PK0='110' PK1='3' PK2='41' NORMAL0='z-code' NORMAL1='name 10'/>
+    <PK_TABLE PK0='106' PK1='1' PK2='45' NORMAL0='v-code' NORMAL1='name 15'/>
+    <PK_TABLE PK0='100' PK1='9' PK2='51' NORMAL0='p-code' NORMAL1='name 17'/>
+    <PK_TABLE PK0='109' PK1='8' PK2='42' NORMAL0='y-code' NORMAL1='name 14'/>
+    <PK_TABLE PK0='103' PK1='5' PK2='48' NORMAL0='s-code' NORMAL1='name 16'/>
+    <PK_TABLE PK0='107' PK1='7' PK2='44' NORMAL0='w-code' NORMAL1='name 11'/>
+    <PK_TABLE PK0='102' PK1='10' PK2='49' NORMAL0='r-code' NORMAL1='name 20'/>
+    <PK_TABLE PK0='105' PK1='6' PK2='46' NORMAL0='u-code' NORMAL1='name 19'/>
+</dataset>

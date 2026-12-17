@@ -74,8 +74,8 @@ Assertion.assertEquals(sortedTable1, sortedTable2);
 If you are comparing through
 link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase] rather than
 wrapping tables in `SortedTable` yourself, see
-link:../components/verifytabledefinition.html#sortmode[VerifyTableDefinition.sortOnFilteredColumnsOnly]
-for its opt-in fix to this same generated-primary-key row-ordering problem.
+link:../components/verifytabledefinition.html#sortmode[Sort Mode]
+for how it sorts both tables, also with a generated primary key.
 
 [#replacementdataset]
 == ReplacementDataSet

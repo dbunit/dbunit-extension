@@ -31,31 +31,19 @@ import org.dbunit.util.fileloader.FlatXmlDataFileLoader;
 import org.junit.jupiter.api.Test;
 
 /**
- * Proves a {@link DefaultPrepAndExpectedTestCase} false-failure for tables
- * whose generated primary key is the first column, and that
- * {@link VerifyTableDefinition#setSortOnFilteredColumnsOnly(boolean)} fixes
- * it.
- * <p>
- * By default, {@link DefaultPrepAndExpectedTestCase#verifyData} sorts the
- * actual table (loaded from the database) using all of its native columns,
- * identity column first, but sorts the expected table (loaded from the
- * expected dataset file) using only the columns present in that file - which
- * excludes the identity column, since its value cannot be known ahead of
- * time. Excluding the identity column from comparison via
- * {@code excludeColumns} does not help: that filter is applied after both
- * tables are already sorted, so it never influences the sort key.
+ * Proves that {@link DefaultPrepAndExpectedTestCase} lines up the rows of a
+ * table whose generated primary key is the first column and whose expected
+ * table omits that key, whichever order the rows were inserted in.
  * <p>
  * When production code inserts the rows in an order uncorrelated with their
  * data - for example Hibernate reordering a batch insert - the database
- * assigns identity values in that same uncorrelated order. The actual table
- * then sorts by (arbitrary) insertion order while the expected table sorts by
- * data content, so same-data rows compare against the wrong counterpart and
- * the assertion fails despite both sides holding identical data.
- * <p>
- * Setting {@code sortOnFilteredColumnsOnly} true makes both tables sort by
- * only their filtered (post exclude/include) columns instead, so the
- * identity column never participates in the sort and same-data rows line up
- * regardless of insertion order.
+ * assigns identity values in that same uncorrelated order. A sort of the
+ * actual table by its identity column would then compare same-data rows
+ * against the wrong counterpart.
+ * {@link DefaultPrepAndExpectedTestCase#verifyData} sorts both tables by the
+ * columns that the expected table declares, so the omitted identity column
+ * never participates in the sort, with or without
+ * {@link VerifyTableDefinition#setSortOnFilteredColumnsOnly(boolean)}.
  * <p>
  * Tracked as GitHub issue #672 "PrepAndExpectedTestCase should only sort on
  * filtered columns" (bug report), with companion feature request #676 "Allow
@@ -81,7 +69,7 @@ class DefaultPrepAndExpectedTestCaseGeneratedIdRowOrderIT
     private final DataFileLoader dataFileLoader = new FlatXmlDataFileLoader();
 
     @Test
-    void testVerifyData_defaultSortsAllColumns_rowsInsertedInDifferentOrderButSameData_throwsDbComparisonFailure()
+    void testVerifyData_defaultSort_rowsInsertedInDifferentOrderButSameData_doesNotThrow()
             throws Exception
     {
         final DefaultPrepAndExpectedTestCase tc = makeTestCase();
@@ -90,17 +78,14 @@ class DefaultPrepAndExpectedTestCaseGeneratedIdRowOrderIT
                 new String[] {EXPECTED_MATCH_DATA_FILE_NAME});
         tc.preTest();
 
-        // Documents the known defect described in the class Javadoc: both
-        // sides hold the same two rows, only their insertion/generated-ID
-        // order differs. The default (sortOnFilteredColumnsOnly=false)
-        // preserves this historical, backward-compatible behavior.
-        assertThatThrownBy(() -> tc.postTest())
-                .as("Expected the default sort-all-columns behavior to still"
-                        + " reproduce the known generated-ID row order defect"
-                        + " as a DbComparisonFailure; if this fails, the"
-                        + " default may have changed - see this class's"
-                        + " Javadoc.")
-                .isInstanceOf(DbComparisonFailure.class);
+        // Both sides hold the same two rows, only their insertion/generated-ID
+        // order differs. The expected file omits the identity column, so it
+        // orders neither table.
+        assertThatCode(() -> tc.postTest())
+                .as("Expected the default sort to leave out the identity"
+                        + " column, which the expected file omits, so"
+                        + " tc.postTest() does not throw, but it did.")
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -113,13 +98,13 @@ class DefaultPrepAndExpectedTestCaseGeneratedIdRowOrderIT
                 new String[] {EXPECTED_MATCH_DATA_FILE_NAME});
         tc.preTest();
 
-        // Opting in to sortOnFilteredColumnsOnly removes the identity column
-        // from the sort key on both sides, so same-data rows line up
-        // regardless of insertion order and the comparison passes.
+        // sortOnFilteredColumnsOnly also leaves the identity column out of the
+        // sort of both sides, so same-data rows line up regardless of
+        // insertion order and the comparison passes.
         assertThatCode(() -> tc.postTest())
-                .as("Expected sortOnFilteredColumnsOnly=true to fix the"
-                        + " generated-ID row order defect so tc.postTest()"
-                        + " does not throw, but it did.")
+                .as("Expected sortOnFilteredColumnsOnly=true to leave out the"
+                        + " identity column, so tc.postTest() does not throw,"
+                        + " but it did.")
                 .doesNotThrowAnyException();
     }
 
