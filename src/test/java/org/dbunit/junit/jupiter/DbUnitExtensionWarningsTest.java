@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import org.dbunit.DefaultDatabaseTester;
@@ -56,15 +57,19 @@ import ch.qos.logback.core.read.ListAppender;
 
 /**
  * Tests the warnings that {@link DbUnitExtension} gives about its tester's connections, with a
- * real tester over an in-memory H2 database.
+ * real tester over an in-memory H2 database, and about a Spring test transaction, with a
+ * stand-in for Spring.
  */
 @ClearRowCountCheckSystemProperties
 class DbUnitExtensionWarningsTest
 {
-    private final Logger rowCountLogger =
-            (Logger) LoggerFactory.getLogger(RowCountCheckNotRunWarning.class);
+    private final Logger dbUnitLogger = (Logger) LoggerFactory.getLogger("org.dbunit");
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
     private final List<String> operations = new ArrayList<>();
+    private final List<Integer> operationsRunWhenSpringWasAsked = new ArrayList<>();
+
+    private boolean isInASpringTestTransaction;
+    private boolean isTheTestersConnectionTransactionBound;
 
     private IDatabaseConnection connection;
     private DefaultDatabaseTester tester;
@@ -74,19 +79,22 @@ class DbUnitExtensionWarningsTest
     void setUp() throws Exception
     {
         appender.start();
-        rowCountLogger.addAppender(appender);
+        dbUnitLogger.addAppender(appender);
         connection = InMemoryDatabaseConnection.create();
         tester = new DefaultDatabaseTester(connection);
         tester.setDataSet(new DefaultDataSet());
         tester.setSetUpOperation(recordingOperation("setUp"));
         tester.setTearDownOperation(recordingOperation("tearDown"));
-        extension = new DbUnitExtension(RowCountCheckNotRunWarning.forDbUnitExtension());
+        extension = new DbUnitExtension(RowCountCheckNotRunWarning.forDbUnitExtension(),
+                new SpringTestTransactionWarning(testClass -> this::askSpring,
+                        testClass -> new AtomicBoolean(),
+                        testersConnection -> isTheTestersConnectionTransactionBound));
     }
 
     @AfterEach
     void tearDown() throws Exception
     {
-        rowCountLogger.detachAppender(appender);
+        dbUnitLogger.detachAppender(appender);
         appender.stop();
         connection.close();
     }
@@ -99,7 +107,7 @@ class DbUnitExtensionWarningsTest
 
         extension.beforeTestExecution(contextOf(new SampleTest(tester)));
 
-        assertThat(warnings())
+        assertThat(warningsOf(RowCountCheckNotRunWarning.class))
                 .as("The check is on for the connection the tester's setup runs on, after its"
                         + " listener configured it, and does not run for this test.")
                 .singleElement().asString()
@@ -115,8 +123,10 @@ class DbUnitExtensionWarningsTest
 
         extension.beforeTestExecution(contextOf(new SampleTest(tester)));
 
-        assertThat(warnings()).as("A build that turns the check on with the system property is"
-                + " the case the warning exists for.").hasSize(1);
+        assertThat(warningsOf(RowCountCheckNotRunWarning.class))
+                .as("A build that turns the check on with the system property is the case the"
+                        + " warning exists for.")
+                .hasSize(1);
     }
 
     @Test
@@ -126,7 +136,8 @@ class DbUnitExtensionWarningsTest
 
         extension.beforeTestExecution(contextOf(new SampleTest(tester)));
 
-        assertThat(warnings()).as("A test with the check off loses nothing.").isEmpty();
+        assertThat(warningsOf(RowCountCheckNotRunWarning.class))
+                .as("A test with the check off loses nothing.").isEmpty();
     }
 
     @Test
@@ -136,8 +147,10 @@ class DbUnitExtensionWarningsTest
 
         extension.afterTestExecution(contextAfterTheSetupOf(tester));
 
-        assertThat(warnings()).as("The teardown's connection tells as much as the setup's, as"
-                + " for a test whose setup operation is NONE.").hasSize(1);
+        assertThat(warningsOf(RowCountCheckNotRunWarning.class))
+                .as("The teardown's connection tells as much as the setup's, as for a test whose"
+                        + " setup operation is NONE.")
+                .hasSize(1);
     }
 
     @Test
@@ -151,7 +164,8 @@ class DbUnitExtensionWarningsTest
 
         assertThat(operations).as("The warning must change nothing the tester does.")
                 .containsExactly("setUp", "tearDown");
-        assertThat(warnings()).as("dbUnit warns once in the JVM.").hasSize(1);
+        assertThat(warningsOf(RowCountCheckNotRunWarning.class))
+                .as("dbUnit warns once in the JVM.").hasSize(1);
     }
 
     @Test
@@ -164,15 +178,109 @@ class DbUnitExtensionWarningsTest
 
         tester.onSetup();
 
-        assertThat(warnings()).as("Only the connections of the extension's own calls are"
-                + " checked; a test method that calls onSetup() itself is another case.")
+        assertThat(warningsOf(RowCountCheckNotRunWarning.class))
+                .as("Only the connections of the extension's own calls are checked; a test"
+                        + " method that calls onSetup() itself is another case.")
                 .isEmpty();
     }
 
-    private List<String> warnings()
+    @Test
+    void testBeforeTestExecution_springTransactionAndAConnectionOfItsOwn_warnsOnce()
+            throws Exception
+    {
+        isInASpringTestTransaction = true;
+
+        extension.beforeTestExecution(contextOf(new SampleTest(tester)));
+
+        assertThat(warningsOf(SpringTestTransactionWarning.class))
+                .as("Spring begins the transaction before the extension's setup and ends it"
+                        + " after its teardown, and the transaction does not hold the tester's"
+                        + " connection.")
+                .singleElement().asString().contains(SampleTest.class.getName());
+        assertThat(operationsRunWhenSpringWasAsked)
+                .as("The extension asks Spring once, before the setup operation runs on the"
+                        + " connection, so the warning is in the log when the test hangs.")
+                .containsExactly(0);
+        assertThat(operations).as("The warning must change nothing the tester does.")
+                .containsExactly("setUp");
+    }
+
+    @Test
+    void testBeforeTestExecution_springTransactionAndATransactionBoundConnection_logsNoSpringWarning()
+            throws Exception
+    {
+        isInASpringTestTransaction = true;
+        isTheTestersConnectionTransactionBound = true;
+
+        extension.beforeTestExecution(contextOf(new SampleTest(tester)));
+
+        assertThat(warningsOf(SpringTestTransactionWarning.class))
+                .as("A tester on the transaction's connection, as one on a"
+                        + " TransactionAwareDataSourceProxy, runs its setup and teardown in the"
+                        + " transaction, so its teardown waits for no lock of the transaction.")
+                .isEmpty();
+        assertThat(operations).as("The tester's setup still runs.").containsExactly("setUp");
+    }
+
+    @Test
+    void testBeforeTestExecution_springTransactionAndNoneOperations_logsNoSpringWarning()
+            throws Exception
+    {
+        isInASpringTestTransaction = true;
+        tester.setSetUpOperation(DatabaseOperation.NONE);
+        tester.setTearDownOperation(DatabaseOperation.NONE);
+
+        extension.beforeTestExecution(contextOf(new SampleTest(tester)));
+        extension.afterTestExecution(contextAfterTheSetupOf(tester));
+
+        assertThat(warningsOf(SpringTestTransactionWarning.class))
+                .as("A setup and teardown of NONE retrieve no connection and run nothing outside"
+                        + " the transaction.")
+                .isEmpty();
+    }
+
+    @Test
+    void testAfterTestExecution_springTransactionAndAConnectionOfItsOwn_warnsBeforeTheTeardown()
+            throws Exception
+    {
+        isInASpringTestTransaction = true;
+
+        extension.afterTestExecution(contextAfterTheSetupOf(tester));
+
+        assertThat(warningsOf(SpringTestTransactionWarning.class))
+                .as("The teardown is where the tester's connection can wait for the locks of the"
+                        + " transaction, so the teardown's connection warns too.")
+                .singleElement().asString().contains(SampleTest.class.getName());
+        assertThat(operationsRunWhenSpringWasAsked)
+                .as("The extension asks Spring before the teardown operation runs.")
+                .containsExactly(0);
+    }
+
+    @Test
+    void testBeforeTestExecution_notInASpringTestTransaction_logsNoSpringWarning()
+            throws Exception
+    {
+        extension.beforeTestExecution(contextOf(new SampleTest(tester)));
+
+        assertThat(warningsOf(SpringTestTransactionWarning.class))
+                .as("A test outside a Spring transaction has nothing to fear.").isEmpty();
+    }
+
+    private List<String> warningsOf(final Class<?> loggerClass)
     {
         return appender.list.stream().filter(event -> event.getLevel() == Level.WARN)
+                .filter(event -> event.getLoggerName().equals(loggerClass.getName()))
                 .map(ILoggingEvent::getFormattedMessage).collect(Collectors.toList());
+    }
+
+    /**
+     * Stands in for Spring's answer whether a test-managed transaction is active, and records
+     * how many of the tester's operations had run when the extension asked.
+     */
+    private boolean askSpring()
+    {
+        operationsRunWhenSpringWasAsked.add(operations.size());
+        return isInASpringTestTransaction;
     }
 
     private static ExtensionContext contextOf(final Object testInstance)

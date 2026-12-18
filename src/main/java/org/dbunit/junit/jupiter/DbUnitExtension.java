@@ -79,6 +79,12 @@ import org.slf4j.LoggerFactory;
  * that does not extend {@link org.dbunit.AbstractDatabaseTester} tells it of no connection, so
  * the extension gives no such warning for it.
  *
+ * <p>When a test runs in a transaction that Spring's test context framework manages, as a
+ * {@code @Transactional} test does, the extension logs a warning, once for a test class, when the
+ * setup or teardown retrieves a connection that the transaction does not hold, as the teardown
+ * can then wait for the locks of that transaction. It asks Spring by reflection, so it needs no
+ * Spring.
+ *
  * <p><strong>Note:</strong> {@code @Nested} test classes are not supported. Field
  * discovery only scans the innermost test instance and its superclasses—not
  * enclosing class instances—since a Java nested class does not extend its
@@ -97,23 +103,32 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
     private static final String TEARDOWN_STARTED_KEY = "teardownStarted";
 
     private final RowCountCheckNotRunWarning rowCountCheckNotRunWarning;
+    private final SpringTestTransactionWarning springTestTransactionWarning;
 
     /**
      * Creates the extension, which warns, once in the JVM, when the row count check is on for a
-     * test it runs.
+     * test it runs, and, once for a test class, when a test's setup or teardown retrieves a
+     * connection that the Spring test-managed transaction it runs in does not hold.
      */
     public DbUnitExtension() {
-        this(RowCountCheckNotRunWarning.FOR_DBUNIT_EXTENSION_IN_THE_JVM);
+        this(RowCountCheckNotRunWarning.FOR_DBUNIT_EXTENSION_IN_THE_JVM,
+                new SpringTestTransactionWarning());
     }
 
     /**
-     * Creates the extension with the warning it gives when the row count check is on for a test
-     * it runs, so that a test of the extension can use a warning that has not warned yet.
+     * Creates the extension with the warnings it gives, so that a test of the extension can use
+     * warnings that have not warned yet and stand in for Spring.
      *
-     * @param rowCountCheckNotRunWarning The warning to give.
+     * @param rowCountCheckNotRunWarning The warning to give when the row count check is on for a
+     *            test it runs.
+     * @param springTestTransactionWarning The warning to give when a test's setup or teardown
+     *            retrieves a connection that the Spring test-managed transaction it runs in does
+     *            not hold.
      */
-    DbUnitExtension(final RowCountCheckNotRunWarning rowCountCheckNotRunWarning) {
+    DbUnitExtension(final RowCountCheckNotRunWarning rowCountCheckNotRunWarning,
+            final SpringTestTransactionWarning springTestTransactionWarning) {
         this.rowCountCheckNotRunWarning = rowCountCheckNotRunWarning;
+        this.springTestTransactionWarning = springTestTransactionWarning;
     }
 
     /**
@@ -163,8 +178,12 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
     private void runWarningAboutConnections(final ExtensionContext context, final TesterCall call)
             throws Exception {
         final Class<?> testClass = context.getRequiredTestClass();
-        final Consumer<IDatabaseConnection> warnings = connection -> rowCountCheckNotRunWarning
-                .warnIfEnabled(testClass, connection.getConfig());
+        final Consumer<IDatabaseConnection> rowCountCheckWarning = connection ->
+                rowCountCheckNotRunWarning.warnIfEnabled(testClass, connection.getConfig());
+        final Consumer<IDatabaseConnection> springTestTransactionWarningForTheClass =
+                springTestTransactionWarning.forConnectionsOf(testClass);
+        final Consumer<IDatabaseConnection> warnings =
+                rowCountCheckWarning.andThen(springTestTransactionWarningForTheClass);
         TesterConnectionObserver.observe(warnings, call);
     }
 
