@@ -10,9 +10,10 @@ if [ -z "$repo" ] || [ -z "$sha" ] || [ -z "$dest" ]; then
   echo "usage: snapshot.sh <repo> <sha> <dest dir>" >&2
   exit 2
 fi
+short=$(git -C "$repo" rev-parse --short "$sha")
 rm -rf "$dest"
 mkdir -p "$dest"
 git -C "$repo" archive "$sha" | tar -x -C "$dest"
 cd "$dest"
 ./mvnw -o -q -DskipTests test-compile dependency:build-classpath "-Dmdep.outputFile=cp.txt" "-Dmdep.includeScope=test"
-echo "snapshot of $(git -C "$repo" rev-parse --short "$sha") ready in $dest"
+echo "snapshot of $short ready in $dest"
