@@ -49,16 +49,16 @@ import org.slf4j.LoggerFactory;
  * autocommit disabled. A tester
  * built for each test, as one in an instance field is under JUnit Jupiter's default of one test
  * instance per test method, is a new tester every time, so it is warned about in every test.
- * Without a tester to name, an instance warns once for itself.
+ * Without a tester to name, an instance warns once for itself. It leaves alone a connection that
+ * a Spring transaction holds, such as one of a {@code TransactionAwareDataSourceProxy} in a
+ * {@code @Transactional} test, as that transaction commits or rolls back dbUnit's writes with the
+ * test's; {@link SpringConnectionProxies} tells which.
  *
  * <p>The JUnit Jupiter {@code DbUnitExtension} offers the warning that
  * {@link #forDbUnitExtension(Class, IDatabaseTester)} creates each connection that the tester's
  * own {@code onSetup()} and {@code onTearDown()} retrieve. That warning names the test class and
  * comes once for it, not once for a tester, as a tester in an instance field is new for every
- * test. It leaves alone a connection that a Spring transaction holds, such as one of a
- * {@code TransactionAwareDataSourceProxy} in a {@code @Transactional} test, as that transaction
- * commits or rolls back dbUnit's writes with the test's; {@link SpringConnectionProxies} tells
- * which.
+ * test.
  *
  * <p>This type is internal to dbUnit; it is public only for use across dbUnit's packages and
  * may change in a minor release.
@@ -76,6 +76,7 @@ public class AutoCommitOffWarning implements Consumer<IDatabaseConnection>
             new WarnedTestClasses();
 
     private final Supplier<IDatabaseTester> tester;
+    private final SpringConnectionProxies springConnectionProxies;
 
     private boolean isAlreadyWarned;
 
@@ -88,7 +89,23 @@ public class AutoCommitOffWarning implements Consumer<IDatabaseConnection>
      */
     public AutoCommitOffWarning(final Supplier<IDatabaseTester> tester)
     {
+        this(tester, new SpringConnectionProxies());
+    }
+
+    /**
+     * Creates the warning for one lifecycle owner with the given reader of Spring's connection
+     * proxies, so that a test can use stand-ins for Spring's types.
+     *
+     * @param tester Supplies the database tester the connection comes from, read fresh each
+     *            time as it can change between tests; may supply {@code null}, for which the
+     *            warning is given once for this instance.
+     * @param springConnectionProxies Tells whether a Spring transaction holds a connection.
+     */
+    AutoCommitOffWarning(final Supplier<IDatabaseTester> tester,
+            final SpringConnectionProxies springConnectionProxies)
+    {
         this.tester = tester;
+        this.springConnectionProxies = springConnectionProxies;
     }
 
     /**
@@ -140,6 +157,13 @@ public class AutoCommitOffWarning implements Consumer<IDatabaseConnection>
         {
             final Connection jdbcConnection = connection.getConnection();
             if (jdbcConnection == null || jdbcConnection.getAutoCommit())
+            {
+                return;
+            }
+            final Connection target = springConnectionProxies.targetOf(jdbcConnection);
+            final boolean isHeldByASpringTransaction =
+                    springConnectionProxies.isTransactionBound(jdbcConnection, target);
+            if (isHeldByASpringTransaction)
             {
                 return;
             }
@@ -197,50 +221,17 @@ public class AutoCommitOffWarning implements Consumer<IDatabaseConnection>
 
     /**
      * The warning of the JUnit Jupiter {@code DbUnitExtension}, which names the test class and the
-     * tester, comes once for the test class, and leaves alone a connection that a Spring
-     * transaction holds.
+     * tester, and comes once for the test class.
      */
     private static class DbUnitExtensionWarning extends AutoCommitOffWarning
     {
         private final Class<?> testClass;
-        private final SpringConnectionProxies springConnectionProxies;
 
         DbUnitExtensionWarning(final Class<?> testClass, final IDatabaseTester tester,
                 final SpringConnectionProxies springConnectionProxies)
         {
-            super(() -> tester);
+            super(() -> tester, springConnectionProxies);
             this.testClass = testClass;
-            this.springConnectionProxies = springConnectionProxies;
-        }
-
-        @Override
-        public void accept(final IDatabaseConnection connection)
-        {
-            final boolean isHeldByASpringTransaction = isHeldByASpringTransaction(connection);
-            if (isHeldByASpringTransaction)
-            {
-                return;
-            }
-            super.accept(connection);
-        }
-
-        private boolean isHeldByASpringTransaction(final IDatabaseConnection connection)
-        {
-            final Connection jdbcConnection;
-            try
-            {
-                jdbcConnection = connection.getConnection();
-            } catch (final SQLException e)
-            {
-                log.debug("AutoCommitOffWarning: could not read the JDBC connection", e);
-                return false;
-            }
-            if (jdbcConnection == null)
-            {
-                return false;
-            }
-            final Connection target = springConnectionProxies.targetOf(jdbcConnection);
-            return springConnectionProxies.isTransactionBound(jdbcConnection, target);
         }
 
         @Override

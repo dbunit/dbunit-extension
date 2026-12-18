@@ -208,6 +208,36 @@ class AutoCommitOffWarningTest
     }
 
     @Test
+    void testAccept_connectionThatASpringTransactionHolds_doesNotWarn() throws SQLException
+    {
+        final IDatabaseTester tester = mock(IDatabaseTester.class);
+        final Connection heldConnection = mock(Connection.class);
+        StandInSpringTransactions.beginTransactionHolding(heldConnection);
+
+        new AutoCommitOffWarning(() -> tester, StandInSpringTransactions.connectionProxies())
+                .accept(over(springConnectionProxyWithAutoCommitOffOver(heldConnection)));
+
+        assertThat(warnings())
+                .as("The transaction that holds the connection commits or rolls back dbUnit's"
+                        + " writes with the test's, as a @Transactional test over a"
+                        + " TransactionAwareDataSourceProxy means it to.")
+                .isZero();
+    }
+
+    @Test
+    void testAccept_springConnectionProxyOutsideATransaction_warns() throws SQLException
+    {
+        final IDatabaseTester tester = mock(IDatabaseTester.class);
+
+        new AutoCommitOffWarning(() -> tester, StandInSpringTransactions.connectionProxies())
+                .accept(over(springConnectionProxyWithAutoCommitOffOver(mock(Connection.class))));
+
+        assertThat(warnings())
+                .as("No transaction holds the connection, so nothing commits dbUnit's writes.")
+                .isEqualTo(1);
+    }
+
+    @Test
     void testAccept_extensionWarningConnectionThatASpringTransactionHolds_doesNotWarn()
             throws SQLException
     {
