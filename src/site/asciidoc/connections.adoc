@@ -123,7 +123,10 @@ connection's owner ends the transaction, and — when a provider holds the
 connection open across tests — held as locks on a connection the database's
 idle-in-transaction timeout can terminate mid-run.
 link:apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase]
-logs a warning, once for a tester, when it detects one. Whoever turned autocommit off, a
+logs a warning, once for a tester, when it detects one, but not for a connection that a
+Spring transaction holds, such as one of a `TransactionAwareDataSourceProxy` in a
+`@Transactional` test, as that transaction commits or rolls back dbUnit's writes with the
+test's. Whoever turned autocommit off, a
 transaction manager, a pool, or the test, ends the transaction. When `cleanupData()` closes
 such a connection, what happens to the open transaction is the database's: most discard it,
 Oracle commits it on close, and Derby and DB2 refuse to close a connection with an open
