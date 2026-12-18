@@ -34,6 +34,7 @@ import java.util.List;
 
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.database.connection.TesterConnectionObserver;
 import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.operation.DatabaseOperation;
@@ -286,6 +287,76 @@ class AbstractDatabaseTesterTest
         assertThat(events)
                 .as("A NONE operation needs no connection, so it must neither be retrieved nor"
                         + " reported to the listener.")
+                .isEmpty();
+    }
+
+    @Test
+    void testOnSetup_connectionObserverSet_tellsItAfterTheListenerAndBeforeTheOperation()
+            throws Exception
+    {
+        final List<String> events = new ArrayList<>();
+        final DefaultDatabaseTester recordingTester = recordingTester(events);
+        recordingTester.setSetUpOperation(recordingOperation(events));
+
+        TesterConnectionObserver.observe(retrieved -> events.add("observer"),
+                recordingTester::onSetup);
+
+        assertThat(events)
+                .as("The observer must see the connection after the listener has configured it"
+                        + " and before the tester reads its dataset and runs the operation.")
+                .isEqualTo(Arrays.asList("getConnection", "connectionRetrieved", "observer",
+                        "getDataSet", "execute", "operationSetUpFinished"));
+    }
+
+    @Test
+    void testOnTearDown_connectionObserverSet_tellsItAfterTheListenerAndBeforeTheOperation()
+            throws Exception
+    {
+        final List<String> events = new ArrayList<>();
+        final DefaultDatabaseTester recordingTester = recordingTester(events);
+        recordingTester.setTearDownOperation(recordingOperation(events));
+
+        TesterConnectionObserver.observe(retrieved -> events.add("observer"),
+                recordingTester::onTearDown);
+
+        assertThat(events)
+                .as("The observer must see the connection after the listener has configured it"
+                        + " and before the tester reads its dataset and runs the operation.")
+                .isEqualTo(Arrays.asList("getConnection", "connectionRetrieved", "observer",
+                        "getDataSet", "execute", "operationTearDownFinished"));
+    }
+
+    @Test
+    void testOnSetup_connectionObserverThrows_runsTheOperationAndNotifiesTheListener()
+            throws Exception
+    {
+        final List<String> events = new ArrayList<>();
+        final DefaultDatabaseTester recordingTester = recordingTester(events);
+        recordingTester.setSetUpOperation(recordingOperation(events));
+
+        TesterConnectionObserver.observe(retrieved -> {
+            throw new IllegalStateException("broken warning");
+        }, recordingTester::onSetup);
+
+        assertThat(events)
+                .as("An observer only warns, so its failure must change nothing the tester does.")
+                .isEqualTo(Arrays.asList("getConnection", "connectionRetrieved", "getDataSet",
+                        "execute", "operationSetUpFinished"));
+    }
+
+    @Test
+    void testOnSetup_operationIsNoneAndConnectionObserverSet_tellsTheObserverNothing()
+            throws Exception
+    {
+        final List<String> events = new ArrayList<>();
+        final DefaultDatabaseTester recordingTester = recordingTester(events);
+        recordingTester.setSetUpOperation(DatabaseOperation.NONE);
+
+        TesterConnectionObserver.observe(retrieved -> events.add("observer"),
+                recordingTester::onSetup);
+
+        assertThat(events)
+                .as("A NONE operation retrieves no connection, so there is none to observe.")
                 .isEmpty();
     }
 

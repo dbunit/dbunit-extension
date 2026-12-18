@@ -88,6 +88,37 @@ class RowCountCheckNotRunWarningTest
     }
 
     @Test
+    void testWarnIfEnabled_warningForDbUnitExtension_warnsNamingTheTestClassTheExtensionAndTheWayOut()
+    {
+        final RowCountCheckNotRunWarning warning = RowCountCheckNotRunWarning.forDbUnitExtension();
+
+        warning.warnIfEnabled(String.class, configWithTheCheck(true));
+        warning.warnIfEnabled(Integer.class, configWithTheCheck(true));
+
+        assertThat(warnings()).as("The first DbUnitExtension test that the check skips is warned"
+                + " about, and no later one.").hasSize(1);
+        assertThat(warnings().get(0))
+                .as("The warning names the test class, the extension that runs it and the test"
+                        + " case that runs the check.")
+                .contains("java.lang.String", "DbUnitExtension", "DefaultPrepAndExpectedTestCase")
+                .doesNotContain("DBTestCase");
+    }
+
+    @Test
+    void testWarnIfEnabled_warningsForBothTestStyles_eachWarnsOnce()
+    {
+        final RowCountCheckNotRunWarning databaseTestCases = new RowCountCheckNotRunWarning();
+        final RowCountCheckNotRunWarning extensionTests =
+                RowCountCheckNotRunWarning.forDbUnitExtension();
+
+        databaseTestCases.warnIfEnabled(String.class, configWithTheCheck(true));
+        extensionTests.warnIfEnabled(Integer.class, configWithTheCheck(true));
+
+        assertThat(warnings()).as("A build with both kinds of test learns about each, as each"
+                + " has its own way to be checked.").hasSize(2);
+    }
+
+    @Test
     void testWarnIfEnabled_checkEnabledByTheSystemProperty_warns()
     {
         final RowCountCheckNotRunWarning warning = new RowCountCheckNotRunWarning();
