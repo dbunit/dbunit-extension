@@ -33,6 +33,7 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import javax.sql.DataSource;
@@ -210,7 +211,9 @@ class LeftOpenConnectionWarningTest
                 .as("The warning names the tester's class, both ways the connection is left"
                         + " open, and the remedy.")
                 .contains("JdbcDatabaseTester", "closeConnectionAfterTest", "no-op",
-                        "CachingConnectionProvider");
+                        "CachingConnectionProvider")
+                .startsWith("dbUnit leaves the connection that this test's steps share open"
+                        + " after the test");
     }
 
     @Test
@@ -226,6 +229,27 @@ class LeftOpenConnectionWarningTest
                 .as("The condition belongs to the tester, so a second test case that the same"
                         + " tester serves does not repeat the warning.")
                 .hasSize(1);
+    }
+
+    @Test
+    void testAccept_supplierGivesAnotherTesterAfterAWarning_warnsAboutItToo() throws Exception
+    {
+        final IDatabaseTester first = testerOpeningANewConnectionOnEachCall();
+        final IDatabaseTester second = testerOpeningANewConnectionOnEachCall();
+        final AtomicReference<IDatabaseTester> tester = new AtomicReference<>(first);
+        final LeftOpenConnectionWarning warning = new LeftOpenConnectionWarning(
+                ownership(true, IOperationListener.NO_OP_OPERATION_LISTENER), tester::get);
+
+        warning.accept(connection);
+        tester.set(second);
+        warning.accept(connection);
+        warning.accept(connection);
+        tester.set(first);
+        warning.accept(connection);
+
+        assertThat(warnings())
+                .as("A test case whose tester is replaced warns once for each tester.")
+                .hasSize(2);
     }
 
     @Test
@@ -320,7 +344,8 @@ class LeftOpenConnectionWarningTest
                 .as("The warning names the tester's class, both ways the connection is left"
                         + " open, and the remedy.")
                 .contains("DataSourceDatabaseTester", "closeConnectionAfterTest", "no-op",
-                        "CachingConnectionProvider");
+                        "CachingConnectionProvider")
+                .startsWith("An earlier test left a connection open, through the database tester,");
     }
 
     @Test
@@ -662,6 +687,138 @@ class LeftOpenConnectionWarningTest
                 .as("A connection the transaction manager closed is no leak, whatever the next"
                         + " test runs in.")
                 .isEmpty();
+    }
+
+    @Test
+    void testAccept_extensionWarningJdbcTesterWithNoOpListener_warnsNamingTheTestClassAndTheWayOut()
+            throws Exception
+    {
+        final Class<?> testClass = new Object()
+        {
+        }.getClass();
+        final JdbcDatabaseTester tester = testerOpeningANewConnectionOnEachCall();
+        tester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+        LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester).accept(connection);
+
+        assertThat(warnings()).as("The extension's tester leaves its connections open under the"
+                + " no-op listener, and it creates a new one on every call.").hasSize(1);
+        assertThat(warnings().get(0).getFormattedMessage())
+                .as("The warning names the test class, the tester, the calls that leave the"
+                        + " connections open, and the way out, and no flag the extension lacks.")
+                .contains(testClass.getName(), "JdbcDatabaseTester", "onSetup()",
+                        "onTearDown()", "no-op", "CachingConnectionProvider")
+                .doesNotContain("closeConnectionAfterTest");
+    }
+
+    @Test
+    void testAccept_extensionWarningsOfANewTesterForEachTestOfAClass_warnOnceForTheClass()
+            throws Exception
+    {
+        final Class<?> testClass = new Object()
+        {
+        }.getClass();
+
+        for (int test = 0; test < 3; test++)
+        {
+            final JdbcDatabaseTester tester = testerOpeningANewConnectionOnEachCall();
+            tester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+            LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester).accept(connection);
+        }
+
+        assertThat(warnings())
+                .as("A tester in an instance field is new for every test, and the class is"
+                        + " warned about once.")
+                .hasSize(1);
+    }
+
+    @Test
+    void testAccept_extensionWarningsOfTwoTestClasses_warnForEach() throws Exception
+    {
+        final Class<?> testClass = new Object()
+        {
+        }.getClass();
+        final Class<?> otherTestClass = new Object()
+        {
+        }.getClass();
+        final JdbcDatabaseTester tester = testerOpeningANewConnectionOnEachCall();
+        tester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+        LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester).accept(connection);
+        LeftOpenConnectionWarning.forDbUnitExtension(otherTestClass, tester).accept(connection);
+
+        assertThat(warnings()).as("Each test class is warned about on its own.").hasSize(2);
+    }
+
+    @Test
+    void testAccept_extensionWarningJdbcTesterWithTheDefaultListener_logsNoWarning()
+            throws Exception
+    {
+        final Class<?> testClass = new Object()
+        {
+        }.getClass();
+        final JdbcDatabaseTester tester = testerOpeningANewConnectionOnEachCall();
+
+        LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester).accept(connection);
+
+        assertThat(warnings())
+                .as("The default listener closes each connection after the operation.")
+                .isEmpty();
+    }
+
+    @Test
+    void testAccept_extensionWarningDataSourceTesterGetsANewConnectionWhileThePreviousIsOpen_warns()
+            throws Exception
+    {
+        final Class<?> testClass = new Object()
+        {
+        }.getClass();
+        final DataSourceDatabaseTester tester =
+                new DataSourceDatabaseTester(mock(DataSource.class));
+        tester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+        LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester)
+                .accept(over(openConnection()));
+        LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester)
+                .accept(over(openConnection()));
+
+        assertThat(warnings())
+                .as("The teardown gets another connection while the one of the setup is still"
+                        + " open.")
+                .hasSize(1);
+        assertThat(warnings().get(0).getFormattedMessage())
+                .as("The warning names the test class, the tester, the calls that leave the"
+                        + " connections open, and the way out, and no flag the extension lacks.")
+                .contains(testClass.getName(), "DataSourceDatabaseTester", "onSetup()",
+                        "onTearDown()", "no-op", "CachingConnectionProvider")
+                .doesNotContain("closeConnectionAfterTest");
+    }
+
+    @Test
+    void testAccept_dataSourceTesterLeaksInItsFirstTest_warningDoesNotBlameAnEarlierTest()
+            throws Exception
+    {
+        final Class<?> testClass = new Object()
+        {
+        }.getClass();
+        final DataSourceDatabaseTester tester =
+                new DataSourceDatabaseTester(mock(DataSource.class));
+        tester.setOperationListener(IOperationListener.NO_OP_OPERATION_LISTENER);
+
+        LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester)
+                .accept(over(openConnection()));
+        LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester)
+                .accept(over(openConnection()));
+
+        assertThat(warnings())
+                .as("The teardown of the class's first test gets another connection while the"
+                        + " one of its setup is still open.")
+                .hasSize(1);
+        assertThat(warnings().get(0).getFormattedMessage())
+                .as("The warning in a class's first test names this test's setup as a possible"
+                        + " source.")
+                .contains("onSetup() or onTearDown(), of this test or an earlier one,")
+                .doesNotContain("which an earlier test acquired");
     }
 
     @Test

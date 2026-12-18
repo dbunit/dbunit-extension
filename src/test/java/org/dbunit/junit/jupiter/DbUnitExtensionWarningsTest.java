@@ -30,20 +30,26 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+import org.dbunit.AbstractDatabaseTester;
+import org.dbunit.DataSourceDatabaseTester;
 import org.dbunit.DefaultDatabaseTester;
 import org.dbunit.IDatabaseTester;
 import org.dbunit.IOperationListener;
+import org.dbunit.JdbcDatabaseTester;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.rowcount.ClearRowCountCheckSystemProperties;
 import org.dbunit.database.rowcount.RowCountCheckConfiguration;
 import org.dbunit.database.rowcount.RowCountCheckNotRunWarning;
 import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.operation.DatabaseOperation;
+import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,10 +69,15 @@ import ch.qos.logback.core.read.ListAppender;
 @ClearRowCountCheckSystemProperties
 class DbUnitExtensionWarningsTest
 {
+    private static final String H2_DRIVER = "org.h2.Driver";
+
+    private static final AtomicInteger DATABASE_COUNTER = new AtomicInteger();
+
     private final Logger dbUnitLogger = (Logger) LoggerFactory.getLogger("org.dbunit");
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
     private final List<String> operations = new ArrayList<>();
     private final List<Integer> operationsRunWhenSpringWasAsked = new ArrayList<>();
+    private final List<IDatabaseConnection> testersConnections = new ArrayList<>();
 
     private boolean isInASpringTestTransaction;
     private boolean isTheTestersConnectionTransactionBound;
@@ -97,6 +108,10 @@ class DbUnitExtensionWarningsTest
         dbUnitLogger.detachAppender(appender);
         appender.stop();
         connection.close();
+        for (final IDatabaseConnection testersConnection : testersConnections)
+        {
+            testersConnection.close();
+        }
     }
 
     @Test
@@ -278,6 +293,90 @@ class DbUnitExtensionWarningsTest
                 .as("A test outside a Spring transaction has nothing to fear.").isEmpty();
     }
 
+    @Test
+    void testBeforeTestExecution_jdbcTesterWithoutProviderAndNoOpListener_warnsNamingTheWaysOut()
+            throws Exception
+    {
+        final JdbcDatabaseTester jdbcTester = recordingJdbcTester();
+        prepare(jdbcTester, IOperationListener.NO_OP_OPERATION_LISTENER);
+        final SampleTest testInstance = new SampleTest(jdbcTester)
+        {
+        };
+
+        extension.beforeTestExecution(contextOf(testInstance));
+
+        assertThat(warningsOf(LeftOpenConnectionWarning.class))
+                .as("A tester that opens a new connection on every call leaves each one open"
+                        + " under the no-op listener, and nothing else closes it.")
+                .singleElement().asString()
+                .contains(testInstance.getClass().getName(), jdbcTester.getClass().getName(),
+                        "onSetup()", "no-op", "CachingConnectionProvider",
+                        "leaves the connections of its onSetup() and onTearDown() open")
+                .doesNotContain("closeConnectionAfterTest");
+        assertThat(operations).as("The warning must change nothing the tester does.")
+                .containsExactly("setUp");
+    }
+
+    @Test
+    void testBeforeTestExecution_newJdbcTesterWithNoOpListenerForEachTest_warnsOnceForTheClass()
+            throws Exception
+    {
+        final Class<? extends SampleTest> testClass = new SampleTest(null)
+        {
+        }.getClass();
+
+        for (int test = 0; test < 3; test++)
+        {
+            final JdbcDatabaseTester jdbcTester = recordingJdbcTester();
+            prepare(jdbcTester, IOperationListener.NO_OP_OPERATION_LISTENER);
+            extension.beforeTestExecution(contextOf(new SampleTest(jdbcTester), testClass));
+        }
+
+        assertThat(warningsOf(LeftOpenConnectionWarning.class))
+                .as("A tester in an instance field is new for every test, and the test class"
+                        + " is warned about once.")
+                .hasSize(1);
+    }
+
+    @Test
+    void testBeforeTestExecution_jdbcTesterWithTheDefaultListener_logsNoLeftOpenWarning()
+            throws Exception
+    {
+        final JdbcDatabaseTester jdbcTester = recordingJdbcTester();
+        prepare(jdbcTester, null);
+
+        extension.beforeTestExecution(contextOf(new SampleTest(jdbcTester)
+        {
+        }));
+
+        assertThat(warningsOf(LeftOpenConnectionWarning.class))
+                .as("The default listener closes the connection after the operation.").isEmpty();
+    }
+
+    @Test
+    void testBeforeAndAfterTestExecution_dataSourceTesterWithoutProviderAndNoOpListener_warns()
+            throws Exception
+    {
+        final DataSourceDatabaseTester dataSourceTester = recordingDataSourceTester();
+        prepare(dataSourceTester, IOperationListener.NO_OP_OPERATION_LISTENER);
+        final SampleTest testInstance = new SampleTest(dataSourceTester)
+        {
+        };
+
+        extension.beforeTestExecution(contextOf(testInstance));
+        extension.afterTestExecution(
+                contextAfterTheSetupOf(dataSourceTester, testInstance.getClass()));
+
+        assertThat(warningsOf(LeftOpenConnectionWarning.class))
+                .as("The teardown gets another connection of the database while the one of the"
+                        + " setup is still open, so the data source hands out a new one each time.")
+                .singleElement().asString()
+                .contains(testInstance.getClass().getName(),
+                        dataSourceTester.getClass().getName(), "onSetup()", "no-op",
+                        "CachingConnectionProvider", "left a connection open; it is still open")
+                .doesNotContain("closeConnectionAfterTest");
+    }
+
     private List<String> warningsOf(final Class<?> loggerClass)
     {
         return appender.list.stream().filter(event -> event.getLevel() == Level.WARN)
@@ -297,22 +396,99 @@ class DbUnitExtensionWarningsTest
 
     private static ExtensionContext contextOf(final Object testInstance)
     {
+        return contextOf(testInstance, testInstance.getClass());
+    }
+
+    /**
+     * Returns the context of a test of the class, which a test instance of another class can
+     * stand in for, as JUnit gives each test of a class a new instance of it.
+     */
+    private static ExtensionContext contextOf(final Object testInstance,
+            final Class<?> testClass)
+    {
         final ExtensionContext context = mock(ExtensionContext.class);
         final ExtensionContext.Store store = mock(ExtensionContext.Store.class);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(context.getTestInstance()).thenReturn(Optional.of(testInstance));
-        doReturn(testInstance.getClass()).when(context).getRequiredTestClass();
+        doReturn(testClass).when(context).getRequiredTestClass();
         return context;
     }
 
     private static ExtensionContext contextAfterTheSetupOf(final IDatabaseTester databaseTester)
     {
+        return contextAfterTheSetupOf(databaseTester, SampleTest.class);
+    }
+
+    private static ExtensionContext contextAfterTheSetupOf(final IDatabaseTester databaseTester,
+            final Class<?> testClass)
+    {
         final ExtensionContext context = mock(ExtensionContext.class);
         final ExtensionContext.Store store = mock(ExtensionContext.Store.class);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(store.get("databaseTester", IDatabaseTester.class)).thenReturn(databaseTester);
-        doReturn(SampleTest.class).when(context).getRequiredTestClass();
+        doReturn(testClass).when(context).getRequiredTestClass();
         return context;
+    }
+
+    private static String newDatabaseUrl()
+    {
+        return "jdbc:h2:mem:dbunit_extension_warnings_" + DATABASE_COUNTER.incrementAndGet();
+    }
+
+    /**
+     * Returns a tester that opens a new connection to a new in-memory database on every call,
+     * and records each one, so that the test closes those the no-op listener leaves open.
+     */
+    private JdbcDatabaseTester recordingJdbcTester() throws ClassNotFoundException
+    {
+        return new JdbcDatabaseTester(H2_DRIVER, newDatabaseUrl())
+        {
+            @Override
+            public IDatabaseConnection getConnection() throws Exception
+            {
+                return recorded(super.getConnection());
+            }
+        };
+    }
+
+    /**
+     * Returns a tester that takes a new connection to a new in-memory database from its data
+     * source on every call, and records each one.
+     */
+    private DataSourceDatabaseTester recordingDataSourceTester()
+    {
+        final JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL(newDatabaseUrl());
+        return new DataSourceDatabaseTester(dataSource)
+        {
+            @Override
+            public IDatabaseConnection getConnection() throws Exception
+            {
+                return recorded(super.getConnection());
+            }
+        };
+    }
+
+    private IDatabaseConnection recorded(final IDatabaseConnection testersConnection)
+    {
+        testersConnections.add(testersConnection);
+        return testersConnection;
+    }
+
+    /**
+     * Gives the tester an empty dataset, recording operations, and the listener, or keeps its
+     * default listener for {@code null}.
+     */
+    private void prepare(final AbstractDatabaseTester databaseTester,
+            final IOperationListener listener)
+    {
+        databaseTester.setDataSet(new DefaultDataSet());
+        databaseTester.setSetUpOperation(recordingOperation("setUp"));
+        databaseTester.setTearDownOperation(recordingOperation("tearDown"));
+        if (listener != null)
+        {
+            databaseTester.setOperationListener(listener);
+        }
     }
 
     /**
