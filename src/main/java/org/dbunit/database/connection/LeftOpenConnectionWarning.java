@@ -89,6 +89,14 @@ import org.slf4j.LoggerFactory;
  * away. It checks the tester before it asks the ownership anything, so a tester of another kind,
  * or one built with a provider, sees no extra calls.
  *
+ * <p>The JUnit Jupiter {@code DbUnitExtension} offers the warning that
+ * {@link #forDbUnitExtension(Class, IDatabaseTester)} creates each connection that the tester's
+ * own {@code onSetup()} and {@code onTearDown()} retrieve. No {@code closeConnectionAfterTest}
+ * flag exists there, so only the tester's no-op operation listener leaves a connection open, and
+ * the warning names the test class, the tester's calls, and that listener. It warns about a
+ * {@link JdbcDatabaseTester} once for a test class, not once for a tester, as a tester in an
+ * instance field is new for every test.
+ *
  * <p>This type is internal to dbUnit; it is public only for use across dbUnit's packages and
  * may change in a minor release.
  *
@@ -100,6 +108,9 @@ public class LeftOpenConnectionWarning implements Consumer<IDatabaseConnection>
     private static final Logger log = LoggerFactory.getLogger(LeftOpenConnectionWarning.class);
 
     private static final WarnedTesters TESTERS_WARNED_IN_THE_JVM = new WarnedTesters();
+
+    private static final WarnedTestClasses TEST_CLASSES_WARNED_IN_THE_JVM =
+            new WarnedTestClasses();
 
     private static final LeftOpenConnections CONNECTIONS_LEFT_OPEN_IN_THE_JVM =
             new LeftOpenConnections();
@@ -140,6 +151,25 @@ public class LeftOpenConnectionWarning implements Consumer<IDatabaseConnection>
         this.ownership = ownership;
         this.tester = tester;
         this.springConnectionProxies = springConnectionProxies;
+    }
+
+    /**
+     * Creates the warning that the JUnit Jupiter {@code DbUnitExtension} gives about the
+     * connections that the tester's own {@code onSetup()} and {@code onTearDown()} retrieve for
+     * one test. Only the tester's no-op operation listener leaves such a connection open, and the
+     * warning about a {@link JdbcDatabaseTester} comes once for the test class.
+     *
+     * @param testClass The class of the test that the extension runs.
+     * @param tester The tester whose {@code onSetup()} or {@code onTearDown()} retrieves the
+     *            connections.
+     * @return A new warning for the test.
+     */
+    public static LeftOpenConnectionWarning forDbUnitExtension(final Class<?> testClass,
+            final IDatabaseTester tester)
+    {
+        final ConnectionOwnership ownership =
+                new ConnectionOwnership(() -> true, tester::getOperationListener);
+        return new DbUnitExtensionWarning(testClass, ownership, tester);
     }
 
     /**
@@ -184,10 +214,34 @@ public class LeftOpenConnectionWarning implements Consumer<IDatabaseConnection>
         }
 
         isAlreadyWarned = true;
-        if (!TESTERS_WARNED_IN_THE_JVM.isFirstWarningAbout(jdbcTester))
+        final boolean isFirstWarning = isFirstWarningAbout(jdbcTester);
+        if (!isFirstWarning)
         {
             return;
         }
+        warnThatTheJdbcTesterLeavesConnectionsOpen(jdbcTester);
+    }
+
+    /**
+     * Records that a warning is about to be given about the tester, once for the tester in the
+     * JVM.
+     *
+     * @param jdbcTester The tester the warning is about.
+     * @return {@code true} when the caller is to warn.
+     */
+    boolean isFirstWarningAbout(final JdbcDatabaseTester jdbcTester)
+    {
+        return TESTERS_WARNED_IN_THE_JVM.isFirstWarningAbout(jdbcTester);
+    }
+
+    /**
+     * Logs that the configuration leaves the connections of a tester that creates a new
+     * connection on every call open.
+     *
+     * @param jdbcTester The tester the warning is about.
+     */
+    void warnThatTheJdbcTesterLeavesConnectionsOpen(final JdbcDatabaseTester jdbcTester)
+    {
         log.warn("The connection this test's dbUnit steps share is left open after the test,"
                 + " because closeConnectionAfterTest is false or an operation listener is the"
                 + " no-op one. The database tester, {}, was built without a"
@@ -274,6 +328,17 @@ public class LeftOpenConnectionWarning implements Consumer<IDatabaseConnection>
         }
 
         isAlreadyWarned = true;
+        warnThatTheDataSourceLeaks(databaseTester);
+    }
+
+    /**
+     * Logs that a connection of the database that an earlier test left open is still open, while
+     * the tester took another one from its data source.
+     *
+     * @param databaseTester The tester that took the other connection.
+     */
+    void warnThatTheDataSourceLeaks(final IDatabaseTester databaseTester)
+    {
         log.warn("A connection that an earlier test acquired through the database tester, {},"
                 + " or through another tester over the same database, is still open, and this"
                 + " test acquired another one. The earlier test left its connection open, because"
@@ -287,5 +352,61 @@ public class LeftOpenConnectionWarning implements Consumer<IDatabaseConnection>
                 + " closes when the run ends, or let dbUnit close the connection: do not use the"
                 + " no-op listener, and leave closeConnectionAfterTest true.",
                 databaseTester.getClass().getName());
+    }
+
+    /**
+     * The warning of the JUnit Jupiter {@code DbUnitExtension}, which names the test class and
+     * the tester's calls, and warns about a {@link JdbcDatabaseTester} once for the test class.
+     */
+    private static class DbUnitExtensionWarning extends LeftOpenConnectionWarning
+    {
+        private final Class<?> testClass;
+
+        DbUnitExtensionWarning(final Class<?> testClass, final ConnectionOwnership ownership,
+                final IDatabaseTester tester)
+        {
+            super(ownership, () -> tester);
+            this.testClass = testClass;
+        }
+
+        @Override
+        boolean isFirstWarningAbout(final JdbcDatabaseTester jdbcTester)
+        {
+            return TEST_CLASSES_WARNED_IN_THE_JVM.isFirstWarningFor(testClass);
+        }
+
+        @Override
+        void warnThatTheJdbcTesterLeavesConnectionsOpen(final JdbcDatabaseTester jdbcTester)
+        {
+            log.warn("The connections that the database tester of {}, a {}, retrieves for its"
+                    + " onSetup() and onTearDown() are left open, because its operation listener"
+                    + " is the no-op one. The tester was built without a CachingConnectionProvider,"
+                    + " so it creates a new connection on every call and nothing closes the ones"
+                    + " left open: each test leaves the connections of its setup and its teardown"
+                    + " open, so a long run can exhaust the database's connections. Build the"
+                    + " tester with a CachingConnectionProvider, so it hands out one connection"
+                    + " that its owner closes when the run ends, or let the tester's operation"
+                    + " listener close the connections: do not use the no-op listener. dbUnit"
+                    + " logs this warning once for a test class.", testClass.getName(),
+                    jdbcTester.getClass().getName());
+        }
+
+        @Override
+        void warnThatTheDataSourceLeaks(final IDatabaseTester databaseTester)
+        {
+            log.warn("A connection of the database that the database tester of {}, a {}, works"
+                    + " on, which an earlier onSetup() or onTearDown(), of this test or an earlier"
+                    + " one, acquired and left open, is still open, and this test's onSetup() or"
+                    + " onTearDown() acquired another one. The tester's"
+                    + " operation listener is the no-op one, which leaves each connection open,"
+                    + " and the tester was built without a CachingConnectionProvider, so it takes"
+                    + " a new connection from its data source on every call and nothing closes the"
+                    + " ones left open: each setup and teardown keeps one more connection of the"
+                    + " database, so a connection pool runs dry. Build the tester with a"
+                    + " CachingConnectionProvider, so it hands out one connection that its owner"
+                    + " closes when the run ends, or let the tester's operation listener close the"
+                    + " connections: do not use the no-op listener.", testClass.getName(),
+                    databaseTester.getClass().getName());
+        }
     }
 }

@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 
 import org.dbunit.IDatabaseTester;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.connection.TesterConnectionObserver;
 import org.dbunit.database.connection.TesterConnectionObserver.TesterCall;
 import org.dbunit.database.rowcount.RowCountCheckNotRunWarning;
@@ -75,9 +76,12 @@ import org.slf4j.LoggerFactory;
  * <p>The extension warns about the connections that the tester's {@code onSetup()} and
  * {@code onTearDown()} retrieve, as a {@link TesterConnectionObserver} sees them; the warnings
  * change no result. With the row count check on for such a connection, it logs once in the JVM
- * that the check does not run for the test, see {@link RowCountCheckNotRunWarning}. A tester
- * that does not extend {@link org.dbunit.AbstractDatabaseTester} tells it of no connection, so
- * the extension gives no such warning for it.
+ * that the check does not run for the test, see {@link RowCountCheckNotRunWarning}. Under the
+ * tester's no-op operation listener, which leaves the connections open, it warns when nothing
+ * closes them because the tester creates a new connection on every call, once for a test class,
+ * see {@link LeftOpenConnectionWarning}. A tester that does not extend
+ * {@link org.dbunit.AbstractDatabaseTester} tells it of no connection, so the extension gives no
+ * such warning for it.
  *
  * <p>When a test runs in a transaction that Spring's test context framework manages, as a
  * {@code @Transactional} test does, the extension logs a warning, once for a test class, when the
@@ -149,7 +153,7 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
         }
 
         store.put(TESTER_KEY, tester);
-        runWarningAboutConnections(context, tester::onSetup);
+        runWarningAboutConnections(context, tester, tester::onSetup);
     }
 
     /**
@@ -169,21 +173,24 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
 
         // Keep the tester in the store: JUnit closes a stored value that can be closed.
         store.put(TEARDOWN_STARTED_KEY, Boolean.TRUE);
-        runWarningAboutConnections(context, tester::onTearDown);
+        runWarningAboutConnections(context, tester, tester::onTearDown);
     }
 
     /**
      * Runs a call to the tester, warning about each connection that it retrieves.
      */
-    private void runWarningAboutConnections(final ExtensionContext context, final TesterCall call)
-            throws Exception {
+    private void runWarningAboutConnections(final ExtensionContext context,
+            final IDatabaseTester tester, final TesterCall call) throws Exception {
         final Class<?> testClass = context.getRequiredTestClass();
         final Consumer<IDatabaseConnection> rowCountCheckWarning = connection ->
                 rowCountCheckNotRunWarning.warnIfEnabled(testClass, connection.getConfig());
+        final LeftOpenConnectionWarning leftOpenConnectionWarning =
+                LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester);
         final Consumer<IDatabaseConnection> springTestTransactionWarningForTheClass =
                 springTestTransactionWarning.forConnectionsOf(testClass);
-        final Consumer<IDatabaseConnection> warnings =
-                rowCountCheckWarning.andThen(springTestTransactionWarningForTheClass);
+        final Consumer<IDatabaseConnection> warnings = rowCountCheckWarning
+                .andThen(leftOpenConnectionWarning)
+                .andThen(springTestTransactionWarningForTheClass);
         TesterConnectionObserver.observe(warnings, call);
     }
 

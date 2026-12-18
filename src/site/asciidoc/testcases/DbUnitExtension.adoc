@@ -54,6 +54,15 @@ wants it. The extension learns of these connections from an
 `AbstractDatabaseTester`, which every tester of dbUnit extends, so it gives no
 such warning for a tester that implements `IDatabaseTester` directly.
 
+The tester's no-op operation listener leaves the connections of `onSetup()` and
+`onTearDown()` open. A tester built without a `CachingConnectionProvider` creates a
+new connection on every call, so nothing closes the ones left open, and a long run
+can exhaust the database's connections or a pool. The extension then logs a
+warning, once for a test class, that names the tester and the ways out: build the
+tester with a `CachingConnectionProvider`, or do not use the no-op listener. A
+tester over a `DataSource` gets the warning, once for the database, when the
+teardown gets another connection while the one of the setup is still open.
+
 In a test that runs in a transaction that Spring's test context framework
 manages, as a `@Transactional` test under `SpringExtension` does, Spring begins
 the transaction before the extension calls `onSetup()` and ends it after the
