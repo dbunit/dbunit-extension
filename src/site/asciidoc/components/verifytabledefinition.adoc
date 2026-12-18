@@ -201,5 +201,5 @@ that overrides that method is not asked for the table.
 == Usage Examples
 
 This page covers the class's shape. For full usage — static shared instances,
-test-specific factory methods, and wiring `ValueComparer`s per table — see
+test-specific factory methods, and wiring `ValueComparer` instances per table — see
 link:../testcases/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase].
