@@ -54,6 +54,20 @@ wants it. The extension learns of these connections from an
 `AbstractDatabaseTester`, which every tester of dbUnit extends, so it gives no
 such warning for a tester that implements `IDatabaseTester` directly.
 
+In a test that runs in a transaction that Spring's test context framework
+manages, as a `@Transactional` test under `SpringExtension` does, Spring begins
+the transaction before the extension calls `onSetup()` and ends it after the
+extension calls `onTearDown()`. A tester on a `TransactionAwareDataSourceProxy`
+over the transaction manager's `DataSource` gets the transaction's connection, so
+its setup and teardown run in the transaction and roll back with it. A tester with
+a connection of its own runs them outside the transaction, so its teardown can wait
+for the locks that the transaction holds on what the test method changed: the test
+then fails after the database's lock timeout or, on a database without one, as
+PostgreSQL by default, waits without end. The extension logs a warning, once for a
+test class, when the setup or teardown of such a test retrieves a connection that
+the transaction does not hold, before the operation runs on it. It asks Spring by
+reflection, so it needs no Spring.
+
 == Field Discovery
 
 The extension finds the `IDatabaseTester` by scanning the test instance's

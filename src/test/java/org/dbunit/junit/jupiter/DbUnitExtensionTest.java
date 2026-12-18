@@ -23,6 +23,7 @@ package org.dbunit.junit.jupiter;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -58,6 +59,7 @@ class DbUnitExtensionTest {
         final HasTester testInstance = new HasTester(databaseTester);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(context.getTestInstance()).thenReturn(Optional.of(testInstance));
+        doReturn(testInstance.getClass()).when(context).getRequiredTestClass();
 
         extension.beforeTestExecution(context);
 
@@ -70,6 +72,7 @@ class DbUnitExtensionTest {
         final HasPrivateTester testInstance = new HasPrivateTester(databaseTester);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(context.getTestInstance()).thenReturn(Optional.of(testInstance));
+        doReturn(testInstance.getClass()).when(context).getRequiredTestClass();
 
         extension.beforeTestExecution(context);
 
@@ -81,6 +84,7 @@ class DbUnitExtensionTest {
         final SubclassOfHasTester testInstance = new SubclassOfHasTester(databaseTester);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(context.getTestInstance()).thenReturn(Optional.of(testInstance));
+        doReturn(testInstance.getClass()).when(context).getRequiredTestClass();
 
         extension.beforeTestExecution(context);
 
@@ -92,6 +96,7 @@ class DbUnitExtensionTest {
         final SubSubclassOfHasTester testInstance = new SubSubclassOfHasTester(databaseTester);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(context.getTestInstance()).thenReturn(Optional.of(testInstance));
+        doReturn(testInstance.getClass()).when(context).getRequiredTestClass();
 
         extension.beforeTestExecution(context);
 
@@ -105,6 +110,7 @@ class DbUnitExtensionTest {
         final SubclassWithOwnTester testInstance = new SubclassWithOwnTester(databaseTester, superTester);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(context.getTestInstance()).thenReturn(Optional.of(testInstance));
+        doReturn(testInstance.getClass()).when(context).getRequiredTestClass();
 
         extension.beforeTestExecution(context);
 
@@ -172,6 +178,7 @@ class DbUnitExtensionTest {
         final HasTester testInstance = new HasTester(databaseTester);
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
         when(context.getTestInstance()).thenReturn(Optional.of(testInstance));
+        doReturn(testInstance.getClass()).when(context).getRequiredTestClass();
         final Exception cause = new Exception("database setup failed");
         doThrow(cause).when(databaseTester).onSetup();
 
