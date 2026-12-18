@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 
 import org.dbunit.IDatabaseTester;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.connection.AutoCommitOffWarning;
 import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.connection.TesterConnectionObserver;
 import org.dbunit.database.connection.TesterConnectionObserver.TesterCall;
@@ -79,7 +80,9 @@ import org.slf4j.LoggerFactory;
  * that the check does not run for the test, see {@link RowCountCheckNotRunWarning}. Under the
  * tester's no-op operation listener, which leaves the connections open, it warns when nothing
  * closes them because the tester creates a new connection on every call, once for a test class,
- * see {@link LeftOpenConnectionWarning}. A tester that does not extend
+ * see {@link LeftOpenConnectionWarning}. It warns, once for a test class, when such a connection
+ * has autocommit disabled and no Spring transaction holds it, as dbUnit then commits none of the
+ * setup's and teardown's writes, see {@link AutoCommitOffWarning}. A tester that does not extend
  * {@link org.dbunit.AbstractDatabaseTester} tells it of no connection, so the extension gives no
  * such warning for it.
  *
@@ -186,10 +189,12 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
                 rowCountCheckNotRunWarning.warnIfEnabled(testClass, connection.getConfig());
         final LeftOpenConnectionWarning leftOpenConnectionWarning =
                 LeftOpenConnectionWarning.forDbUnitExtension(testClass, tester);
+        final AutoCommitOffWarning autoCommitOffWarning =
+                AutoCommitOffWarning.forDbUnitExtension(testClass, tester);
         final Consumer<IDatabaseConnection> springTestTransactionWarningForTheClass =
                 springTestTransactionWarning.forConnectionsOf(testClass);
         final Consumer<IDatabaseConnection> warnings = rowCountCheckWarning
-                .andThen(leftOpenConnectionWarning)
+                .andThen(leftOpenConnectionWarning).andThen(autoCommitOffWarning)
                 .andThen(springTestTransactionWarningForTheClass);
         TesterConnectionObserver.observe(warnings, call);
     }

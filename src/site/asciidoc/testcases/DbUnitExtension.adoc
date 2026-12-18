@@ -63,6 +63,16 @@ tester with a `CachingConnectionProvider`, or do not use the no-op listener. A
 tester over a `DataSource` gets the warning, once for the database, when the
 teardown gets another connection while the one of the setup is still open.
 
+When a connection that `onSetup()` or `onTearDown()` retrieves has autocommit
+disabled, dbUnit commits none of their writes and ends no transaction it did not
+begin: the writes are invisible to other connections and are discarded when the
+connection closes, except on Oracle, which commits them then, and on Derby and DB2,
+which refuse to close it. The extension logs a warning, once for a test class, that
+names the tester. Use a connection with autocommit enabled. A connection that a
+Spring transaction holds, such as one of a `TransactionAwareDataSourceProxy` in a
+`@Transactional` test, gets no warning, as that transaction commits or rolls back
+dbUnit's writes with the test's.
+
 In a test that runs in a transaction that Spring's test context framework
 manages, as a `@Transactional` test under `SpringExtension` does, Spring begins
 the transaction before the extension calls `onSetup()` and ends it after the

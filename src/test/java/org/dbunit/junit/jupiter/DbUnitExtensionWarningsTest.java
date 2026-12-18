@@ -42,6 +42,7 @@ import org.dbunit.JdbcDatabaseTester;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.database.connection.AutoCommitOffWarning;
 import org.dbunit.database.connection.LeftOpenConnectionWarning;
 import org.dbunit.database.rowcount.ClearRowCountCheckSystemProperties;
 import org.dbunit.database.rowcount.RowCountCheckConfiguration;
@@ -362,6 +363,51 @@ class DbUnitExtensionWarningsTest
                         dataSourceTester.getClass().getName(), "onSetup()", "no-op",
                         "CachingConnectionProvider")
                 .doesNotContain("closeConnectionAfterTest");
+    }
+
+    @Test
+    void testBeforeTestExecution_connectionWithAutoCommitOff_warnsNamingTheTestClass()
+            throws Exception
+    {
+        connection.getConnection().setAutoCommit(false);
+        tester.setOperationListener(listenerSettingTheRowCountCheck(false));
+        final SampleTest testInstance = new SampleTest(tester)
+        {
+        };
+
+        extension.beforeTestExecution(contextOf(testInstance));
+
+        assertThat(warningsOf(AutoCommitOffWarning.class))
+                .as("dbUnit commits none of the setup's writes on a connection with autocommit"
+                        + " off.")
+                .singleElement().asString()
+                .contains(testInstance.getClass().getName(), "autocommit disabled");
+        assertThat(operations).as("The warning must change nothing the tester does.")
+                .containsExactly("setUp");
+    }
+
+    @Test
+    void testBeforeAndAfterTestExecution_newTesterWithAutoCommitOffForEachTest_warnsOnce()
+            throws Exception
+    {
+        connection.getConnection().setAutoCommit(false);
+        final Class<? extends SampleTest> testClass = new SampleTest(null)
+        {
+        }.getClass();
+
+        for (int test = 0; test < 3; test++)
+        {
+            final DefaultDatabaseTester newTester = new DefaultDatabaseTester(connection);
+            newTester.setDataSet(new DefaultDataSet());
+            newTester.setOperationListener(listenerSettingTheRowCountCheck(false));
+            extension.beforeTestExecution(contextOf(new SampleTest(newTester), testClass));
+            extension.afterTestExecution(contextAfterTheSetupOf(newTester, testClass));
+        }
+
+        assertThat(warningsOf(AutoCommitOffWarning.class))
+                .as("A tester in an instance field is new for every test, and the test class"
+                        + " is warned about once.")
+                .hasSize(1);
     }
 
     private List<String> warningsOf(final Class<?> loggerClass)
