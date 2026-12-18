@@ -195,7 +195,7 @@ It is possible to push date, time, and timestamp values relative to the current 
 
 `diff` consists of two parts 1) a number with a leading plus or minus sign and 2) a character represents temporal unit.
 See the list below for the supported units.
-There can be multiple `diff`s and they can be specified in any order.
+There can be multiple `diff` parts, and they can be specified in any order.
 
 `time` is a string that can be parsed by `LocalTime#parse()`.
 If specified, it is used instead of the current time.
