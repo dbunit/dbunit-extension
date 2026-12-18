@@ -112,7 +112,7 @@ re-fetching table metadata, a cached connection's `DatabaseDataSet` does not
 notice schema changes (new/dropped/altered tables) made after it was first
 cached. Do not share a provider across tests that alter DDL mid-run.
 
-*Autocommit.* The connection must be in autocommit mode. dbUnit's setup and
+[[autocommit,Autocommit]]*Autocommit.* The connection must be in autocommit mode. dbUnit's setup and
 teardown operations (`CLEAN_INSERT`, `DELETE_ALL`, ...) do not manage a
 transaction of their own, and
 link:apidocs/org/dbunit/operation/TransactionOperation.html[TransactionOperation]

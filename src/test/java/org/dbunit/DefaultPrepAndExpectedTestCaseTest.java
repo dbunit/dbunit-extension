@@ -2004,7 +2004,7 @@ class DefaultPrepAndExpectedTestCaseTest
 
             assertThat(appender.list)
                     .filteredOn(event -> event.getLevel() == Level.WARN
-                            && event.getFormattedMessage().contains("autocommit disabled"))
+                            && event.getFormattedMessage().contains("has autocommit off."))
                     .as("A non-autocommit connection must be warned about exactly once for the"
                             + " whole configureTest/preTest/postTest lifecycle, not once per"
                             + " getReusableConnection() call.")
@@ -2032,7 +2032,7 @@ class DefaultPrepAndExpectedTestCaseTest
 
             assertThat(appender.list)
                     .filteredOn(event -> event.getLevel() == Level.WARN
-                            && event.getFormattedMessage().contains("autocommit disabled"))
+                            && event.getFormattedMessage().contains("has autocommit off."))
                     .as("An autocommit connection is the supported case and must not warn.")
                     .isEmpty();
         } finally
