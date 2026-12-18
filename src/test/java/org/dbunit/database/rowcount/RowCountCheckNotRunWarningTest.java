@@ -81,10 +81,50 @@ class RowCountCheckNotRunWarningTest
         assertThat(warnings()).as("The first test that the check skips is warned about, and no"
                 + " later one, as every such test is skipped alike.").hasSize(1);
         assertThat(warnings().get(0))
-                .as("The warning names the test class, the test style the check skips and the"
-                        + " test case that runs it.")
-                .contains("java.lang.String", "DatabaseTestCase", "DBTestCase", "setUp()",
-                        "tearDown()", "DefaultPrepAndExpectedTestCase");
+                .as("The warning says where the check runs, and names the test class and the"
+                        + " test style the check skips.")
+                .isEqualTo("The row count check is on, but it runs only for tests of a"
+                        + " DefaultPrepAndExpectedTestCase, so it does not check java.lang.String"
+                        + " or any other test that the setUp() and tearDown() of DatabaseTestCase"
+                        + " drive, such as a DBTestCase subclass: these pass whether or not they"
+                        + " leave rows behind. To check them, run them through a"
+                        + " DefaultPrepAndExpectedTestCase. dbUnit logs this warning once in the"
+                        + " JVM.");
+    }
+
+    @Test
+    void testWarnIfEnabled_warningForDbUnitExtension_warnsNamingTheTestClassTheExtensionAndTheWayOut()
+    {
+        final RowCountCheckNotRunWarning warning = RowCountCheckNotRunWarning.forDbUnitExtension();
+
+        warning.warnIfEnabled(String.class, configWithTheCheck(true));
+        warning.warnIfEnabled(Integer.class, configWithTheCheck(true));
+
+        assertThat(warnings()).as("The first DbUnitExtension test that the check skips is warned"
+                + " about, and no later one.").hasSize(1);
+        assertThat(warnings().get(0))
+                .as("The warning says where the check runs, and names the test class and the"
+                        + " extension that runs it.")
+                .isEqualTo("The row count check is on, but it runs only for tests of a"
+                        + " DefaultPrepAndExpectedTestCase, so it does not check java.lang.String"
+                        + " or any other test that DbUnitExtension runs: these pass whether or not"
+                        + " they leave rows behind. To check them, run them through a"
+                        + " DefaultPrepAndExpectedTestCase. dbUnit logs this warning once in the"
+                        + " JVM.");
+    }
+
+    @Test
+    void testWarnIfEnabled_warningsForBothTestStyles_eachWarnsOnce()
+    {
+        final RowCountCheckNotRunWarning databaseTestCases = new RowCountCheckNotRunWarning();
+        final RowCountCheckNotRunWarning extensionTests =
+                RowCountCheckNotRunWarning.forDbUnitExtension();
+
+        databaseTestCases.warnIfEnabled(String.class, configWithTheCheck(true));
+        extensionTests.warnIfEnabled(Integer.class, configWithTheCheck(true));
+
+        assertThat(warnings()).as("A build with both kinds of test learns about each, as each"
+                + " has its own way to be checked.").hasSize(2);
     }
 
     @Test

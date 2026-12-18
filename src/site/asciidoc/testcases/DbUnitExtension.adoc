@@ -46,9 +46,13 @@ the extension twice, such as with `@ExtendWith` and with a `@RegisterExtension`
 field, still gets one `onSetup()` and one `onTearDown()` per test.
 
 The link:../components/rowcountcheck.html[row count check] does not run for a
-test that the extension runs, whatever `dbunit.rowCountCheck` says. Use a
+test that the extension runs, whatever `dbunit.rowCountCheck` says. With the check
+on for a connection that `onSetup()` or `onTearDown()` retrieves, the first such
+test in a JVM logs a warning that names its class and says so. Use a
 link:PrepAndExpectedTestCase.html[DefaultPrepAndExpectedTestCase] for a test that
-wants it.
+wants it. The extension learns of these connections from an
+`AbstractDatabaseTester`, which every tester of dbUnit extends, so it gives no
+such warning for a tester that implements `IDatabaseTester` directly.
 
 == Field Discovery
 

@@ -24,6 +24,7 @@ package org.dbunit;
 import org.dbunit.assertion.DefaultFailureHandler;
 import org.dbunit.assertion.SimpleAssert;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.connection.TesterConnectionObserver;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.operation.DatabaseOperation;
 import org.slf4j.Logger;
@@ -187,7 +188,8 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
 
     /**
      * Executes a DatabaseOperation with a IDatabaseConnection supplied by
-     * {@link #getConnection()} and the test dataset.
+     * {@link #getConnection()} and the test dataset. Once the listener has seen the connection,
+     * a {@link TesterConnectionObserver} of the calling thread, if any, sees it too (since 3.6.0).
      */
     private void executeOperation(DatabaseOperation operation, OperationType type) throws Exception
     {
@@ -200,6 +202,7 @@ public abstract class AbstractDatabaseTester extends SimpleAssert implements IDa
             try
             {
                 operationListener.connectionRetrieved(connection);
+                TesterConnectionObserver.connectionRetrieved(connection);
                 operation.execute(connection, getDataSet());
             } catch (final Throwable failure)
             {

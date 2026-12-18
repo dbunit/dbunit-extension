@@ -22,8 +22,13 @@ package org.dbunit.junit.jupiter;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.function.Consumer;
 
 import org.dbunit.IDatabaseTester;
+import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.connection.TesterConnectionObserver;
+import org.dbunit.database.connection.TesterConnectionObserver.TesterCall;
+import org.dbunit.database.rowcount.RowCountCheckNotRunWarning;
 import org.junit.jupiter.api.extension.AfterTestExecutionCallback;
 import org.junit.jupiter.api.extension.BeforeTestExecutionCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -67,6 +72,13 @@ import org.slf4j.LoggerFactory;
  * per test: JUnit calls every registered instance, and the instances share the
  * tester the first one stored for the test.
  *
+ * <p>The extension warns about the connections that the tester's {@code onSetup()} and
+ * {@code onTearDown()} retrieve, as a {@link TesterConnectionObserver} sees them; the warnings
+ * change no result. With the row count check on for such a connection, it logs once in the JVM
+ * that the check does not run for the test, see {@link RowCountCheckNotRunWarning}. A tester
+ * that does not extend {@link org.dbunit.AbstractDatabaseTester} tells it of no connection, so
+ * the extension gives no such warning for it.
+ *
  * <p><strong>Note:</strong> {@code @Nested} test classes are not supported. Field
  * discovery only scans the innermost test instance and its superclasses—not
  * enclosing class instances—since a Java nested class does not extend its
@@ -83,6 +95,26 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
 
     private static final String TESTER_KEY = "databaseTester";
     private static final String TEARDOWN_STARTED_KEY = "teardownStarted";
+
+    private final RowCountCheckNotRunWarning rowCountCheckNotRunWarning;
+
+    /**
+     * Creates the extension, which warns, once in the JVM, when the row count check is on for a
+     * test it runs.
+     */
+    public DbUnitExtension() {
+        this(RowCountCheckNotRunWarning.FOR_DBUNIT_EXTENSION_IN_THE_JVM);
+    }
+
+    /**
+     * Creates the extension with the warning it gives when the row count check is on for a test
+     * it runs, so that a test of the extension can use a warning that has not warned yet.
+     *
+     * @param rowCountCheckNotRunWarning The warning to give.
+     */
+    DbUnitExtension(final RowCountCheckNotRunWarning rowCountCheckNotRunWarning) {
+        this.rowCountCheckNotRunWarning = rowCountCheckNotRunWarning;
+    }
 
     /**
      * Runs database setup before the test method executes, unless another
@@ -102,7 +134,7 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
         }
 
         store.put(TESTER_KEY, tester);
-        tester.onSetup();
+        runWarningAboutConnections(context, tester::onSetup);
     }
 
     /**
@@ -122,7 +154,18 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
 
         // Keep the tester in the store: JUnit closes a stored value that can be closed.
         store.put(TEARDOWN_STARTED_KEY, Boolean.TRUE);
-        tester.onTearDown();
+        runWarningAboutConnections(context, tester::onTearDown);
+    }
+
+    /**
+     * Runs a call to the tester, warning about each connection that it retrieves.
+     */
+    private void runWarningAboutConnections(final ExtensionContext context, final TesterCall call)
+            throws Exception {
+        final Class<?> testClass = context.getRequiredTestClass();
+        final Consumer<IDatabaseConnection> warnings = connection -> rowCountCheckNotRunWarning
+                .warnIfEnabled(testClass, connection.getConfig());
+        TesterConnectionObserver.observe(warnings, call);
     }
 
     private IDatabaseTester resolveTester(final ExtensionContext context) throws Exception {

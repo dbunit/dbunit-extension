@@ -156,8 +156,8 @@ through its `setUp()` and `tearDown()`, such as `JdbcBasedDBTestCase`, a test th
 link:../testcases/DbUnitExtension.html[DbUnitExtension] runs, and a test that calls a tester's
 `onSetup()` and `onTearDown()` itself are not checked, whatever the feature or the system property
 says: they pass whether or not they leave rows behind. With the check on, the first test in a JVM
-that the `setUp()` and `tearDown()` of `DatabaseTestCase` drive logs a warning that names its class
-and says that the check does not run for it. Run such a test through a
+that the `setUp()` and `tearDown()` of `DatabaseTestCase` drive, and the first that `DbUnitExtension`
+runs, each log a warning that names its class and says that the check does not run for it. Run such a test through a
 `DefaultPrepAndExpectedTestCase` to have it checked.
 A baseline is good for one verify, whether it passes or fails, so a later test on the same
 instance does not compare against a baseline that was verified. A `DefaultPrepAndExpectedTestCase`
