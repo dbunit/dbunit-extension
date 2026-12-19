@@ -23,8 +23,13 @@ calls automated instead of written by hand:
 @ExtendWith(DbUnitExtension.class)
 class AccountRepositoryTest
 {
-    IDatabaseTester databaseTester =
-            new JdbcDatabaseTester("org.h2.Driver", "jdbc:h2:mem:example;DB_CLOSE_DELAY=-1");
+    IDatabaseTester databaseTester;
+
+    AccountRepositoryTest() throws ClassNotFoundException
+    {
+        databaseTester =
+                new JdbcDatabaseTester("org.h2.Driver", "jdbc:h2:mem:example;DB_CLOSE_DELAY=-1");
+    }
 
     @BeforeEach
     void loadDataset() throws Exception
