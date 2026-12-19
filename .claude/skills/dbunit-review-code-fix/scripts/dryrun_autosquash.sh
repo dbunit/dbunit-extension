@@ -2,17 +2,32 @@
 # Dry-runs the autosquash of the branch in a throwaway worktree and checks that it is safe:
 # no conflict, the squashed tip's tree equals the real tip's, and every commit that is not
 # squashed keeps its author, author date and message.
-# usage: dryrun_autosquash.sh <repo> <work dir> [upstream, default main]
+# usage: dryrun_autosquash.sh <repo> <work dir> [upstream]
+# The upstream defaults to the commit that the branch's own commits start from, and is printed
+# first, for the real squash to use: the newest dbunit-* tag the branch grows from, when that tag is
+# newer than the branch's fork point from main, as for a minor's branch from a patch tag, and else
+# that fork point. A squash onto main itself would replay the release commits of a branch that
+# grows from a tag, and would also move a branch that is behind main.
 # Leaves the squashed branch as dryrun-squash in <work dir>/dryrun so each rewritten fixup target can
 # be compiled and tested there (git -C <work dir>/dryrun log --oneline), then remove it with:
 #   git -C <repo> worktree remove --force <work dir>/dryrun && git -C <repo> branch -D dryrun-squash
 # Uses rebase --autosquash without -i (the -i form is refused by the permission classifier), and
 # rerere off, because its cache is shared across worktrees and can replay a stale resolution.
-repo="$1"; work="$2"; upstream="${3:-main}"
+repo="$1"; work="$2"; upstream="$3"
 if [ -z "$repo" ] || [ -z "$work" ]; then
   echo "usage: dryrun_autosquash.sh <repo> <work dir> [upstream]" >&2
   exit 2
 fi
+if [ -z "$upstream" ]; then
+  fork=$(git -C "$repo" merge-base HEAD main) || exit 1
+  tag=$(git -C "$repo" describe --tags --abbrev=0 --match 'dbunit-*' HEAD 2>/dev/null)
+  if [ -n "$tag" ] && git -C "$repo" merge-base --is-ancestor "$fork" "$tag"; then
+    upstream="$tag"
+  else
+    upstream="$fork"
+  fi
+fi
+echo "upstream: $upstream"
 dir="$work/dryrun"
 tip=$(git -C "$repo" rev-parse HEAD)
 git -C "$repo" worktree remove --force "$dir" 2>/dev/null

@@ -69,7 +69,7 @@ Follow the commit rules of `CLAUDE.md`. They cover message format, fixups, atomi
 
 ## 5. Verify, in proportion
 
-* **Autosquash dry run.** Run `bash .claude/skills/dbunit-review-code-fix/scripts/dryrun_autosquash.sh . <work dir>`. It must report no conflict, an equal tree, no leftover fixups, and unchanged authors and dates. A conflict stops at the first one, so fix it and run again. Afterwards remove the worktree and the `dryrun-squash` branch.
+* **Autosquash dry run.** Run `bash .claude/skills/dbunit-review-code-fix/scripts/dryrun_autosquash.sh . <work dir>`. It first prints the upstream it squashes onto: the release tag the branch grows from, or the branch's fork point from `main`. It must report no conflict, an equal tree, no leftover fixups, and unchanged authors and dates. A conflict stops at the first one, so fix it and run again. Afterwards remove the worktree and the `dryrun-squash` branch.
 * **Fixup targets.** At each rewritten fixup target in the dry-run worktree, compile and run the touched test classes. Do this only at the targets, not at every commit. Compile every commit only when a fixup renames or removes something later commits use, and ask before you do.
 * **Tip checks.** Run `bash .claude/skills/dbunit-review-code-fix/scripts/verify_copy.sh . <work dir> <name>` in the background. It runs the unit suite, javadoc with no new warnings, checkstyle with 0 errors, `changes:changes-validate`, and a test compile against the oldest supported versions (`-Poldest-supported-versions`), which fails on a JUnit or Spring API newer than the documented minimum. Also run `SiteAsciiDocTest` after doc edits.
 * **Probes.** Rerun the plan's probes on a compiled copy of the fixed tree and append the output to the plan's `probe-results.txt`.
@@ -93,7 +93,7 @@ Run long jobs in the background and wait for the completion notice; polling them
 
 **Squashing**, only when asked:
 1. Make a backup branch.
-2. Run `GIT_SEQUENCE_EDITOR=true git -c rerere.enabled=false rebase --autosquash main`. Without `-i` it needs no editor. Some GUI clients drop `amend!` messages, so use the command line.
+2. Run `GIT_SEQUENCE_EDITOR=true git -c rerere.enabled=false rebase --autosquash <upstream>`, with the upstream that the dry run printed. Without `-i` it needs no editor. Some GUI clients drop `amend!` messages, so use the command line.
 3. Check that the tip tree equals the pre-squash tip and that `Refs:` lines survived.
 
 Never push and never open a pull request unless told to.
