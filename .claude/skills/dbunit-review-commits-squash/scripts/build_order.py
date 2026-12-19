@@ -19,8 +19,11 @@ step, keyed by the step's first member:
   "<first member> rev <n> <pairs.tsv>"    use commit n's changelog with changelog_reverse.py
                                           undoing the edits listed in pairs.tsv.
 
-Writes <outref>-changed.txt in the current directory: every built commit whose tree equals no
-original tree. compile_changed.sh compiles those.
+Writes <outref>-changed.txt in the current directory: every commit of the result whose tree the
+branch never had, a reused one included. The branch is base..orig, which make_clone.sh keeps
+as it found it, so the tree of a split half counts as new even after the tip points at the
+split history; a clone without orig compares with base..tip, and a NOTE says so.
+compile_changed.sh compiles those.
 
 usage: python -I -X utf8 build_order.py <clone> <order.txt> <msgdir> <outref> [overrides.txt]
 env:   SQUASH_CHANGELOG  changelog path (default src/changes/changes.xml)
@@ -82,11 +85,18 @@ if used != list(range(1, len(shas) + 1)):
     raise SystemExit("the order must name every commit of base..tip exactly once")
 
 cur = out("rev-parse", "base")
-orig_trees = set(out("log", "--format=%T", "base..tip").split())
 changed, log = [], []
+if git("rev-parse", "--verify", "-q", "refs/heads/orig").returncode == 0:
+    orig_trees = set(out("log", "--format=%T", "base..orig").split())
+else:
+    orig_trees = set(out("log", "--format=%T", "base..tip").split())
+    log.append("NOTE: the clone has no orig ref (make_clone.sh sets it); the trees of base..tip "
+               "count as the branch's, so a split half's tree is not listed as new")
 for name, g, by in steps:
     if len(g) == 1 and g[0] not in OV and out("rev-parse", f"{shas[g[0] - 1]}^") == cur:
         cur = shas[g[0] - 1]  # unchanged so far: keep the original commit
+        if out("rev-parse", f"{cur}^{{tree}}") not in orig_trees:
+            changed.append(cur)
         continue
     tmp = cur
     for n in g:

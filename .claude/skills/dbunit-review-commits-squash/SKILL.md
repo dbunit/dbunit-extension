@@ -93,12 +93,12 @@ Write the candidates to a plan file, one group per line: `NAME: [late] n n n [@b
 3. **Unblocking.** If neither landing replays, try these in order:
    1. **The other landing.**
    2. **Move the blocker.** Find a commit inside the span whose code no later commit touches, and move it past the group. Edit `order.txt` by hand for this (see step 4). Example: "Remove ConnectionPreservingOperationListener" moved to just after the group that removed its last user.
-   3. **Split by path** (`scripts/split_commit.py`). Do this only when it saves a commit; a split adds one. The first half gets the commit's times moved back by up to 15 minutes, still after its parent's; check both halves against the branch's time rules.
+   3. **Split by path** (`scripts/split_commit.py`). Do this only when it saves a commit; a split adds one. The first half gets the commit's times moved back by up to 15 minutes, still after its parent's; check both halves against the branch's time rules. To plan on the split history, point the clone's tip at it: `git -C <clone> update-ref refs/heads/tip refs/heads/<outref>`; its positions after the split move up by one.
 
    When a moved commit's changelog wording collides with a later rewrite of the same sentence, set that step's changelog with an override. In the `build_order.py` overrides file:
    * `orig <n>` uses commit n's changelog as it is;
    * `rev <n> <pairs.tsv>` uses it with the moved edits undone by `changelog_reverse.py`.
-4. **Build and compile.** `scripts/mk_order.py <clone> <plan> order.txt` turns the plan into an explicit order, which you may edit. `scripts/build_order.py <clone> order.txt <msgdir> <ref>` builds it in the clone. It reuses the unchanged commits before the first group, so their SHAs stay. It writes `<ref>-changed.txt`, every commit whose tree is new.
+4. **Build and compile.** `scripts/mk_order.py <clone> <plan> order.txt` turns the plan into an explicit order, which you may edit. `scripts/build_order.py <clone> order.txt <msgdir> <ref>` builds it in the clone. It reuses the unchanged commits before the first group, so their SHAs stay. It writes `<ref>-changed.txt` in the current directory, every commit whose tree the branch never had: it compares with `orig`, the branch as `make_clone.sh` found it, so a split half's tree is new too, also in a commit before the first group.
 
    Compile every one of them with `bash scripts/compile_changed.sh <clone> <short worktree path> <ref>-changed.txt <result>`. This includes the commits between a group's members, whose trees never existed before. The script verifies each checkout and skips trees already built.
 
