@@ -87,7 +87,8 @@ as `+1`, `-05` or `+05:30`, so a timestamp with another spelling, such as
 `2024-03-01T10:15:30+0100` or `2024-03-01T10:15:30z`, is plain text to it and reaches the
 column type as text: the `TIMESTAMP` type reads the offset, but a column without a time zone
 gets the time as written, so the value does not verify in a JVM whose time zone has another
-offset. Write the offset as `+01:00`, or leave it out. A number that
+offset, as link:values.html#datetime[Dataset Values] says. Write the offset as `+01:00`, or
+leave it out. A number that
 the column type does not parse as text still reaches it as the integer or the `double`
 that SnakeYAML reads: an integer in hexadecimal, binary or with digit groups, such as `0x1F`,
 `0b101` or `1_000`, and a number with digit groups, such as `1_000.5`, or `.inf`
