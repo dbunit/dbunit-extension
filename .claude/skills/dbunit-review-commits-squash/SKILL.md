@@ -93,7 +93,7 @@ Write the candidates to a plan file, one group per line: `NAME: [late] n n n [@b
 3. **Unblocking.** If neither landing replays, try these in order:
    1. **The other landing.**
    2. **Move the blocker.** Find a commit inside the span whose code no later commit touches, and move it past the group. Edit `order.txt` by hand for this (see step 4). Example: "Remove ConnectionPreservingOperationListener" moved to just after the group that removed its last user.
-   3. **Split by path** (`scripts/split_commit.py`). Do this only when it saves a commit; a split adds one.
+   3. **Split by path** (`scripts/split_commit.py`). Do this only when it saves a commit; a split adds one. The first half gets the commit's times moved back by up to 15 minutes, still after its parent's; check both halves against the branch's time rules.
 
    When a moved commit's changelog wording collides with a later rewrite of the same sentence, set that step's changelog with an override. In the `build_order.py` overrides file:
    * `orig <n>` uses commit n's changelog as it is;

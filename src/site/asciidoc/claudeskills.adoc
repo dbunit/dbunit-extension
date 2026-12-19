@@ -345,4 +345,5 @@ Update this page when you add or remove a skill, or change what one does.
 
 After a change to `issue_status.py` of `dbunit-review-issues-status`, run its
 `test_issue_status.py`, and after a change to `ci_summary.py` of `dbunit-ci-diagnose`, run
-its `test_ci_summary.py`.
+its `test_ci_summary.py`. After a change to `split_commit.py` of
+`dbunit-review-commits-squash`, run its `test_split_commit.py`.
