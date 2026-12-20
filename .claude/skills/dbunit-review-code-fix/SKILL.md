@@ -42,7 +42,7 @@ Deviations and new findings that need a decision become the next findings plan, 
 **Editing files.** On Windows with `core.autocrlf=true`, the working tree is CRLF, and multi-line exact-match edits often fail. Use `python -I -X utf8 .claude/skills/dbunit-review-code-fix/scripts/crlf_edit.py <spec.py>`. It applies `EDITS = [(path, old, new)]` written with LF line ends, requires each `old` to occur exactly once, keeps each file's line ending, and writes nothing unless every edit applies.
 
 **Rules reviews keep catching**, beyond `CLAUDE.md`:
-* Write Javadoc and docs in the active voice. Sweep added lines by eye; a regex misses wrapped lines.
+* Write Javadoc, docs, and exception and log messages in the active voice (CLAUDE.md "Writing"). Sweep added lines by eye; a regex misses wrapped lines.
 * Don't use `final` on classes.
 * Use neutral table names (ACCOUNT, CUSTOMER, TRANSACTION).
 * dbUnit never commits or rolls back a transaction it did not begin.

@@ -12,7 +12,7 @@ Levels: **ERROR** breaks a written rule. **WARN** is a heuristic hit: read the l
 * Plain text: no backticks, bold, headings or links [body-markdown]; no "This commit" filler [body-filler, WARN].
 * One footer block at the end, with no blank line inside [footer-split]; the order `BREAKING-CHANGE:`, `Refs:`, then attribution [footer-order]; `Refs: <n>` with one bare number and no `#` [footer-refs-format]; `!` in the subject exactly when there is a `BREAKING-CHANGE:` footer [breaking-footer, footer-breaking-key].
 * An `amend!` commit is checked by the message it carries after its first blank line.
-* Judgement: the body says what and why, not how; it describes only the final state of the commit, with no intermediate fixes or review loops; it names no file that is not committed.
+* Judgement: the body says what and why, not how, in the active voice (CLAUDE.md "Writing"); it describes only the final state of the commit, with no intermediate fixes or review loops; it names no file that is not committed.
 
 ## Commit placement and topics (CLAUDE.md "Commits")
 
@@ -33,6 +33,7 @@ For each action the range adds or rewords:
 * New actions go at the bottom of their release [changes-xml-order].
 * The body is one line of prose [changes-xml-one-line]. The release announcement script reads one line per action and silently drops every action after a multi-line one, and the site report escapes HTML. For a list, write several actions with the same `issue`.
 * Judgement: `due-to` is the author of the commit that owns the action, `dev` the committer who brought it in, and the issue's assignee the same person as `due-to`; `.claude/skills/dbunit-review-commits-accuracy/scripts/credit_check.py` checks them.
+* Judgement: the action uses the active voice (CLAUDE.md "Writing").
 * Judgement: only a change to released code gets an issue and an action (check with `git tag --contains` on the changed lines); the release `description` changes only for a new theme, and a commit that brings a new theme extends it in the same commit.
 
 ## Release prep (CLAUDE.md "Commit Types")
@@ -47,6 +48,7 @@ For each action the range adds or rewords:
 * New test methods are named `test<Method>_<State>_<Outcome>` [test-method-name]. Methods of nested fixture classes (indented deeper than a class member) are skipped.
 * No blank line after an opening brace [blank-after-brace].
 * JavaDoc on public classes and methods in `src/main` [javadoc-missing, WARN]; `@Override` methods are skipped. Judgement: active voice, complete sentences, a capital and a period in every part, `@param` and `@throws` included.
+* Judgement: exception and log messages, comments, and `.as()` messages use the active voice and the tense of CLAUDE.md "Writing": "Could not count the rows of table X", not "The rows of table X could not be counted".
 * `==` rather than `!=` in an `if` that has an `else` [not-equal-with-else, WARN].
 * The Logger is the first member of the class [logger-first, WARN].
 * No `utils` or `helper` classes or packages [util-helper-name, WARN].
@@ -58,6 +60,7 @@ For each action the range adds or rewords:
 
 * No `a|` table cells [site-a-cell]: the Doxia bridge renders them as unprocessed text. Use plain `|` cells with `+` line breaks.
 * No root-relative `link:/page.html[]` [site-root-link]: the site lives under a project subpath. Use a path relative to the page.
+* Judgement: added prose uses the active voice (CLAUDE.md "Writing").
 * Judgement: docs examples compile (`.claude/skills/dbunit-review-code-find/scripts/doc_snippets.py`).
 
 ## Files
