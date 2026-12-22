@@ -92,7 +92,10 @@ property] to relax this if a mismatch is intentional.
 Setup/cleanup operations:: The configured setup and teardown
 link:../operations.html[DatabaseOperation]s (default `CLEAN_INSERT` / `NONE`) run
 automatically around your test steps — no manual `onSetup()`/`onTearDown()` calls
-needed when using `runTest()`.
+needed when using `runTest()`. The teardown cleans the tables of the prep and expected
+datasets given to the test case, not those of a dataset that only a subclass's
+`getDataSet()` override supplies: the setup loads that dataset, and its rows stay for the
+next test. Pass such a dataset to `setPrepDs()` instead of overriding `getDataSet()`.
 
 == Verifying Your Teardown Table List Is Complete
 

@@ -357,6 +357,14 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
 
     /**
      * {@inheritDoc} Returns the prep dataset.
+     * <p>
+     * The setup loads the dataset that this method returns, while the teardown
+     * operation cleans the tables of the datasets that
+     * {@link #setPrepDs(IDataSet)} and {@link #setExpectedDs(IDataSet)} set, or
+     * that preTest() loads from the files. So the teardown does not clean the
+     * tables of a dataset that only an override of this method supplies, and
+     * their rows stay for the next test. Prefer {@link #setPrepDs(IDataSet)} to
+     * an override.
      */
     @Override
     public IDataSet getDataSet() throws Exception
