@@ -1,6 +1,8 @@
 package org.dbunit.assertion;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -346,8 +348,12 @@ public class DbUnitAssertBase
      *            {@link ValueComparerDefaults#getDefaultColumnValueComparerMapForTable(String)} or,
      *            if that is empty, defaultValueComparer for all columns in all
      *            tables.
+     *            Since 3.6.0 a key matches its column without regard to case,
+     *            and its table as the dataset matches table names.
      * @throws DatabaseUnitException if an expected table is missing from the actual dataset,
      *            or a table comparison fails.
+     * @throws IllegalArgumentException if two keys of the map of tables, or of one table's map,
+     *             differ only in case, as they name the same table or column.
      */
     public void assertWithValueComparer(final IDataSet expectedDataSet,
             final IDataSet actualDataSet, final FailureHandler failureHandler,
@@ -407,6 +413,9 @@ public class DbUnitAssertBase
         final Map<String, Map<String, ValueComparer>> validTableColumnValueComparers =
                 determineValidTableColumnValueComparers(
                         tableColumnValueComparers);
+        final Map<String, Map<String, ValueComparer>> comparersByTable =
+                matchTableNames(validTableColumnValueComparers, expectedDataSet,
+                        expectedNames);
 
         for (int i = 0; i < expectedNames.length; i++)
         {
@@ -415,7 +424,7 @@ public class DbUnitAssertBase
             final ITable expectedTable = expectedDataSet.getTable(tableName);
             final ITable actualTable = actualDataSet.getTable(tableName);
             final Map<String, ValueComparer> columnValueComparers =
-                    validTableColumnValueComparers.get(tableName);
+                    comparersByTable.get(tableName);
 
             assertWithValueComparer(expectedTable, actualTable, failureHandler,
                     defaultValueComparer, columnValueComparers);
@@ -453,7 +462,10 @@ public class DbUnitAssertBase
      *            {@link ValueComparerDefaults#getDefaultColumnValueComparerMapForTable(String)} or,
      *            if that is empty, defaultValueComparer for all columns in the
      *            table.
+     *            Since 3.6.0 a key matches its column without regard to case.
      * @throws DatabaseUnitException if the tables' row counts, columns, or data do not match.
+     * @throws IllegalArgumentException if two keys of columnValueComparers
+     *             differ only in case, as they name the same column.
      */
     public void assertWithValueComparer(final ITable expectedTable,
             final ITable actualTable, final FailureHandler failureHandler,
@@ -487,6 +499,10 @@ public class DbUnitAssertBase
                 expectedTable.getTableMetaData();
         final ITableMetaData actualMetaData = actualTable.getTableMetaData();
         final String expectedTableName = expectedMetaData.getTableName();
+
+        // Before the comparison, which two tables without rows skip
+        NamesIgnoringCase.rejectSameNames(columnValueComparers,
+                nameOfColumnComparers(expectedTableName), "column");
 
         final boolean isTablesEmpty = compareRowCounts(expectedTable,
                 actualTable, validFailureHandler, expectedTableName);
@@ -581,7 +597,10 @@ public class DbUnitAssertBase
      *            {@link ValueComparerDefaults#getDefaultColumnValueComparerMapForTable(String)} or,
      *            if that is empty, defaultValueComparer for all columns in the
      *            table.
+     *            Since 3.6.0 a key matches its column without regard to case.
      * @throws DatabaseUnitException if a data comparison fails.
+     * @throws IllegalArgumentException if two keys of columnValueComparers
+     *             differ only in case, as they name the same column.
      * @since 2.4
      * @since 2.6.0
      */
@@ -628,6 +647,9 @@ public class DbUnitAssertBase
         final Map<String, ValueComparer> validColumnValueComparers =
                 determineValidColumnValueComparers(columnValueComparers,
                         expectedTableName);
+        final Map<String, ValueComparer> comparersByColumn =
+                matchColumnNames(validColumnValueComparers, comparisonCols,
+                        expectedTableName);
 
         // iterate over all rows
         final int rowCount = expectedTable.getRowCount();
@@ -639,9 +661,53 @@ public class DbUnitAssertBase
             {
                 compareData(expectedTable, actualTable, comparisonCols,
                         failureHandler, validDefaultValueComparer,
-                        validColumnValueComparers, rowNum, columnNum);
+                        comparersByColumn, rowNum, columnNum);
             }
         }
+    }
+
+    /**
+     * Returns the per-table comparers, keyed so that a table name finds its key as the dataset
+     * matches table names: without regard to case, unless the dataset is case-sensitive.
+     */
+    private static Map<String, Map<String, ValueComparer>> matchTableNames(
+            final Map<String, Map<String, ValueComparer>> tableColumnValueComparers,
+            final IDataSet dataSet, final String[] tableNames)
+    {
+        if (dataSet.isCaseSensitiveTableNames())
+        {
+            return tableColumnValueComparers;
+        }
+
+        final List<String> names = Arrays.asList(tableNames);
+        return NamesIgnoringCase.copyOf(tableColumnValueComparers, names,
+                "tableColumnValueComparers", "table");
+    }
+
+    /**
+     * Returns the per-column comparers, keyed so that a column name finds its key without regard
+     * to case.
+     */
+    private static Map<String, ValueComparer> matchColumnNames(
+            final Map<String, ValueComparer> columnValueComparers,
+            final ComparisonColumn[] comparisonCols, final String tableName)
+    {
+        final List<String> names = new ArrayList<>();
+        for (final ComparisonColumn comparisonCol : comparisonCols)
+        {
+            names.add(comparisonCol.getColumnName());
+        }
+        return NamesIgnoringCase.copyOf(columnValueComparers, names,
+                nameOfColumnComparers(tableName), "column");
+    }
+
+    /**
+     * Returns what a failure calls the comparers of one table, as a dataset can have comparers for
+     * many.
+     */
+    private static String nameOfColumnComparers(final String tableName)
+    {
+        return "columnValueComparers for table " + tableName;
     }
 
     /**

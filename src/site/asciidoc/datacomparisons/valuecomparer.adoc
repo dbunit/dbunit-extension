@@ -104,6 +104,11 @@ link:../xref-test/org/dbunit/assertion/DbUnitValueComparerAssertIT.html[DbUnitVa
 for examples using
 link:../apidocs/org/dbunit/assertion/DbUnitValueComparerAssert.html[DbUnitValueComparerAssert].
 
+Since 3.6.0 a key of the column value comparers matches its column without regard to case. In the
+comparers of a dataset, a key matches its table the same way, or exactly when the dataset has
+case-sensitive table names. Two keys that differ only in case then name the same column or table,
+so the assertion rejects them with an `IllegalArgumentException`.
+
 === TestCase with ValueComparer Classes
 
 link:../apidocs/org/dbunit/PrepAndExpectedTestCase.html[PrepAndExpectedTestCase]

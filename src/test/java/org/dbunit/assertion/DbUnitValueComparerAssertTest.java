@@ -21,8 +21,10 @@
 package org.dbunit.assertion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,11 +32,16 @@ import org.dbunit.DatabaseUnitException;
 import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.dbunit.dataset.Column;
+import org.dbunit.dataset.DataSetBuilder;
+import org.dbunit.dataset.DataSetException;
+import org.dbunit.dataset.DefaultDataSet;
+import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
-import org.dbunit.dataset.DataSetBuilder;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Unit tests for {@link DbUnitValueComparerAssert} using in-memory datasets.
@@ -319,6 +326,168 @@ class DbUnitValueComparerAssertTest
         // ID must match (equality), NAME uses neverFails
         assertion.assertWithValueComparer(expected, actual,
                 ValueComparers.isActualEqualToExpected, tableColumnComparers);
+    }
+
+    @Test
+    void testAssertWithValueComparer_columnKeyInAnotherCase_usesItsComparer() throws Exception
+    {
+        final Map<String, ValueComparer> comparers =
+                Collections.singletonMap("name", ValueComparers.isActualNotEqualToExpected);
+
+        assertThatCode(() -> assertion.assertWithValueComparer(accountTable("Alice"),
+                accountTable("Bob"), ValueComparers.isActualEqualToExpected, comparers))
+                        .as("The key 'name' must match the column NAME, so its comparer accepts"
+                                + " the different values.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAssertWithValueComparer_columnKeysThatDifferOnlyInCase_throwsIllegalArgumentException()
+            throws Exception
+    {
+        final Map<String, ValueComparer> comparers = new HashMap<>();
+        comparers.put("NAME", ValueComparers.isActualNotEqualToExpected);
+        comparers.put("name", ValueComparers.isActualEqualToExpected);
+        final ITable expected = emptyAccountTable();
+        final ITable actual = emptyAccountTable();
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                ValueComparers.isActualEqualToExpected, comparers))
+                        .as("Two keys that name one column must fail, even for a table without"
+                                + " rows, instead of leaving one comparer unused.")
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("columnValueComparers for table account")
+                        .hasMessageContaining("'NAME'")
+                        .hasMessageContaining("'name'");
+    }
+
+    @Test
+    void testAssertWithValueComparer_columnKeysOfOneTableThatDifferOnlyInCase_namesTheTable()
+            throws Exception
+    {
+        final Map<String, ValueComparer> columnComparers = new HashMap<>();
+        columnComparers.put("NAME", ValueComparers.isActualNotEqualToExpected);
+        columnComparers.put("name", ValueComparers.isActualEqualToExpected);
+        final Map<String, Map<String, ValueComparer>> comparers = new HashMap<>();
+        comparers.put("account", columnComparers);
+        final IDataSet expected = new DefaultDataSet(accountTable("Alice"));
+        final IDataSet actual = new DefaultDataSet(accountTable("Alice"));
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                ValueComparers.isActualEqualToExpected, comparers))
+                        .as("The failure must name the table, as a dataset can have comparers"
+                                + " for many.")
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("columnValueComparers for table account");
+    }
+
+    @Test
+    void testAssertWithValueComparer_nullKey_ignoresIt() throws Exception
+    {
+        final Map<String, ValueComparer> comparers = new HashMap<>();
+        comparers.put(null, ValueComparers.isActualEqualToExpected);
+        comparers.put("name", ValueComparers.isActualNotEqualToExpected);
+
+        assertThatCode(() -> assertion.assertWithValueComparer(accountTable("Alice"),
+                accountTable("Bob"), ValueComparers.isActualEqualToExpected, comparers))
+                        .as("A null key names no column, so it must not fail the assertion.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAssertWithValueComparer_mapThatSuppliesADefault_usesTheDefault() throws Exception
+    {
+        final Map<String, ValueComparer> comparers = new HashMap<String, ValueComparer>()
+        {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public ValueComparer get(final Object columnName)
+            {
+                return getOrDefault(columnName, ValueComparers.isActualNotEqualToExpected);
+            }
+        };
+        comparers.put("id", ValueComparers.isActualEqualToExpected);
+
+        assertThatCode(() -> assertion.assertWithValueComparer(accountTable("Alice"),
+                accountTable("Bob"), ValueComparers.isActualEqualToExpected, comparers))
+                        .as("The comparer that the map returns for a column without a key must"
+                                + " still compare that column.")
+                        .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"account", "Account", "ACCOUNT"})
+    void testAssertWithValueComparer_tableKeyInAnyCase_usesItsComparers(final String tableKey)
+            throws Exception
+    {
+        final IDataSet expected = new DefaultDataSet(accountTable("Alice"));
+        final IDataSet actual = new DefaultDataSet(accountTable("Bob"));
+        final Map<String, Map<String, ValueComparer>> comparers = Collections.singletonMap(
+                tableKey,
+                Collections.singletonMap("NAME", ValueComparers.isActualNotEqualToExpected));
+
+        assertThatCode(() -> assertion.assertWithValueComparer(expected, actual,
+                ValueComparers.isActualEqualToExpected, comparers))
+                        .as("The key must match the table 'account' in any case, its own"
+                                + " included, as the dataset ignores the case of table names.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAssertWithValueComparer_tableKeysThatDifferOnlyInCase_throwsIllegalArgumentException()
+            throws Exception
+    {
+        final IDataSet expected = new DefaultDataSet(accountTable("Alice"));
+        final IDataSet actual = new DefaultDataSet(accountTable("Alice"));
+        final Map<String, Map<String, ValueComparer>> comparers = new HashMap<>();
+        comparers.put("ACCOUNT", Collections.emptyMap());
+        comparers.put("account", Collections.emptyMap());
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                ValueComparers.isActualEqualToExpected, comparers))
+                        .as("Two keys that name one table must fail, instead of leaving the"
+                                + " comparers of one unused.")
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("tableColumnValueComparers")
+                        .hasMessageContaining("'ACCOUNT'")
+                        .hasMessageContaining("'account'");
+    }
+
+    @Test
+    void testAssertWithValueComparer_caseSensitiveTableNames_matchesTheTableKeyExactly()
+            throws Exception
+    {
+        final DefaultDataSet expected = new DefaultDataSet(true);
+        expected.addTable(accountTable("Alice"));
+        final DefaultDataSet actual = new DefaultDataSet(true);
+        actual.addTable(accountTable("Bob"));
+        final Map<String, Map<String, ValueComparer>> comparers = new HashMap<>();
+        comparers.put("ACCOUNT",
+                Collections.singletonMap("NAME", ValueComparers.isActualEqualToExpected));
+        comparers.put("account",
+                Collections.singletonMap("NAME", ValueComparers.isActualNotEqualToExpected));
+
+        assertThatCode(() -> assertion.assertWithValueComparer(expected, actual,
+                ValueComparers.isActualEqualToExpected, comparers))
+                        .as("In a dataset with case-sensitive table names, 'ACCOUNT' and"
+                                + " 'account' are two tables, so each key must match only its"
+                                + " own.")
+                        .doesNotThrowAnyException();
+    }
+
+    private static ITable accountTable(final String name) throws DataSetException
+    {
+        final DefaultTable table = emptyAccountTable();
+        table.addRow(new Object[] {1, name});
+        return table;
+    }
+
+    private static DefaultTable emptyAccountTable()
+    {
+        final Column[] columns = {new Column("ID", DataType.INTEGER),
+                new Column("NAME", DataType.VARCHAR)};
+        return new DefaultTable("account", columns);
     }
 
     @Test

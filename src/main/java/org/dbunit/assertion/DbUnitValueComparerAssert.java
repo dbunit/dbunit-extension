@@ -93,7 +93,11 @@ public class DbUnitValueComparerAssert extends DbUnitAssertBase
      *            {@link ValueComparerDefaults#getDefaultColumnValueComparerMapForTable(String)} or,
      *            if that is empty, defaultValueComparer for all columns in all
      *            tables.
+     *            Since 3.6.0 a key matches its column without regard to case,
+     *            and its table as the dataset matches table names.
      * @throws DatabaseUnitException if an error occurs during comparison.
+     * @throws IllegalArgumentException if two keys of the map of tables, or of one table's map,
+     *             differ only in case, as they name the same table or column.
      */
     public void assertWithValueComparer(final IDataSet expectedDataSet,
             final IDataSet actualDataSet,
@@ -185,7 +189,10 @@ public class DbUnitValueComparerAssert extends DbUnitAssertBase
      *            {@link ValueComparerDefaults#getDefaultColumnValueComparerMapForTable(String)} or,
      *            if that is empty, defaultValueComparer for all columns in the
      *            table.
+     *            Since 3.6.0 a key matches its column without regard to case.
      * @throws DatabaseUnitException if an error occurs during comparison.
+     * @throws IllegalArgumentException if two keys of columnValueComparers
+     *             differ only in case, as they name the same column.
      */
     public void assertWithValueComparer(final ITable expectedTable,
             final ITable actualTable, final ValueComparer defaultValueComparer,
@@ -229,7 +236,10 @@ public class DbUnitValueComparerAssert extends DbUnitAssertBase
      *            {@link ValueComparerDefaults#getDefaultColumnValueComparerMapForTable(String)} or,
      *            if that is empty, defaultValueComparer for all columns in the
      *            table.
+     *            Since 3.6.0 a key matches its column without regard to case.
      * @throws DatabaseUnitException if an error occurs during comparison.
+     * @throws IllegalArgumentException if two keys of columnValueComparers
+     *             differ only in case, as they name the same column.
      */
     public void assertWithValueComparer(final ITable expectedTable,
             final ITable actualTable, final Column[] additionalColumnInfo,
