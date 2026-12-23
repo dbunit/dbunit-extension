@@ -151,6 +151,30 @@ class DateDataTypeTest extends AbstractDataTypeTest
         }
     }
 
+    @Test
+    void testTypeCast_timestampWithOffsetOnJulianLeapDay_returnsTheWrittenDate() throws Exception
+    {
+        final String[] values = {"1500-02-29 10:00:00 +0100", "1500-02-29T10:00:00Z",
+                "1500-02-28 24:00:00 +0100"};
+        final java.sql.Date expected = java.sql.Date.valueOf("1500-02-29");
+
+        for (final String value : values)
+        {
+            assertThat(THIS_TYPE.typeCast(value))
+                    .as("A leap day that only the Julian calendar has must read as it does"
+                            + " without an offset: " + value + ".")
+                    .isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void testTypeCast_timestampWithOffsetInYearZero_returnsTheWrittenDate() throws Exception
+    {
+        assertThat(THIS_TYPE.typeCast("0000-01-01 10:00:00 +0100"))
+                .as("The year 0 is the year 1 BC, as it is without an offset, not the year 1.")
+                .isEqualTo(java.sql.Date.valueOf("0000-01-01"));
+    }
+
     @Override
     @Test
     public void testTypeCastNone_withNullInput_returnsNull() throws Exception

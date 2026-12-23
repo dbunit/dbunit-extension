@@ -25,7 +25,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Calendar;
@@ -144,7 +143,9 @@ public class DateDataType extends AbstractDataType
      * Returns the date of a timestamp text without its offset, parsed as
      * {@link TimestampDataType#typeCast(Object)} parses it: a date alone, or a date and a time.
      * It reads the date and the time in UTC, as the JVM's time zone can move a time in its
-     * daylight saving gap to the next day.
+     * daylight saving gap to the next day. It hands the era, the year, the month, and the day on
+     * from calendar to calendar, as {@link java.time.LocalDate} has no Julian leap day, such as
+     * 1500-02-29.
      */
     private static java.sql.Date writtenDate(final String textWithoutOffset)
     {
@@ -154,9 +155,13 @@ public class DateDataType extends AbstractDataType
         }
         final Calendar written = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
         written.setTimeInMillis(TimestampDataType.wallClockAsUtcMillis(textWithoutOffset));
-        final LocalDate date = LocalDate.of(written.get(Calendar.YEAR),
-                written.get(Calendar.MONTH) + 1, written.get(Calendar.DAY_OF_MONTH));
-        return java.sql.Date.valueOf(date);
+
+        final Calendar midnight = new GregorianCalendar();
+        midnight.clear();
+        midnight.set(Calendar.ERA, written.get(Calendar.ERA));
+        midnight.set(written.get(Calendar.YEAR), written.get(Calendar.MONTH),
+                written.get(Calendar.DAY_OF_MONTH));
+        return new java.sql.Date(midnight.getTimeInMillis());
     }
 
     @Override
