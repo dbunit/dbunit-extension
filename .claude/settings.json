@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "dbunit": {
+      "source": {
+        "source": "github",
+        "repo": "dbunit/dbunit-claude-plugin"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "dbunit@dbunit": true
+  }
+}
