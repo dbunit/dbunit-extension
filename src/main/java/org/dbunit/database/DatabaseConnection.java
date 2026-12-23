@@ -74,6 +74,11 @@ public class DatabaseConnection extends AbstractDatabaseConnection
      * </code>
      * The first one creates the "default" user where everything is interpreted by oracle in uppercase.
      * The second one is completely lowercase because of the quotes.
+     * <p>
+     * JDBC reads the name as a pattern when dbUnit lists the tables, so on most databases a
+     * {@code _} in it stands for any one character and a {@code %} for any characters: the
+     * connection of {@code APP_USER} also lists the tables of a schema {@code APPXUSER}. The
+     * IMetadataHandler page of the site shows a handler that lists only the schema's own tables.
      * @throws DatabaseUnitException if the connection cannot be adapted.
      */
     public DatabaseConnection(Connection connection, String schema) throws DatabaseUnitException
@@ -95,6 +100,11 @@ public class DatabaseConnection extends AbstractDatabaseConnection
      * </code>
      * The first one creates the "default" user where everything is interpreted by oracle in uppercase.
      * The second one is completely lowercase because of the quotes.
+     * <p>
+     * JDBC reads the name as a pattern when dbUnit lists the tables, so on most databases a
+     * {@code _} in it stands for any one character and a {@code %} for any characters: the
+     * connection of {@code APP_USER} also lists the tables of a schema {@code APPXUSER}. The
+     * IMetadataHandler page of the site shows a handler that lists only the schema's own tables.
      * @param validate If <code>true</code> an exception is thrown when the given schema
      * does not exist according to the DatabaseMetaData. If <code>false</code> the validation
      * will only print a warning if the schema was not found.

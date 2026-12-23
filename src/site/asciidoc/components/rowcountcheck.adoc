@@ -46,7 +46,9 @@ Neither leaves extra or missing rows, which is the problem this check solves.
 == Which Tables It Counts
 
 It counts the tables its connection lists, less the ones the exclude patterns name (see
-<<exclusions>>). A connection that names a schema lists the tables of that schema. A connection
+<<exclusions>>). A connection that names a schema lists the tables of that schema, and those of
+another schema whose name matches it as a pattern (see
+link:imetadatahandler.html#schema-wildcards[Schema Names with an Underscore or a Percent Sign]). A connection
 that names none, such as `new DatabaseConnection(connection)`, is counted through the schema it
 works in, as its metadata handler reports it with `IMetadataHandler.getCurrentSchema()`: by
 default the current schema of its JDBC connection, as `java.sql.Connection.getSchema()` reports

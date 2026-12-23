@@ -25,6 +25,11 @@ constructs and returns one from `getConnection()`. Reach for them directly
 only when writing a custom `IDatabaseTester`/`DBTestCase` subclass, or when
 using dbUnit outside a test (e.g. a one-off import/export script).
 
+A schema name with a `+_+` or a `+%+`, such as `+APP_USER+`, can also list the tables of another
+schema, such as `APPXUSER`, as JDBC reads the name as a pattern. See
+link:components/imetadatahandler.html#schema-wildcards[Schema Names with an Underscore or a Percent Sign]
+for the databases it affects and the way around it.
+
 [#databasedataset]
 == DatabaseDataSet
 

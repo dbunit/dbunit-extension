@@ -110,7 +110,9 @@ public interface IMetadataHandler
     /**
      * Returns the tables in the given schema that matches one of the given tableTypes.
      * @param databaseMetaData The database meta data
-     * @param schemaName schema for which the tables should be retrieved; <code>null</code> returns all schemas
+     * @param schemaName schema for which the tables should be retrieved; <code>null</code> returns all schemas.
+     * {@link DefaultMetadataHandler} passes it to JDBC as it is, which reads it as a pattern, so a {@code _}
+     * or a {@code %} in it can match the names of other schemas too.
      * @param tableTypes a list of table types to include; <code>null</code> returns all types
      * @return The ResultSet which is retrieved using {@link DatabaseMetaData#getTables(String, String, String, String[])}
      * @throws SQLException if a database access error occurs.

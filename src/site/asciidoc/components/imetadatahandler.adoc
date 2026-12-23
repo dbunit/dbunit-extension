@@ -122,6 +122,52 @@ public ResultSet getTables(DatabaseMetaData metaData, String schemaName,
 Both factories close every source result set they read, so a handler using them does not
 need its own `finally`/close handling.
 
+[#schema-wildcards]
+== Schema Names with an Underscore or a Percent Sign
+
+JDBC takes the schema name of `DatabaseMetaData.getTables()` as a pattern, in which `+_+` stands for
+any one character and `+%+` for any number of characters. `DefaultMetadataHandler`, and
+`H2MetadataHandler` and `Db2MetadataHandler`, which extend it, pass the schema name on as it is. A
+connection of the schema `+APP_USER+` therefore also lists the tables of a schema `APPXUSER`, when
+the database has one:
+
+* The dataset of the connection names tables that are not in the schema, and reading one of them
+fails.
+* When both schemas have a table of the same name, reading the dataset fails with an
+`AmbiguousTableNameException`.
+* The link:rowcountcheck.html[row count check] fails, as it cannot count a table of the other schema.
+
+A database without two such schemas is not affected, and neither are `MySqlMetadataHandler` and
+`NetezzaMetadataHandler`, which pass the schema as the catalog, a name and not a pattern.
+
+Where the database has two such schemas, register a handler that keeps only the tables of the
+schema itself:
+
+[source,java]
+----
+public class ExactSchemaMetadataHandler extends DefaultMetadataHandler
+{
+    @Override
+    public ResultSet getTables(DatabaseMetaData metaData, String schemaName,
+            String[] tableType) throws SQLException
+    {
+        ResultSet resultSet = super.getTables(metaData, schemaName, tableType);
+        return InMemoryMetadataResultSet.filter(resultSet,
+                row -> schemaName == null || schemaName.equals(getSchema(row)));
+    }
+}
+----
+
+[source,java]
+----
+connection.getConfig().setProperty(DatabaseConfig.PROPERTY_METADATA_HANDLER,
+        new ExactSchemaMetadataHandler());
+----
+
+Register it only on a connection that names a schema. This handler suits H2 too, where it takes the
+place of `H2MetadataHandler`: it leaves out the `INFORMATION_SCHEMA` tables as well, as they are not
+in the schema. On DB2 extend `Db2MetadataHandler` instead of `DefaultMetadataHandler`.
+
 [#custom]
 == Writing a Custom Handler
 
