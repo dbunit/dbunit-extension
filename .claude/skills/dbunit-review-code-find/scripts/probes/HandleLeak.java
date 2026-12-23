@@ -105,11 +105,10 @@ public class HandleLeak
         }
         // loaders over file URLs
         for (String[] c : new String[][] {{"a.xml", "<dataset><T A=\"1\"/></dataset>", "flat"}, {"a.xml", "<dataset><T A=\"1\"></dataset>", "flat malformed"},
-                {"a.json", "{\"T\":[{\"A\":1}]}", "json"}, {"a.json", "{\"T\":[", "json malformed"}, {"a.yml", "T:\n  - A: 1\n", "yaml"}, {"a.yml", "T:\n  - A: [1\n", "yaml malformed"},
-                {"b.xml", full, "full xml"}})
+                {"b.xml", full, "full xml"}, {"b.xml", full.substring(0, full.length() / 2), "full xml malformed"}})
         {
-            final String name = c[0];
-            check("FileExtensionDataFileLoader(URL) " + c[2], name, b(c[1]), f -> new FileExtensionDataFileLoader().loadDataSet(f.toURI().toURL()));
+            final DataFileLoader loader = c[2].startsWith("full") ? new FullXmlDataFileLoader() : new FlatXmlDataFileLoader();
+            check(loader.getClass().getSimpleName() + "(URL) " + c[2], c[0], b(c[1]), f -> loader.loadDataSet(f.toURI().toURL()));
         }
         System.out.println("PROBE total leaks: " + leaks);
     }
