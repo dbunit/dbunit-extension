@@ -18,7 +18,7 @@ Use the Maven wrapper (`./mvnw`) for all build operations.
 # Build and install (default goal)
 ./mvnw install
 
-# Generate the Maven site (japi-compliance-checker needs the jar, so install first)
+# Generate the Maven site (the japicmp report needs the jar, so install first)
 ./mvnw clean install site
 
 # Run unit tests only
@@ -33,7 +33,7 @@ Use the Maven wrapper (`./mvnw`) for all build operations.
 # Run a single test method
 ./mvnw clean test -Dtest=ClassName#methodName
 
-# Run integration tests against a specific database
+# Run integration tests against a specific database (database-profiles.txt lists every profile)
 ./mvnw clean verify -Pderby-10-14
 ./mvnw clean verify -Ph2-1-4
 ./mvnw clean verify -Phsqldb-2-7
@@ -57,7 +57,7 @@ build-with-all-DBs.ps1 or build-with-all-DBs.sh
 **`IDatabaseConnection`** — wraps a JDBC connection; creates datasets and tables from live DB. Implementations: `DatabaseConnection`, `DatabaseDataSourceConnection`.
 
 **`IDataSet`** — a collection of `ITable` instances representing database tables. Many implementations for different sources and transformations:
-- Format-based: `FlatXmlDataSet`, `XmlDataSet`, `CsvDataSet`, `YamlDataSet`, Excel (`XlsDataSet`)
+- Format-based: `FlatXmlDataSet`, `XmlDataSet`, `CsvDataSet`, `JsonDataSet`, `YamlDataSet`, Excel (`XlsDataSet`)
 - Decorator-based: `CachedDataSet`, `FilteredDataSet`, `CompositeDataSet`, `SortedDataSet`, `ReplacementDataSet`
 - Live: `DatabaseDataSet` (from `IDatabaseConnection`), `QueryDataSet`
 
@@ -88,7 +88,7 @@ Located in `org.dbunit.assertion`. `DbUnitAssert` is the modern entry point; `As
 
 ### Database Extensions
 
-`org.dbunit.ext.*` — database-specific implementations for DB2, H2, HSQLDB, McKoi, MSSQL, MySQL, Netezza, Oracle, PostgreSQL. Each typically provides a custom `IDataTypeFactory` and may override `IMetadataHandler`.
+`org.dbunit.ext.*` — database-specific implementations for DB2, H2, HSQLDB, MariaDB, McKoi, MSSQL, MySQL, Netezza, Oracle, PostgreSQL. Each typically provides a custom `IDataTypeFactory` and may override `IMetadataHandler`.
 
 ### DatabaseConfig
 
@@ -102,7 +102,7 @@ org.dbunit
 ├── dataset/        IDataSet, ITable, Column, data formats, datatype/, filter/
 ├── operation/      DatabaseOperation implementations
 ├── assertion/      DbUnitAssert, ValueComparer implementations
-├── ext/            Database-specific overrides (db2/, h2/, hsqldb/, mssql/, mysql/, oracle/, postgresql/)
+├── ext/            Database-specific overrides (db2/, h2/, hsqldb/, mariadb/, mckoi/, mssql/, mysql/, netezza/, oracle/, postgresql/)
 ├── ant/            Apache Ant task support
 ├── junit/jupiter/  DbUnitExtension: JUnit 5/6 (Jupiter) lifecycle integration
 └── util/           SQLHelper, QualifiedTableName, RelativeDateTimeParser, etc.
@@ -234,7 +234,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
 - dbUnit Core Specific Items:
 
   - Monitor a branch's coding work-in-progress CI pipeline build result at <https://github.com/dbunit/dbunit-extension/actions/workflows/build-any-branch-with-all-dbs.yml> for issues to correct.
-  - Monitor a branch's documentation site-publish work-in-progress CI pipeline build result at <https://github.com/dbunit/dbunit-extension/actions/workflows/publish-docs.yml> for issues to correct.
+  - A push publishes the documentation site from main only, so check a branch's site changes with a local build (`./mvnw clean install site`).  After the merge, monitor the build result at <https://github.com/dbunit/dbunit-extension/actions/workflows/publish-docs.yml> for issues to correct.
 
 ## Troubleshooting
 
