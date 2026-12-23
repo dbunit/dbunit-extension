@@ -28,11 +28,13 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.dbunit.util.SQLHelper;
 
@@ -40,11 +42,15 @@ import org.dbunit.util.SQLHelper;
  * An in-memory {@link ResultSet}, backed by rows copied out of one or more source result sets
  * ahead of time. It supports only the handful of {@link ResultSet}/{@link ResultSetMetaData}
  * methods dbunit itself calls against an {@link IMetadataHandler} result - {@code next()},
- * {@code getString(int/String)}, {@code getInt(int/String)}, {@code getMetaData()}/
- * {@code getColumnCount()}, {@code close()}, plus {@code equals()}/{@code hashCode()}/
- * {@code toString()} for safe use as a log argument or map key - since implementing the rest of
- * {@link ResultSet}'s ~150 methods would serve no caller. Any other method throws
- * {@link UnsupportedOperationException}.
+ * {@code getString(int/String)}, {@code getInt(int/String)}, {@code getObject(int/String)},
+ * {@code getMetaData()}/{@code getColumnCount()}/{@code getColumnLabel()}, {@code close()}, plus
+ * {@code equals()}/{@code hashCode()}/{@code toString()} for safe use as a log argument or map
+ * key - since implementing the rest of {@link ResultSet}'s ~150 methods would serve no caller. Any
+ * other method throws {@link UnsupportedOperationException}.
+ * <p>
+ * {@link #filter} and {@link #merge} also read a result set that one of them returned, so a
+ * subclass of a handler that filters its tables, such as
+ * {@link org.dbunit.ext.h2.H2MetadataHandler}, can filter them again.
  * <p>
  * A single instance answers both {@link ResultSet} calls and, since {@code getMetaData()}
  * returns the proxy itself, the {@link ResultSetMetaData} calls made against its result.
@@ -73,15 +79,16 @@ public final class InMemoryMetadataResultSet implements InvocationHandler
     }
 
     private final List<Object[]> rows;
-    private final int columnCount;
+    private final List<String> columnLabels;
     private final Map<String, Integer> columnIndexByLabel;
     private int cursor = -1;
 
-    private InMemoryMetadataResultSet(final List<Object[]> rows, final int columnCount,
+    private InMemoryMetadataResultSet(final List<Object[]> rows,
+            final List<String> columnLabels,
             final Map<String, Integer> columnIndexByLabel)
     {
         this.rows = rows;
-        this.columnCount = columnCount;
+        this.columnLabels = columnLabels;
         this.columnIndexByLabel = columnIndexByLabel;
     }
 
@@ -117,6 +124,7 @@ public final class InMemoryMetadataResultSet implements InvocationHandler
             throws SQLException
     {
         final List<Object[]> rows = new ArrayList<Object[]>();
+        final List<String> columnLabels = new ArrayList<String>();
         final Map<String, Integer> columnIndexByLabel = new HashMap<String, Integer>();
         int columnCount = 0;
         boolean first = true;
@@ -130,8 +138,9 @@ public final class InMemoryMetadataResultSet implements InvocationHandler
                     columnCount = metaData.getColumnCount();
                     for (int i = 1; i <= columnCount; i++)
                     {
-                        columnIndexByLabel.put(
-                                metaData.getColumnLabel(i).toUpperCase(Locale.ENGLISH), i);
+                        final String columnLabel = metaData.getColumnLabel(i);
+                        columnLabels.add(columnLabel);
+                        columnIndexByLabel.put(columnLabel.toUpperCase(Locale.ENGLISH), i);
                     }
                     first = false;
                 }
@@ -156,7 +165,7 @@ public final class InMemoryMetadataResultSet implements InvocationHandler
         }
 
         final InMemoryMetadataResultSet handler =
-                new InMemoryMetadataResultSet(rows, columnCount, columnIndexByLabel);
+                new InMemoryMetadataResultSet(rows, columnLabels, columnIndexByLabel);
         return (ResultSet) Proxy.newProxyInstance(InMemoryMetadataResultSet.class.getClassLoader(),
                 new Class<?>[] {ResultSet.class, ResultSetMetaData.class}, handler);
     }
@@ -216,13 +225,21 @@ public final class InMemoryMetadataResultSet implements InvocationHandler
             final Object value = currentValue(args[0]);
             return value == null ? 0 : toInt(value);
         }
+        if ("getObject".equals(name) && args.length == 1)
+        {
+            return currentValue(args[0]);
+        }
         if ("getMetaData".equals(name))
         {
             return proxy;
         }
         if ("getColumnCount".equals(name))
         {
-            return columnCount;
+            return columnLabels.size();
+        }
+        if ("getColumnLabel".equals(name))
+        {
+            return columnLabels.get((Integer) args[0] - 1);
         }
         if ("close".equals(name))
         {
@@ -241,7 +258,14 @@ public final class InMemoryMetadataResultSet implements InvocationHandler
             return proxy == args[0];
         }
         throw new UnsupportedOperationException(
-                "InMemoryMetadataResultSet does not support " + name + "()");
+                "InMemoryMetadataResultSet does not support " + signature(method));
+    }
+
+    private static String signature(final Method method)
+    {
+        final String parameterTypes = Arrays.stream(method.getParameterTypes())
+                .map(Class::getSimpleName).collect(Collectors.joining(", "));
+        return method.getName() + "(" + parameterTypes + ")";
     }
 
     private Object currentValue(final Object columnArg)

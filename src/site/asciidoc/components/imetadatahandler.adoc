@@ -92,7 +92,8 @@ link:../apidocs/org/dbunit/database/InMemoryMetadataResultSet.html[InMemoryMetad
 the rows a handler wants to keep into memory ahead of time, then hands back a
 `java.lang.reflect.Proxy`-based `ResultSet` that answers just the handful of methods
 dbUnit itself calls against a metadata result — `next()`, `getString(int/String)`,
-`getInt(int/String)`, `getMetaData()`/`getColumnCount()`, `close()` — throwing
+`getInt(int/String)`, `getObject(int/String)`, `getMetaData()`/`getColumnCount()`/`getColumnLabel()`,
+`close()` — throwing
 `UnsupportedOperationException` on anything else, deliberately, rather than silently
 returning a wrong answer to a method it was never taught.
 
@@ -121,6 +122,10 @@ public ResultSet getTables(DatabaseMetaData metaData, String schemaName,
 
 Both factories close every source result set they read, so a handler using them does not
 need its own `finally`/close handling.
+
+Since 3.6.0 both factories also read a result set that one of them returned, so a handler that extends
+`H2MetadataHandler` or `MultiSchemaMySqlMetadataHandler` can filter its tables again. In 3.5.x that
+fails with an `UnsupportedOperationException`.
 
 [#schema-wildcards]
 == Schema Names with an Underscore or a Percent Sign
@@ -164,9 +169,8 @@ connection.getConfig().setProperty(DatabaseConfig.PROPERTY_METADATA_HANDLER,
         new ExactSchemaMetadataHandler());
 ----
 
-Register it only on a connection that names a schema. This handler suits H2 too, where it takes the
-place of `H2MetadataHandler`: it leaves out the `INFORMATION_SCHEMA` tables as well, as they are not
-in the schema. On DB2 extend `Db2MetadataHandler` instead of `DefaultMetadataHandler`.
+Register it only on a connection that names a schema. On a database with a handler of its own, extend
+that one instead of `DefaultMetadataHandler`: `H2MetadataHandler` on H2 and `Db2MetadataHandler` on DB2.
 
 [#custom]
 == Writing a Custom Handler

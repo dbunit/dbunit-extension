@@ -33,6 +33,7 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.dbunit.database.InMemoryMetadataResultSet;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -111,6 +112,34 @@ class H2MetadataHandlerTest
         handler.getTables(metaData, null, null);
 
         verify(tables).close();
+    }
+
+    @Test
+    void testGetTables_subclassFiltersTheResultAgain_keepsOnlyItsTables() throws SQLException
+    {
+        final H2MetadataHandler exactSchemaHandler = new H2MetadataHandler()
+        {
+            @Override
+            public ResultSet getTables(final DatabaseMetaData metaData, final String schemaName,
+                    final String[] tableType) throws SQLException
+            {
+                final ResultSet resultSet = super.getTables(metaData, schemaName, tableType);
+                return InMemoryMetadataResultSet.filter(resultSet,
+                        row -> schemaName.equals(getSchema(row)));
+            }
+        };
+        final DatabaseMetaData metaData = mock(DatabaseMetaData.class);
+        final ResultSet tables = mockRowsResultSet(
+                new String[] {"TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE"},
+                row(null, "APPXUSER", "CUSTOMER", "TABLE"),
+                row(null, "APP_USER", "ACCOUNT", "TABLE"));
+        when(metaData.getTables(null, "APP_USER", "%", null)).thenReturn(tables);
+
+        final ResultSet filtered = exactSchemaHandler.getTables(metaData, "APP_USER", null);
+
+        assertThat(filtered.next()).as("the table of the schema present.").isTrue();
+        assertThat(filtered.getString(3)).as("surviving table.").isEqualTo("ACCOUNT");
+        assertThat(filtered.next()).as("no table of the other schema.").isFalse();
     }
 
     private static Object[] row(final Object... values)
