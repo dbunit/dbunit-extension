@@ -292,10 +292,16 @@ public class DbUnitTask extends Task
      * Sets the generic {@link DatabaseConfig} configuration child element.
      *
      * @param dbConfig the generic {@link DatabaseConfig} configuration child element.
+     * @throws BuildException if the task has a configuration child element already.
      */
     public void addDbConfig(final DbConfig dbConfig)
     {
         logger.trace("addDbConfig(dbConfig={}) - start", dbConfig);
+        if (this.dbConfig != null)
+        {
+            throw new BuildException("The dbunit task has more than one dbconfig element;"
+                    + " put their properties and features into one.", getLocation());
+        }
         this.dbConfig = dbConfig;
     }
 

@@ -20,8 +20,8 @@
  */
 package org.dbunit.ant;
 
-import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.Properties;
 import java.util.Set;
 
@@ -47,8 +47,8 @@ public class DbConfig extends ProjectComponent
      */
     private static final Logger logger = LoggerFactory.getLogger(AbstractStep.class);
 
-    private Set properties = new HashSet();
-    private Set features = new HashSet();
+    private Set properties = new LinkedHashSet();
+    private Set features = new LinkedHashSet();
 
     /**
      * Default constructor.
@@ -85,7 +85,9 @@ public class DbConfig extends ProjectComponent
      * Copies the parameters set in this configuration via ant into the given
      * {@link DatabaseConfig} that is used by the dbunit connection.
      * @param config The configuration object to be initialized/updated
-     * @throws DatabaseUnitException if a property value cannot be converted to its required type.
+     * @throws DatabaseUnitException if two elements have the same name, if a name is not that of a
+     *             property or feature, or if a property value cannot be converted to its required
+     *             type.
      */
     public void copyTo(DatabaseConfig config) throws DatabaseUnitException 
     {
@@ -98,7 +100,7 @@ public class DbConfig extends ProjectComponent
             String propValue = String.valueOf(feature.isValue());
             
             logger.debug("Setting property {}", feature);
-            javaProps.setProperty(propName, propValue);
+            setOnce(javaProps, propName, propValue);
         }
         
         // Copy the properties into java.util.Properties
@@ -115,10 +117,21 @@ public class DbConfig extends ProjectComponent
                 throw new NullPointerException("The propValue must not be null");
 
             logger.debug("Setting property {}", prop);
-            javaProps.setProperty(propName, propValue);
+            setOnce(javaProps, propName, propValue);
         }
         
         config.setPropertiesByString(javaProps);
+    }
+
+    private static void setOnce(Properties javaProps, String name, String value)
+            throws DatabaseUnitException
+    {
+        Object earlierValue = javaProps.setProperty(name, value);
+        if (earlierValue != null)
+        {
+            throw new DatabaseUnitException("The dbconfig element sets '" + name + "' twice, to '"
+                    + earlierValue + "' and to '" + value + "'; keep one of them.");
+        }
     }
 
     /**

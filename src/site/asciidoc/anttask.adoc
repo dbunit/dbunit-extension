@@ -70,6 +70,13 @@ Since 3.6.0 a name that is not the name of a property or feature, such as a miss
 build with a message that lists the names, and so do two names of one property, such as its last
 path component and its whole URL. Earlier versions ignored an unknown name.
 
+Since 3.6.0 the same name in two `<property>` or `<feature>` elements of one `<dbconfig>` element also
+fails the build, even with the same value, with a message that gives the name and both values. Earlier
+versions used either of the two values.
+
+Since 3.6.0 a second `<dbconfig>` element in one `<dbunit>` element fails the build too. Earlier versions
+used only the last one.
+
 ==== operation
 
 Use nested `<query>` elements to export data according to a sql statement.
