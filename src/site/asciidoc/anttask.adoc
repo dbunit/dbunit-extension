@@ -66,6 +66,10 @@ The nested `<property>` element *and* the nested `<feature>` element looks as fo
 |value |The value of the property/feature as string. Since feature are boolean values the string can take one of the values "true" or "false". |Yes
 |===
 
+Since 3.6.0 a name that is not the name of a property or feature, such as a misspelled one, fails the
+build with a message that lists the names, and so do two names of one property, such as its last
+path component and its whole URL. Earlier versions ignored an unknown name.
+
 ==== operation
 
 Use nested `<query>` elements to export data according to a sql statement.

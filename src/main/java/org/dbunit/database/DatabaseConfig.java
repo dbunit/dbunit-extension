@@ -23,9 +23,10 @@ package org.dbunit.database;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.rowcount.QueryPerTableRowCounter;
@@ -430,38 +431,73 @@ public class DatabaseConfig
      * This is useful to set properties configured as strings by a build tool like ant or maven. 
      * If the required property type is an object it uses reflection to create an instance of the class
      * specified as string.
+     * <p>
+     * This method checks every name and value before it sets the first one, so a failure leaves this
+     * configuration as it was.
      * @param stringProperties The properties as strings. The key of the properties can be either the long or
      * the short name.
-     * @throws DatabaseUnitException if a string value cannot be converted to its required property type.
+     * @throws DatabaseUnitException if a string value cannot be converted to its required property type, and
+     * since 3.6.0 if a key is the name of no property, or if two keys are names of the same property.
      */
     public void setPropertiesByString(Properties stringProperties) throws DatabaseUnitException
     {
-        for (Iterator iterator = stringProperties.entrySet().iterator(); iterator.hasNext();) {
-            Map.Entry entry = (Map.Entry) iterator.next();
-            
-            String propKey = (String)entry.getKey();
-            String propValue = (String)entry.getValue();
+        final Map<String, String> givenNames = new HashMap<>();
+        final Map<String, Object> values = new HashMap<>();
+        for (final Map.Entry<Object, Object> entry : stringProperties.entrySet())
+        {
+            final String givenName = (String) entry.getKey();
+            final String givenValue = (String) entry.getValue();
 
-            ConfigProperty dbunitProp = DatabaseConfig.findByName(propKey);
-            if(dbunitProp == null)
+            final ConfigProperty property = findByLongOrShortName(givenName);
+            final String longName = property.getProperty();
+            final String otherGivenName = givenNames.put(longName, givenName);
+            if (otherGivenName != null)
             {
-                logger.debug("Did not find long name property {} - trying short name...", entry);
-                dbunitProp = DatabaseConfig.findByShortName(propKey);
+                throw new DatabaseUnitException("The names '" + otherGivenName + "' and '" + givenName
+                        + "' both set the property '" + longName + "'; keep one of them.");
             }
 
-            if(dbunitProp == null)
-            {
-                logger.info("Could not set property '{}' - not found in the list of known properties.", entry);
-            }
-            else
-            {
-                String fullPropName = dbunitProp.getProperty();
-                Object obj = createObjectFromString(dbunitProp, propValue);
-                this.setProperty(fullPropName, obj);
-            }
+            final Object value = createObjectFromString(property, givenValue);
+            checkObjectAllowed(longName, value);
+            values.put(longName, value);
+        }
+
+        for (final Map.Entry<String, Object> entry : values.entrySet())
+        {
+            setProperty(entry.getKey(), entry.getValue());
         }
     }
-    
+
+    private static ConfigProperty findByLongOrShortName(final String name) throws DatabaseUnitException
+    {
+        final ConfigProperty byLongName = findByName(name);
+        if (byLongName != null)
+        {
+            return byLongName;
+        }
+
+        logger.debug("Did not find long name property {} - trying short name...", name);
+        final ConfigProperty byShortName = findByShortName(name);
+        if (byShortName == null)
+        {
+            throw new DatabaseUnitException("dbUnit has no property or feature named '" + name
+                    + "'. Use one of these names, or the long name of one: " + shortNames() + ".");
+        }
+        return byShortName;
+    }
+
+    private static String shortNames()
+    {
+        final Set<String> shortNames = new TreeSet<>();
+        for (final ConfigProperty property : ALL_PROPERTIES)
+        {
+            final String longName = property.getProperty();
+            final String shortName = longName.substring(longName.lastIndexOf('/') + 1);
+            shortNames.add(shortName);
+        }
+        return String.join(", ", shortNames);
+    }
+
     private Object createObjectFromString(ConfigProperty dbunitProp, String propValue) 
     throws DatabaseUnitException 
     {

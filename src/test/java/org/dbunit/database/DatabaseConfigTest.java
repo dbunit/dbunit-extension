@@ -21,10 +21,12 @@
 package org.dbunit.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Properties;
 
+import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.rowcount.QueryPerTableRowCounter;
 import org.dbunit.database.rowcount.RowCounter;
 import org.dbunit.dataset.datatype.DataType;
@@ -264,19 +266,81 @@ class DatabaseConfigTest
     }
 
     @Test
-    void testSetPropertiesByString_onlyTheEndOfAShortName_leavesThatPropertyUnchanged()
-            throws Exception
+    void testSetPropertiesByString_unknownNameNextToAKnownOne_throwsAndSetsNothing()
+    {
+        final DatabaseConfig config = new DatabaseConfig();
+        final Object batchSizeBefore = config.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE);
+        final Object fetchSizeBefore = config.getProperty(DatabaseConfig.PROPERTY_FETCH_SIZE);
+
+        for (final String unknownName : new String[] {"Size", "batchsize",
+                "http://www.dbunit.org/properties/batchsize"})
+        {
+            final Properties stringProperties = new Properties();
+            stringProperties.setProperty(unknownName, "7");
+            stringProperties.setProperty("fetchSize", "8");
+
+            assertThatThrownBy(() -> config.setPropertiesByString(stringProperties))
+                    .as("A name that dbUnit does not know must fail, as its value would have no"
+                            + " effect: " + unknownName + ".")
+                    .isInstanceOf(DatabaseUnitException.class)
+                    .hasMessageContaining("'" + unknownName + "'")
+                    .hasMessageContaining("batchSize");
+        }
+        assertThat(config.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
+                .as("An unknown name must not set the property whose name ends or reads like it.")
+                .isEqualTo(batchSizeBefore);
+        assertThat(config.getProperty(DatabaseConfig.PROPERTY_FETCH_SIZE))
+                .as("A failure must leave every property as it was.").isEqualTo(fetchSizeBefore);
+    }
+
+    @Test
+    void testSetPropertiesByString_unknownName_listsTheKnownNamesInAlphabeticalOrder()
+    {
+        final Properties stringProperties = new Properties();
+        stringProperties.setProperty("batchsize", "7");
+        final DatabaseConfig config = new DatabaseConfig();
+
+        assertThatThrownBy(() -> config.setPropertiesByString(stringProperties))
+                .as("The message must list the names so that a reader finds one quickly.")
+                .hasMessageContainingAll("allowEmptyFields", "batchSize", "tableType")
+                .hasMessageMatching("(?s).*allowEmptyFields.*batchSize.*escapePattern"
+                        + ".*fetchSize.*metadataHandler.*tableType.*");
+    }
+
+    @Test
+    void testSetPropertiesByString_bothNamesOfOneProperty_throwsAndSetsNothing()
     {
         final DatabaseConfig config = new DatabaseConfig();
         final Object batchSizeBefore = config.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE);
         final Properties stringProperties = new Properties();
-        stringProperties.setProperty("Size", "7");
+        stringProperties.setProperty("batchSize", "7");
+        stringProperties.setProperty(DatabaseConfig.PROPERTY_BATCH_SIZE, "9");
 
-        config.setPropertiesByString(stringProperties);
-
+        assertThatThrownBy(() -> config.setPropertiesByString(stringProperties))
+                .as("The short and the long name of one property must fail, as only one of the"
+                        + " values can hold.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessageContaining("'batchSize'")
+                .hasMessageContaining("'" + DatabaseConfig.PROPERTY_BATCH_SIZE + "'");
         assertThat(config.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
-                .as("'Size' is not the short name batchSize, so it must not set batchSize.")
-                .isEqualTo(batchSizeBefore);
+                .as("A failure must leave the property as it was.").isEqualTo(batchSizeBefore);
+    }
+
+    @Test
+    void testSetPropertiesByString_valueOfTheWrongTypeNextToAnotherProperty_setsNothing()
+    {
+        final DatabaseConfig config = new DatabaseConfig();
+        final Object before = config.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE);
+        final Properties stringProperties = new Properties();
+        stringProperties.setProperty("batchSize", "7");
+        stringProperties.setProperty("datatypeFactory", "java.lang.Object");
+        stringProperties.setProperty("metadataHandler", "java.lang.Object");
+
+        assertThatThrownBy(() -> config.setPropertiesByString(stringProperties))
+                .as("A class that is no IDataTypeFactory must fail.")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(config.getProperty(DatabaseConfig.PROPERTY_BATCH_SIZE))
+                .as("A failure must leave every property as it was.").isEqualTo(before);
     }
 
     @Test
