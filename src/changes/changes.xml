@@ -13,7 +13,7 @@
   </properties>
 
   <body>
-    <release version="3.6.0-SNAPSHOT" date="TBD" description="DefaultPrepAndExpectedTestCase sorts by the expected table's columns, selects only the compared columns, fails on an unknown verify column name, and manages, explains, and warns about its shared connection; an opt-in row count check that fails a test that leaves rows behind or removes rows that should remain; PrepAndExpectedTestData and MultiDataSourcePrepAndExpectedTestCase; DbUnitExtension warnings for the row count check, open connections, autocommit, and Spring test transactions; MySQL empty schema, H2 JSON, and Julian calendar date fixes; building dbUnit needs JDK 21 and runs Checkstyle, while the jar still runs on Java 8">
+    <release version="3.6.0-SNAPSHOT" date="TBD" description="DefaultPrepAndExpectedTestCase sorts by the expected table's columns, selects only the compared columns, fails on an unknown verify column name, and manages, explains, and warns about its shared connection; an opt-in row count check that fails a test that leaves rows behind or removes rows that should remain; PrepAndExpectedTestData and MultiDataSourcePrepAndExpectedTestCase; DbUnitExtension warnings for the row count check, open connections, autocommit, and Spring test transactions; MySQL empty schema, H2 JSON, Julian calendar date, and Excel number format fixes; building dbUnit needs JDK 21 and runs Checkstyle, while the jar still runs on Java 8">
       <action dev="jeffjensen" type="update" issue="1064" system="github" due-to="jeffjensen">
           Require JDK 21 or later, raised from 17, to build and test dbUnit, and run the Checkstyle check goal with checkstyle.xml on the main sources in the compile phase of every build, so a violation fails the build locally and in CI. The jar still targets the Java 8 release. The check does not cover the test sources yet. Update the Building, Java Style, and JavaDoc pages to match.
       </action>
@@ -88,6 +88,9 @@
       </action>
       <action dev="jeffjensen" type="fix" issue="1081" system="github" due-to="jeffjensen">
           Fix DateDataType failing with a bare DateTimeException for a timestamp text with an offset on a leap day that only the Julian calendar has, such as 1500-02-29 10:00:00 +0100, and reading a text with an offset in the year 0000 as a date of the year 1, not of the year 1 BC; it now reads the same date as from the text without the offset. Other dates are unchanged.
+      </action>
+      <action dev="jeffjensen" type="fix" issue="1082" system="github" due-to="jeffjensen">
+          Fix XlsTable failing with a bare IllegalArgumentException for a number in a cell with a format that java.text.DecimalFormat rejects, such as Excel's built-in accounting and scientific formats, so XlsDataSet could not read the dataset; it now reads the value that the cell holds, as it does for a percent format.
       </action>
     </release>
     <release version="3.5.4" date="Dec 16, 2026" description="Dataset format fixes for reading and writing JSON, YAML, XML, and Excel, also with older Jackson and SnakeYAML versions or a missing optional library; vendor data type, type cast, and locale-dependent formatting fixes; DefaultPrepAndExpectedTestCase, DatabaseTestCase, and operation fixes for the shared connection, clean up failures, and comparer keys; and fixes for DbUnitExtension registered twice, the operation listener after a failure, DatabaseConfig short names, sorting a table without a primary key, and the site's notes and tips">

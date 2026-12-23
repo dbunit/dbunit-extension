@@ -28,6 +28,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.poi.ss.usermodel.Cell;
@@ -71,11 +72,13 @@ class XlsTable extends AbstractTable
 
     /**
      * Cache of {@link DecimalFormat} instances keyed by format string, avoiding
-     * reconstructing one on every numeric cell read.
+     * reconstructing one on every numeric cell read. A format that {@code DecimalFormat} rejects
+     * has an empty entry.
      * Tests that run in parallel can share one table, so the cache is concurrent, and a
      * format is used under its own lock, as {@code DecimalFormat} is not thread-safe.
      */
-    private final Map<String, DecimalFormat> decimalFormatCache = new ConcurrentHashMap<>();
+    private final Map<String, Optional<DecimalFormat>> decimalFormatCache =
+            new ConcurrentHashMap<>();
 
 
     public XlsTable(String sheetName, Sheet sheet) throws DataSetException
@@ -278,10 +281,13 @@ class XlsTable extends AbstractTable
         {
             if(!formatString.equals("General") && !formatString.equals("@")) {
                 logger.debug("formatString={}", formatString);
-                DecimalFormat nf = decimalFormatCache.computeIfAbsent(formatString,
-                        key -> new DecimalFormat(key, symbols));
-                synchronized (nf) {
-                    resultString = nf.format(cellValue);
+                Optional<DecimalFormat> decimalFormat = decimalFormatCache
+                        .computeIfAbsent(formatString, this::createDecimalFormat);
+                if (decimalFormat.isPresent()) {
+                    DecimalFormat nf = decimalFormat.get();
+                    synchronized (nf) {
+                        resultString = nf.format(cellValue);
+                    }
                 }
             }
         }
@@ -303,6 +309,23 @@ class XlsTable extends AbstractTable
             result = toBigDecimal(cellValue);
         }
         return result;
+    }
+
+    /**
+     * Creates the {@link DecimalFormat} of an Excel format, or returns an empty result for a
+     * format that {@code DecimalFormat} rejects, such as an accounting or a scientific one.
+     */
+    private Optional<DecimalFormat> createDecimalFormat(String formatString)
+    {
+        try {
+            DecimalFormat decimalFormat = new DecimalFormat(formatString, symbols);
+            return Optional.of(decimalFormat);
+        }
+        catch(IllegalArgumentException e) {
+            logger.debug("DecimalFormat rejects the format '{}'; using the values of its cells.",
+                    formatString, e);
+            return Optional.empty();
+        }
     }
 
     /**

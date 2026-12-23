@@ -51,6 +51,8 @@ import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.testutil.TestUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * @author Manuel Laflamme
@@ -298,6 +300,20 @@ public class XlsTableTest extends AbstractTableTest
                 .as("A number in a #,##0 cell must not read a thousand times smaller in a"
                         + " locale whose thousands separator is a dot.")
                 .isEqualTo(new BigDecimal("1234"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.00E+00", "##0.0E+0", "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
+            "_(\"$\"* #,##0_);_(\"$\"* (#,##0);_(\"$\"* \"-\"_);_(@_)",
+            "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+            "_(\"$\"* #,##0.00_);_(\"$\"* (#,##0.00);_(\"$\"* \"-\"??_);_(@_)"})
+    void testGetValue_numberWithFormatThatDecimalFormatRejects_returnsCellValue(
+            final String format) throws Exception
+    {
+        assertThat(formattedValueIn("en-US", format, -1234.567))
+                .as("A number in a cell with a scientific or accounting format must read as the"
+                        + " value that the cell holds.")
+                .isEqualTo(new BigDecimal("-1234.567"));
     }
 
     private static Object formattedValueIn(final String languageTag, final String format,

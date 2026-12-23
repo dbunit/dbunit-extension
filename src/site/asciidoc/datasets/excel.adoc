@@ -18,6 +18,14 @@ column value — binary/BLOB syntax, literal and relative dates, UUID literals,
 and booleans/numbers from strings (in text cells) — see
 link:values.html[Dataset Values].
 
+A number in a cell with a plain decimal format, such as `0.00`, is read rounded to the decimal
+places of the format, as the cell shows it, but for a half, which is rounded to the even digit:
+`0.125` is read as `0.12`, where the cell shows `0.13`. A number in a cell with an accounting, percent, or
+scientific format is read as the value that the cell holds. With a format that shows a thousands
+separator, such as `+#,##0.00+`, a number is read rounded when it is too small to show the
+separator, so `12.3456` is read as `12.35`, and else as the value that the cell holds, so
+`1234.5678` is read as `1234.5678`.
+
 An Excel cell holds a number as a `double`, and dbUnit writes a date or a timestamp as a
 number of milliseconds, so an Excel dataset keeps 15 to 17 significant digits of a number and a
 timestamp to the millisecond. A `NUMERIC` or `DECIMAL` value of more than 15 digits, a `BIGINT`
