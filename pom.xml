@@ -4,7 +4,7 @@
 
   <groupId>org.dbunit</groupId>
   <artifactId>dbunit</artifactId>
-  <version>3.6.0-SNAPSHOT</version>
+  <version>3.6.0</version>
   <packaging>jar</packaging>
   <name>dbUnit Extension</name>
   <url>https://github.com/dbunit/dbunit-extension</url>
@@ -23,7 +23,7 @@
 
   <properties>
     <!-- Maven configuration -->
-    <project.build.outputTimestamp>2026-12-16T14:24:54Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-23T21:04:13Z</project.build.outputTimestamp>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <project.scm.id>github</project.scm.id>
@@ -1154,6 +1154,7 @@
           </parameter>
         </configuration>
         <reportSets>
+<!--
           <reportSet>
             <id>3.5.4-to-snapshot</id>
             <reports>
@@ -1175,6 +1176,34 @@
                 <file>
                   <path>${project.build.directory}/${project.artifactId}-${project.version}.${project.packaging}</path>
                 </file>
+              </newVersion>
+            </configuration>
+          </reportSet>
+-->
+          <reportSet>
+            <id>3.5.4-to-3.6.0</id>
+            <reports>
+              <report>cmp-report</report>
+            </reports>
+            <configuration>
+              <parameter>
+                <reportLinkName>3.5.4-to-3.6.0</reportLinkName>
+              </parameter>
+              <oldVersion>
+                <dependency>
+                  <groupId>${project.groupId}</groupId>
+                  <artifactId>${project.artifactId}</artifactId>
+                  <version>3.5.4</version>
+                  <type>jar</type>
+                </dependency>
+              </oldVersion>
+              <newVersion>
+                <dependency>
+                  <groupId>${project.groupId}</groupId>
+                  <artifactId>${project.artifactId}</artifactId>
+                  <version>3.6.0</version>
+                  <type>jar</type>
+                </dependency>
               </newVersion>
             </configuration>
           </reportSet>

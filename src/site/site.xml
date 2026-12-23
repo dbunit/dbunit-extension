@@ -127,8 +127,11 @@
 
     <menu name="Upgrading DbUnit">
       <item name="Changes History"          href="/changes.html"/>
-      <item name="3.x Upgrades"             href="/3.5.4-to-snapshot.html" collapse="false">
+      <item name="3.x Upgrades"             href="/3.5.4-to-3.6.0.html" collapse="false">
+<!--
         <item name="3.5.4 to snapshot"        href="/3.5.4-to-snapshot.html"/>
+-->
+        <item name="3.5.4 to 3.6.0"           href="/3.5.4-to-3.6.0.html"/>
         <item name="3.5.3 to 3.5.4"           href="/3.5.3-to-3.5.4.html"/>
         <item name="3.5.2 to 3.5.3"           href="/3.5.2-to-3.5.3.html"/>
         <item name="3.5.1 to 3.5.2"           href="/3.5.1-to-3.5.2.html"/>
