@@ -13,6 +13,8 @@
   </properties>
 
   <body>
+    <release version="3.7.0-SNAPSHOT" date="TBD" description="In development">
+    </release>
     <release version="3.6.0" date="Dec 23, 2026" description="DefaultPrepAndExpectedTestCase sorts by the expected table's columns, selects only the compared columns, fails on an unknown verify column name, and manages, explains, and warns about its shared connection; Assertion matches comparer keys without regard to case; an opt-in row count check that fails a test that leaves rows behind or removes rows that should remain; PrepAndExpectedTestData and MultiDataSourcePrepAndExpectedTestCase; DbUnitExtension warnings for the row count check, open connections, autocommit, and Spring test transactions; MySQL empty schema, H2 JSON, Julian calendar date, Excel number format, unknown DatabaseConfig property name, repeated Ant dbconfig name, and repeated metadata filter fixes; building dbUnit needs JDK 21 and runs Checkstyle, while the jar still runs on Java 8">
       <action dev="jeffjensen" type="update" issue="1064" system="github" due-to="jeffjensen">
           Require JDK 21 or later, raised from 17, to build and test dbUnit, and run the Checkstyle check goal with checkstyle.xml on the main sources in the compile phase of every build, so a violation fails the build locally and in CI. The jar still targets the Java 8 release. The check does not cover the test sources yet. Update the Building, Java Style, and JavaDoc pages to match.
