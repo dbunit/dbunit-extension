@@ -77,7 +77,7 @@ After it pushes, undo instead by reverting the commits and deleting the tag; the
 . Release deploy (automatic)
 +
 The pushed tag triggers
-link:https://github.com/dbunit/dbunit-extension/actions/workflows/release.yml[release.yml], which verifies the tag matches the tagged commit's project.version, runs "mvnw deploy -Prelease -DskipTests" to sign and deploy to Maven Central (tests already ran during release:prepare), and creates the GitHub Release with auto-generated notes.
+link:https://github.com/dbunit/dbunit-extension/actions/workflows/release.yml[release.yml], which verifies the tag matches the tagged commit's project.version, runs "mvnw deploy -Prelease" to test, sign, and deploy to Maven Central, and creates the GitHub Release with auto-generated notes.
 Monitor the run and correct any issues.
 
 . Build and deploy the site
