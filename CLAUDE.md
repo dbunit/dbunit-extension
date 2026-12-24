@@ -50,6 +50,11 @@ build-with-all-DBs.ps1 or build-with-all-DBs.sh
 ## The script writes all build output to log files, one per database Maven profile, in the build-logs directory in the root.
 ```
 
+CI runs the integration tests against every database after a push, so leave the routine run of all of them to CI:
+
+- Locally, run the integration tests that the change touches on hsqldb and on the database the change is about.
+- Run them on every profile first only when the change alters, for more than one database, the SQL that dbUnit sends, the JDBC metadata it reads, or how it reads or writes a column value. Do this once, on the finished work, not after each commit. When in doubt, leave it to CI.
+
 ## Architecture
 
 ### Core Abstractions
