@@ -30,14 +30,16 @@ public abstract class TimestampIgnoreMillisValueComparerBase
             final Object actualValue) throws DatabaseUnitException
     {
         final boolean isExpected;
+        // a cell without a value, such as <none/> in an XML dataset, compares as a null
+        final Object expected = expectedValue == ITable.NO_VALUE ? null : expectedValue;
+        final Object actual = actualValue == ITable.NO_VALUE ? null : actualValue;
 
-        if (expectedValue == null || actualValue == null)
+        if (expected == null || actual == null)
         {
-            isExpected = isExpectedWithNull(expectedValue, actualValue);
+            isExpected = isExpectedWithNull(expected, actual);
         } else
         {
-            isExpected =
-                    isExpectedWithoutNull(dataType, expectedValue, actualValue);
+            isExpected = isExpectedWithoutNull(dataType, expected, actual);
         }
 
         return isExpected;
@@ -69,13 +71,15 @@ public abstract class TimestampIgnoreMillisValueComparerBase
 
     /**
      * Determines whether the actual value matches the expected value, ignoring milliseconds,
-     * given that neither is <code>null</code>.
+     * given that neither is <code>null</code>. Converts both values to a {@link Timestamp} first,
+     * as {@link DataType#TIMESTAMP} does.
      *
      * @param dataType the column's data type.
      * @param expectedValue the expected value, never <code>null</code>.
      * @param actualValue the actual value, never <code>null</code>.
      * @return <code>true</code> if the values are considered equal, ignoring milliseconds.
-     * @throws TypeCastException if a value cannot be converted for comparison.
+     * @throws TypeCastException Signals that this method could not convert a value to a
+     *             {@link Timestamp}.
      */
     protected boolean isExpectedWithoutNull(final DataType dataType,
             final Object expectedValue, final Object actualValue)
@@ -84,8 +88,11 @@ public abstract class TimestampIgnoreMillisValueComparerBase
         assertNotNull(expectedValue, "expectedValue is null.");
         assertNotNull(actualValue, "actualValue is null.");
 
-        long actualTime = convertValueToTimeInMillis(actualValue);
-        long expectedTime = convertValueToTimeInMillis(expectedValue);
+        final Object actualTimestamp = DataType.TIMESTAMP.typeCast(actualValue);
+        final Object expectedTimestamp = DataType.TIMESTAMP.typeCast(expectedValue);
+
+        long actualTime = convertValueToTimeInMillis(actualTimestamp);
+        long expectedTime = convertValueToTimeInMillis(expectedTimestamp);
 
         actualTime = truncateToSecond(actualTime);
         expectedTime = truncateToSecond(expectedTime);
@@ -101,6 +108,8 @@ public abstract class TimestampIgnoreMillisValueComparerBase
 
     /**
      * Converts the given value to milliseconds since the epoch.
+     * {@link #isExpectedWithoutNull(DataType, Object, Object)} passes a {@link Timestamp}. Convert
+     * a value of another type to one before calling this method, as 0 is a time in 1970.
      *
      * @param timestampValue the value to convert, a {@link Timestamp} or a {@link String}
      *            formatted as <code>yyyy-MM-dd HH:mm:ss</code>.

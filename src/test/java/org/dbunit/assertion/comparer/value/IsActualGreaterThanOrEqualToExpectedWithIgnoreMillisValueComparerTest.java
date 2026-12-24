@@ -1,13 +1,16 @@
 package org.dbunit.assertion.comparer.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.Date;
 
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.Test;
 
 class IsActualGreaterThanOrEqualToExpectedWithIgnoreMillisValueComparerTest
@@ -92,6 +95,88 @@ class IsActualGreaterThanOrEqualToExpectedWithIgnoreMillisValueComparerTest
         assertThat(actual)
                 .as("Actual is less than expected, should not have been true.")
                 .isFalse();
+    }
+
+    @Test
+    void testIsExpected_ExpectedIsLongOfALaterTime_False() throws DatabaseUnitException
+    {
+        final boolean actual = isExpected(TS_TOMORROW.getTime(), TS_NOW);
+
+        assertThat(actual).as("An actual timestamp before the expected one must not pass, whatever"
+                + " type the expected value has.").isFalse();
+    }
+
+    @Test
+    void testIsExpected_ExpectedIsDateOfALaterTime_False() throws DatabaseUnitException
+    {
+        final boolean actual = isExpected(new Date(TS_TOMORROW.getTime()), TS_NOW);
+
+        assertThat(actual).as("An actual timestamp before the expected one must not pass, whatever"
+                + " type the expected value has.").isFalse();
+    }
+
+    @Test
+    void testIsExpected_ActualIsLongOfALaterTime_True() throws DatabaseUnitException
+    {
+        final boolean actual = isExpected(TS_NOW, TS_TOMORROW.getTime());
+
+        assertThat(actual).as("An actual value should also count as the timestamp that it stands"
+                + " for, whatever its type.").isTrue();
+    }
+
+    @Test
+    void testIsExpected_ExpectedHasNoValueActualNotNull_False() throws DatabaseUnitException
+    {
+        final boolean actual = isExpected(ITable.NO_VALUE, TS_NOW);
+
+        assertThat(actual).as("A cell without a value should compare as a null, which matches only"
+                + " a null.").isFalse();
+    }
+
+    @Test
+    void testIsExpected_ExpectedHasNoValueActualNull_True() throws DatabaseUnitException
+    {
+        final boolean actual = isExpected(ITable.NO_VALUE, null);
+
+        assertThat(actual).as("A cell without a value should compare as a null, which matches only"
+                + " a null.").isTrue();
+    }
+
+    @Test
+    void testIsExpected_ExpectedNullActualHasNoValue_True() throws DatabaseUnitException
+    {
+        final boolean actual = isExpected(null, ITable.NO_VALUE);
+
+        assertThat(actual).as("A cell without a value should compare as a null, which matches only"
+                + " a null.").isTrue();
+    }
+
+    @Test
+    void testIsExpected_ExpectedTextHasAFraction_True() throws DatabaseUnitException
+    {
+        final Timestamp actualValue = Timestamp.valueOf("2026-01-02 10:00:00");
+
+        final boolean actual = isExpected("2026-01-01 10:00:00.0", actualValue);
+
+        assertThat(actual).as("The comparer should read a timestamp as dbUnit exports it.")
+                .isTrue();
+    }
+
+    @Test
+    void testIsExpected_ExpectedTextIsNoTimestamp_ThrowsTypeCastException()
+    {
+        assertThatThrownBy(() -> isExpected("2O26-01-01 10:00:00", TS_NOW))
+                .as("The assertion can name the place only of an error that is a"
+                        + " DatabaseUnitException.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessageContaining("<2O26-01-01 10:00:00>");
+    }
+
+    private boolean isExpected(final Object expectedValue, final Object actualValue)
+            throws DatabaseUnitException
+    {
+        return sut.isExpected(null, null, 0, "CREATED", DataType.TIMESTAMP, expectedValue,
+                actualValue);
     }
 
     @Test
