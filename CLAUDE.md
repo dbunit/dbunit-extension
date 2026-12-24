@@ -148,6 +148,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - When it is unset, ask for it before you create the branch, and save the answer there. Suggest the initials of `git config user.name`, or the GitHub login when the name is one word or `git branch -a` shows that someone else's branches start with those initials.
     - Keep the names of existing branches, and of the branches that a script or a workflow names.
   - Keep a body of work on its branch until it is complete and proven, then land it once, not part by part: on main, its commits can no longer be corrected and squashed.  A small, self-contained fix can follow later as a commit of its own.
+  - Before asking to land a branch on main, run the review skills in the order of [What to Run Before a Merge or a Release](https://github.com/dbunit/dbunit-claude-plugin/blob/main/docs/skills.adoc#before-a-merge-or-a-release), in the guide of the dbUnit Claude plugin.  This includes branches that change only workflows or documentation.  Run `dbunit:review-code-find` in a new session, not the one that wrote the code.
   - When making changes, ensure unit tests cover it and add or update unit tests as needed.
 - Tests:
   - `<ClassName>Test` for unit test class
