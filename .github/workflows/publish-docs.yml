@@ -43,7 +43,18 @@ jobs:
     - uses: actions/checkout@v7
       with:
         persist-credentials: false
+    # The cache of the build lacks the over 700 files that only the site needs, and Maven Central
+    # refuses a download now and then (429). So this job keeps all it needs in a cache of its own.
+    # Without such a cache for its pom and this file yet, it starts from the one of the build.
+    - name: Cache the Maven repository of the site build
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: ${{ runner.os }}-maven-site-${{ hashFiles('pom.xml', '.github/workflows/publish-docs.yml') }}
+    # Only restores the Maven cache, for the reason given in dependency-submission.yml.
     - uses: ./.github/actions/jdk-setup
+      with:
+        cache-read-only: 'true'
     - name: Build project
       run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean install -DskipTests
     - name: Generate Maven site
