@@ -14,10 +14,11 @@ integration-test matrix, next to a build against
 <<oldest-supported-versions,the oldest supported versions>>.
 +
 A pull request from a fork gets a run of its own. A pull request from a branch of this
-repository skips its run, as the push run of the branch builds the same commit. Two things
+repository skips its run, as the push run of the branch already runs every job. Two things
 follow for such a branch. No run tests it merged with a newer base, so rebase it when it is
 behind. And when the last push changed only documentation, its newest commit has no run: the
-last run of the branch tested the same code.
+last run of the branch tested the same code. Look at the result of that run before a merge, as
+the pull request shows a skipped run, not a failed one.
 
 `publish-docs.yml`::
 link:https://github.com/dbunit/dbunit-extension/actions/workflows/publish-docs.yml[Monitor
