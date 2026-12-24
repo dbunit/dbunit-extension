@@ -278,6 +278,7 @@ public class SortedTable extends AbstractTable
             return null;
         }
 
+        final String tableName = _table.getTableMetaData().getTableName();
         final Object[][] sortKeys = new Object[rowCount][_columns.length];
         for (int row = 0; row < rowCount; row++)
         {
@@ -285,13 +286,31 @@ public class SortedTable extends AbstractTable
             {
                 final String columnName = _columns[col].getColumnName();
                 final Object value = _table.getValue(row, columnName);
-                sortKeys[row][col] =
-                        useComparable || value == null ? value
-                                : DataType.asString(value);
+                try
+                {
+                    sortKeys[row][col] =
+                            useComparable || value == null ? value
+                                    : DataType.asString(value);
+                } catch (final TypeCastException e)
+                {
+                    throw nameThePlace(tableName, columnName, e);
+                }
             }
         }
 
-        return new PrecomputedKeyComparator(sortKeys, _columns, useComparable);
+        return new PrecomputedKeyComparator(tableName, sortKeys, _columns, useComparable);
+    }
+
+    /**
+     * Returns an error that names the table and the column of a value that a sort cannot order,
+     * with the given error as its cause.
+     */
+    private static TypeCastException nameThePlace(final String tableName, final String columnName,
+            final TypeCastException sortError)
+    {
+        final String message = "Could not sort the rows (table=" + tableName + ", col="
+                + columnName + "): " + sortError.getMessage();
+        return new TypeCastException(message, sortError);
     }
 
     /**
@@ -452,7 +471,7 @@ public class SortedTable extends AbstractTable
                     }
 
                     // Compare the two values with each other for sorting
-                    final int result = compare(_sortColumns[i], value1, value2);
+                    final int result = compareValues(_sortColumns[i], value1, value2);
 
                     if (result != 0)
                     {
@@ -465,6 +484,19 @@ public class SortedTable extends AbstractTable
             }
 
             return 0;
+        }
+
+        private int compareValues(final Column column, final Object value1, final Object value2)
+                throws TypeCastException
+        {
+            try
+            {
+                return compare(column, value1, value2);
+            } catch (final TypeCastException e)
+            {
+                final String tableName = _table.getTableMetaData().getTableName();
+                throw nameThePlace(tableName, column.getColumnName(), e);
+            }
         }
 
         /**
@@ -577,13 +609,15 @@ public class SortedTable extends AbstractTable
      */
     private static final class PrecomputedKeyComparator implements Comparator
     {
+        private final String tableName;
         private final Object[][] sortKeys;
         private final Column[] sortColumns;
         private final boolean useComparable;
 
-        private PrecomputedKeyComparator(final Object[][] sortKeys,
+        private PrecomputedKeyComparator(final String tableName, final Object[][] sortKeys,
                 final Column[] sortColumns, final boolean useComparable)
         {
+            this.tableName = tableName;
             this.sortKeys = sortKeys;
             this.sortColumns = sortColumns;
             this.useComparable = useComparable;
@@ -622,7 +656,9 @@ public class SortedTable extends AbstractTable
                             : ((String) key1).compareTo((String) key2);
                 } catch (final TypeCastException e)
                 {
-                    throw new DatabaseUnitRuntimeException(e);
+                    final String columnName = sortColumns[col].getColumnName();
+                    final TypeCastException placedError = nameThePlace(tableName, columnName, e);
+                    throw new DatabaseUnitRuntimeException(placedError);
                 }
                 if (result != 0)
                 {
