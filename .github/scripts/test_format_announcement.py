@@ -105,6 +105,19 @@ class TestHappyPath:
         assert "### Fixed Bugs" in content
         assert "This release reflects a strong focus on" in content
 
+    def test_sections_match_exactly(self):
+        result = run_script()
+        body = result.stdout.split("\n\n", 1)[1]
+        assert body.strip() == (
+            "### Fixed Bugs\n\n"
+            "- Fix a bug in TimestampDataType.  (#831) Thanks to jeffjensen.\n"
+            "- Fix a resource leak in InsertOperation.  (#835) Thanks to jeffjensen.\n\n"
+            "### Changes\n\n"
+            "- Update maven dependency org.example:foo from 1.0.0 to 1.1.0 (#900). "
+            "Thanks to Dependabot.\n"
+            "- Speed up column lookups.  (#840) Thanks to jeffjensen."
+        )
+
 
 # ---------------------------------------------------------------------------
 # Errors
@@ -133,6 +146,16 @@ class TestErrors:
             '    <release version="3.4.0" date="2026-07-28"></release>\n'
             "  </body>\n"
             "</document>\n",
+            encoding="utf-8",
+        )
+        result = run_script(changes_file=str(changes))
+        assert result.returncode != 0
+        assert "description" in result.stderr
+
+    def test_empty_description_exits_nonzero(self, tmp_path):
+        changes = tmp_path / "changes.xml"
+        changes.write_text(
+            '<document><body><release version="3.4.0" description=""/></body></document>',
             encoding="utf-8",
         )
         result = run_script(changes_file=str(changes))
