@@ -44,6 +44,15 @@ jobs:
     - uses: ./.github/actions/jdk-setup
     - name: Compile and run unit tests
       run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean test
+    # For the publish-test-results job. A failed test ends this job before the upload of target/
+    # below, so upload the reports on their own, whatever the tests did.
+    - name: Upload the unit test reports
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-reports-unit
+        path: target/surefire-reports/TEST-*.xml
+        retention-days: 11
     # The ITs jobs run the verify phase of a database profile, which needs the plugins of the verify
     # phase (jar, failsafe, ...) and, from each profile, its JDBC driver and the docker-maven-plugin
     # with its dependencies. The test phase above resolves none of them. Resolve them here, with every
@@ -244,3 +253,38 @@ jobs:
           key: ${{ runner.os }}-docker-image-${{ steps.db2-image.outputs.name }}
       - name: Run ${{ matrix.database.name }} integration tests
         run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} -P${{ matrix.database.profile }} verify ${{ matrix.database.url != '' && format('-Ddbunit.profile.url={0}', matrix.database.url) || '' }}
+      - name: Upload the ${{ matrix.database.name }} integration test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ matrix.database.profile }}
+          path: target/failsafe-reports/TEST-*.xml
+          retention-days: 11
+
+  # Publishes the results of the unit tests and of every database as one check run of the commit, and
+  # in the summary of the run. A job of its own, as only this one needs a token that can write, and it
+  # runs no code of the repository. The token of a pull request from a fork cannot write, and there the
+  # action publishes only the summary.
+  publish-test-results:
+    needs: [compile-and-unit-test, ITs]
+    # Also runs when a test failed, but not when the pull request run skipped the build.
+    if: ${{ !cancelled() && needs.compile-and-unit-test.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    steps:
+    - name: Download the test reports
+      uses: actions/download-artifact@v8
+      with:
+        pattern: test-reports-*
+        path: test-reports/
+    - name: Publish the test results
+      uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
+      with:
+        files: test-reports/**/TEST-*.xml
+        check_name: Test results
+        comment_mode: 'off'
+        # The report of a failed test holds the log output of the test, which can exceed the 10 MB
+        # that the XML parser accepts by default.
+        large_files: true

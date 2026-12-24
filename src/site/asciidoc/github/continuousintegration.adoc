@@ -73,6 +73,17 @@ the link:../datasets/json.html[JSON] page promises:
 The test of the line and column of a parse failure is left out, as Jackson 2.9.4 counts the
 column one further.
 
+[#test-results]
+== Test Results
+
+The `publish-test-results` job of `build-any-branch-with-all-dbs.yml` collects the reports of the
+unit tests and of the integration tests of every database. It publishes them as one check of the
+commit, `Test results`, with the number of tests that passed, failed, and were skipped, and the
+message of each failure. A test that runs on several databases counts as one test with several
+runs. The summary of the workflow run shows the same numbers.
+
+The token of a pull request from a fork cannot write a check, so its run has only the summary.
+
 [#what-ci-does-not-cover]
 == What CI Does Not Cover
 
