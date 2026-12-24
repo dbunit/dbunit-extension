@@ -23,10 +23,16 @@ package org.dbunit.util.fileloader;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
+import java.net.URL;
+
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * @author Jeff Jensen jeffjensen AT users.sourceforge.net
@@ -54,5 +60,37 @@ public class AbstractDataFileLoaderTest
         final IDataSet ds = loader.load(null);
         assertThat(ds.getTableNames()).as("Default dataset had tables in it.")
                 .isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://user:secret@localhost:8080/a/accounts.xls?sig=token#part,"
+                    + " http://localhost:8080/a/accounts.xls",
+            "http://user:p@ss@localhost/accounts.xls, http://localhost/accounts.xls",
+            "http://user:secret@[::1]:8080/accounts.xls, http://[::1]:8080/accounts.xls",
+            "http://localhost/accounts.xls?user=a@b, http://localhost/accounts.xls",
+            "http://localhost/accounts.xls#token, http://localhost/accounts.xls",
+            "jar:https://user:secret@localhost/tests.jar!/accounts.xls,"
+                    + " jar:https://localhost/tests.jar!/accounts.xls",
+            "jar:https://localhost/tests.jar?sig=token?part!/accounts.xls,"
+                    + " jar:https://localhost/tests.jar"})
+    void testMakeSourceName_urlWithSecrets_leavesThemOut(final String address, final String name)
+            throws Exception
+    {
+        final URL url = URI.create(address).toURL();
+
+        assertThat(AbstractDataFileLoader.makeSourceName(url))
+                .as("A log must not show a password or a signature.").isEqualTo(name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"file:/C:/data/a@b/accounts%231.xls", "file://server/data/accounts.xls",
+            "file:/C:/data//a@b/accounts.xls", "jar:file:/C:/data/tests.jar!/accounts.xls"})
+    void testMakeSourceName_urlOfALocalFile_isTheWholeUrl(final String address) throws Exception
+    {
+        final URL url = URI.create(address).toURL();
+
+        assertThat(AbstractDataFileLoader.makeSourceName(url))
+                .as("The name must lead to the file.").isEqualTo(address);
     }
 }

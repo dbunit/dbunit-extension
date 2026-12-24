@@ -131,6 +131,16 @@ public abstract class AbstractDataFileLoader implements DataFileLoader {
         return ds;
     }
 
+    /**
+     * Returns the URL for a message or a log. Leaves out the user info, the
+     * query, and the fragment, as they can hold a password or a signature, also
+     * those of the jar when the URL is that of a file in a jar.
+     */
+    static String makeSourceName(final URL url) {
+        final String address = url.toExternalForm().replaceFirst("[?#].*", "");
+        return address.replaceFirst("(?<=://)[^/]*@", "");
+    }
+
     /** 
      * Add the replacements in the maps (objects and substrings) to the
      * specified dataset.
