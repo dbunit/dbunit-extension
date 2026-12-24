@@ -59,4 +59,14 @@ class CsvDataFileLoaderTest
                 .hasSizeGreaterThan(0);
         // DataSet loading tests verify data accuracy
     }
+
+    @Test
+    void testLoad_directoryNameWithASlash_loadsTheTables() throws DataSetException
+    {
+        final IDataSet ds = loader.load("/csv/orders/");
+
+        assertThat(ds.getTableNames())
+                .as("The name that the error of FileExtensionDataFileLoader advises must load.")
+                .containsExactly("orders", "orders_row");
+    }
 }

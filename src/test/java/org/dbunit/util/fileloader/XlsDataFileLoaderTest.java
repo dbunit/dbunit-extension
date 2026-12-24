@@ -24,13 +24,7 @@ package org.dbunit.util.fileloader;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.FilterInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.URL;
-import java.net.URLConnection;
-import java.net.URLStreamHandler;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
@@ -76,14 +70,13 @@ class XlsDataFileLoaderTest
     void testLoadDataSet_validWorkbook_closesTheStreamItOpened(final String resource)
             throws Exception
     {
-        final AtomicBoolean closed = new AtomicBoolean();
-        final URL tracked = urlWhoseStreamRecordsClose(resource, closed);
+        final StreamCloseRecordingUrl recordingUrl = new StreamCloseRecordingUrl(resource);
 
-        final IDataSet ds = loader.loadDataSet(tracked);
+        final IDataSet ds = loader.loadDataSet(recordingUrl.getUrl());
 
         assertThat(ds.getTableNames()).as("The workbook must still load.")
                 .hasSizeGreaterThan(0);
-        assertThat(closed.get())
+        assertThat(recordingUrl.isStreamClosed())
                 .as("The loader opened the stream, so it must close it once the workbook is read.")
                 .isTrue();
     }
@@ -92,50 +85,16 @@ class XlsDataFileLoaderTest
     void testLoadDataSet_contentIsNotAWorkbook_closesTheStreamItOpenedAndFails()
             throws Exception
     {
-        final AtomicBoolean closed = new AtomicBoolean();
         // not a workbook at all, so reading it fails before any sheet is loaded
-        final URL tracked = urlWhoseStreamRecordsClose("/xml/flatXmlDataSetTest.xml", closed);
+        final StreamCloseRecordingUrl recordingUrl =
+                new StreamCloseRecordingUrl("/xml/flatXmlDataSetTest.xml");
 
-        assertThatThrownBy(() -> loader.loadDataSet(tracked))
+        assertThatThrownBy(() -> loader.loadDataSet(recordingUrl.getUrl()))
                 .as("Content that is not a workbook must fail to load.")
                 .isInstanceOf(IOException.class);
 
-        assertThat(closed.get())
+        assertThat(recordingUrl.isStreamClosed())
                 .as("The stream must be closed even when reading the workbook fails.")
                 .isTrue();
-    }
-
-    private URL urlWhoseStreamRecordsClose(final String resource, final AtomicBoolean closed)
-            throws Exception
-    {
-        final URL source = getClass().getResource(resource);
-        return new URL(null, "tracked:" + resource, new URLStreamHandler()
-        {
-            @Override
-            protected URLConnection openConnection(final URL url)
-            {
-                return new URLConnection(url)
-                {
-                    @Override
-                    public void connect()
-                    {
-                    }
-
-                    @Override
-                    public InputStream getInputStream() throws IOException
-                    {
-                        return new FilterInputStream(source.openStream())
-                        {
-                            @Override
-                            public void close() throws IOException
-                            {
-                                closed.set(true);
-                                super.close();
-                            }
-                        };
-                    }
-                };
-            }
-        });
     }
 }

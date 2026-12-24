@@ -57,7 +57,8 @@ pull it in. Add it yourself to use this format:
 ----
 
 `poi` reads and writes the legacy `.xls` format. `poi-ooxml` is for the newer `.xlsx` format,
-which `XlsDataFileLoader` also reads, so leave it out only when every Excel file is an `.xls`.
+which `XlsDataFileLoader` and `FileExtensionDataFileLoader` also read, so leave it out only when
+every Excel file is an `.xls`.
 
 Without `poi` on the classpath, creating an `XlsDataSet`, writing one, or loading a `.xls` or
 `.xlsx` file through a data file loader fails with a `DataSetException` that names the
