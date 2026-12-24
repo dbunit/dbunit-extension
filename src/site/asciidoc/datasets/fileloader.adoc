@@ -5,8 +5,9 @@ prep or expected data. `org.dbunit.util.fileloader` has a set of data file
 loader classes that load datasets from files on the classpath, combining
 classpath-resource reading with
 link:decorators.html#replacementdataset[ReplacementDataSet] substitution —
-every dataset a loader returns has already had its configured replacement
-objects/substrings applied.
+every dataset that `load()` returns has already had its configured replacement
+objects/substrings applied. `loadDataSet(URL)` returns the file as it is, for a
+loader that delegates to another one.
 
 [cols="1,2", options="header"]
 |===
@@ -16,6 +17,9 @@ objects/substrings applied.
 |link:../apidocs/org/dbunit/util/fileloader/FullXmlDataFileLoader.html[FullXmlDataFileLoader] |link:xml.html[XmlDataSet]
 |link:../apidocs/org/dbunit/util/fileloader/CsvDataFileLoader.html[CsvDataFileLoader] |link:csv.html[CsvDataSet] (via `CsvURLDataSet`)
 |link:../apidocs/org/dbunit/util/fileloader/XlsDataFileLoader.html[XlsDataFileLoader] |link:excel.html[XlsDataSet]
+|link:../apidocs/org/dbunit/util/fileloader/JsonDataFileLoader.html[JsonDataFileLoader] (since 3.7.0) |link:json.html[JsonDataSet]
+|link:../apidocs/org/dbunit/util/fileloader/YamlDataFileLoader.html[YamlDataFileLoader] (since 3.7.0) |link:yaml.html[YamlDataSet]
+|link:../apidocs/org/dbunit/util/fileloader/FileExtensionDataFileLoader.html[FileExtensionDataFileLoader] (since 3.7.0) |The dataset of the file's format, see <<byextension>>
 |===
 
 Each extends
@@ -34,6 +38,57 @@ A simple usage example:
 ----
 DataFileLoader loader = new FlatXmlDataFileLoader();
 IDataSet ds = loader.load("/the/package/prepData.xml");
+----
+
+[#byextension]
+== Choosing the Format by File Extension
+
+link:../apidocs/org/dbunit/util/fileloader/FileExtensionDataFileLoader.html[FileExtensionDataFileLoader]
+chooses the format of each file by its extension, so the files of one test can have different
+formats:
+
+[cols="1,2", options="header"]
+|===
+|Extension |Format
+
+|`.xml` |link:flatxml.html[Flat XML]
+|`.json` |link:json.html[JSON]
+|`.yaml`, `.yml` |link:yaml.html[YAML]
+|`.xls`, `.xlsx` |link:excel.html[Excel]
+|===
+
+[source,java]
+----
+DataFileLoader loader = new FileExtensionDataFileLoader();
+IDataSet prepDs = loader.load("/the/package/prepData.xml");
+IDataSet expectedDs = loader.load("/the/package/expectedData.json");
+----
+
+* A file with another extension, or with none, fails with a `DatabaseUnitRuntimeException` that
+names the file and the supported extensions.
+* A CSV dataset is a directory, so load it with `CsvDataFileLoader`, and end its name with a
+slash, as in `/the/package/csv/`.
+* The loader always reads an `.xml` file as flat XML. Load a full XML file with
+`FullXmlDataFileLoader`: read as flat XML, its elements become tables with names such as
+`table`, `row`, and `value`, and the test usually fails with an error that names one or more of
+them, or the `dataset.dtd` of its `DOCTYPE`.
+* A JSON or YAML dataset matches table names with regard to case, so `getTable("account")` does
+not find the table `ACCOUNT`, while a flat XML or Excel dataset finds it.
+`DefaultPrepAndExpectedTestCase` matches them the same way for every format.
+
+[#columnsensing]
+=== Column Sensing for Flat XML
+
+Flat XML takes the columns of a table from its first row and ignores, with a warning, a column
+that only a later row has (see link:values.html#columnsensing[Dataset Values: column sensing]).
+To load such a column, give the loader a `FlatXmlDataSetBuilder` with column sensing on. The
+other formats load as before:
+
+[source,java]
+----
+FlatXmlDataSetBuilder builder = new FlatXmlDataSetBuilder();
+builder.setColumnSensing(true);
+DataFileLoader loader = new FileExtensionDataFileLoader(builder);
 ----
 
 == Replacement Objects and Substrings

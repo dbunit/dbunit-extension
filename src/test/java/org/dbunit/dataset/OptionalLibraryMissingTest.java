@@ -35,6 +35,8 @@ import java.nio.file.Paths;
 
 import org.dbunit.DatabaseUnitRuntimeException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Proves reading or writing a JSON or YAML dataset on a classpath without Jackson or SnakeYAML
@@ -354,6 +356,72 @@ class OptionalLibraryMissingTest
         assertThat(dataSet)
                 .as("With the library present, nothing is reported missing and the dataset is"
                         + " built as usual.")
+                .isNotNull();
+    }
+
+    @Test
+    void testJsonDataFileLoader_jacksonMissing_failsNamingTheDependency() throws Exception
+    {
+        final ClassLoader loader =
+                new LibraryHidingClassLoader(JACKSON_PREFIX, JSON_PACKAGE, LOADER_PACKAGE);
+        final Class<?> loaderClass = loader.loadClass(LOADER_PACKAGE + "JsonDataFileLoader");
+        final Object dataFileLoader = loaderClass.getConstructor().newInstance();
+
+        final Throwable thrown = failureOf(() -> loaderClass.getMethod("load", String.class)
+                .invoke(dataFileLoader, "/org/dbunit/util/fileloader/test.json"));
+
+        assertThat(thrown).hasMessageContaining("com.fasterxml.jackson.core:jackson-databind");
+    }
+
+    @Test
+    void testYamlDataFileLoader_snakeYamlMissing_failsNamingTheDependency() throws Exception
+    {
+        final ClassLoader loader =
+                new LibraryHidingClassLoader(SNAKEYAML_PREFIX, YAML_PACKAGE, LOADER_PACKAGE);
+        final Class<?> loaderClass = loader.loadClass(LOADER_PACKAGE + "YamlDataFileLoader");
+        final Object dataFileLoader = loaderClass.getConstructor().newInstance();
+
+        final Throwable thrown = failureOf(() -> loaderClass.getMethod("load", String.class)
+                .invoke(dataFileLoader, "/yaml/dataSetTest.yml"));
+
+        assertThat(thrown).hasMessageContaining("org.yaml:snakeyaml");
+    }
+
+    @Test
+    void testFileExtensionDataFileLoader_poiMissing_failsNamingTheDependencyForAnXlsxFile()
+            throws Exception
+    {
+        final ClassLoader loader =
+                new LibraryHidingClassLoader(POI_PREFIX, EXCEL_PACKAGE, LOADER_PACKAGE);
+        final Class<?> loaderClass =
+                loader.loadClass(LOADER_PACKAGE + "FileExtensionDataFileLoader");
+        final Object dataFileLoader = loaderClass.getConstructor().newInstance();
+
+        final Throwable thrown = failureOf(() -> loaderClass.getMethod("load", String.class)
+                .invoke(dataFileLoader, "/xml/dataSetTest.xlsx"));
+
+        assertThat(thrown)
+                .as("The loader should say what to add for an .xlsx file, rather than fail with"
+                        + " a NoClassDefFoundError.")
+                .hasMessageContaining(POI_COORDINATES).hasMessageContaining(POI_OOXML_COORDINATES);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {JACKSON_PREFIX, SNAKEYAML_PREFIX, POI_PREFIX})
+    void testFileExtensionDataFileLoader_libraryOfAnotherFormatMissing_loadsAFlatXmlFile(
+            final String hiddenPrefix) throws Exception
+    {
+        final ClassLoader loader = new LibraryHidingClassLoader(hiddenPrefix, EXCEL_PACKAGE,
+                JSON_PACKAGE, YAML_PACKAGE, LOADER_PACKAGE);
+        final Class<?> loaderClass =
+                loader.loadClass(LOADER_PACKAGE + "FileExtensionDataFileLoader");
+        final Object dataFileLoader = loaderClass.getConstructor().newInstance();
+
+        final Object dataSet = loaderClass.getMethod("load", String.class)
+                .invoke(dataFileLoader, "/org/dbunit/util/fileloader/test.xml");
+
+        assertThat(dataSet)
+                .as("A project without the library of one format should still load the others.")
                 .isNotNull();
     }
 

@@ -45,9 +45,9 @@ spelling of its first appearance, and does not add a second column. A column nam
 one row, in the same case or in two, such as `ID` and `id`, throws a `DataSetException`.
 
 Table names are always case-sensitive — unlike some other formats, there is no
-case-insensitive table lookup fallback. A test that calls `getTable()` on a YAML
-dataset itself uses the name as written: `getTable("account")` does not find a
-table named `ACCOUNT`.
+case-insensitive table lookup fallback. A test that loads a YAML dataset through a
+link:fileloader.html[data file loader] and calls `getTable()` on it itself uses the
+name as written: `getTable("account")` does not find a table named `ACCOUNT`.
 `DefaultPrepAndExpectedTestCase` is not affected, as it looks tables up the way the
 connection's `FEATURE_CASE_SENSITIVE_TABLE_NAMES` says, whatever the format.
 
