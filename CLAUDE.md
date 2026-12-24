@@ -133,6 +133,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - The prefix is their `DBUNIT_BRANCH_PREFIX` setting, under `"env"` in `.claude/settings.local.json`, with its separator: with `jj-`, a work branch is `jj-1079-dst-gap`, and a backup is `jj-backup/<branch>-<yyyymmdd>-<reason>`.
     - When it is unset, ask for it before you create the branch, and save the answer there. Suggest the initials of `git config user.name`, or the GitHub login when the name is one word or `git branch -a` shows that someone else's branches start with those initials.
     - Keep the names of existing branches, and of the branches that a script or a workflow names.
+  - Keep a body of work on its branch until it is complete and proven, then land it once, not part by part: on main, its commits can no longer be corrected and squashed.  A small, self-contained fix can follow later as a commit of its own.
   - When making changes, ensure unit tests cover it and add or update unit tests as needed.
 - Tests:
   - `<ClassName>Test` for unit test class
