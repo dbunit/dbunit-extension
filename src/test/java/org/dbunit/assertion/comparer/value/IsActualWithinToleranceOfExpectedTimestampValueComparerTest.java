@@ -219,6 +219,82 @@ class IsActualWithinToleranceOfExpectedTimestampValueComparerTest
     }
 
     @Test
+    void testIsExpected_ExpectedHasNoValueActualNotNull_False() throws DatabaseUnitException
+    {
+        final boolean actual = isExpectedWithoutTolerance(ITable.NO_VALUE, new Timestamp(1000));
+
+        assertThat(actual).as("A cell without a value should compare as a null, which matches only"
+                + " a null.").isFalse();
+    }
+
+    @Test
+    void testIsExpected_ExpectedHasNoValueActualNull_True() throws DatabaseUnitException
+    {
+        final boolean actual = isExpectedWithoutTolerance(ITable.NO_VALUE, null);
+
+        assertThat(actual).as("A cell without a value should compare as a null, which matches only"
+                + " a null.").isTrue();
+    }
+
+    @Test
+    void testIsExpected_ActualHasNoValue_False() throws DatabaseUnitException
+    {
+        final boolean actual = isExpectedWithoutTolerance(new Timestamp(1000), ITable.NO_VALUE);
+
+        assertThat(actual).as("A cell without a value should compare as a null, which matches only"
+                + " a null.").isFalse();
+    }
+
+    private static boolean isExpectedWithoutTolerance(final Object expectedValue,
+            final Object actualValue) throws DatabaseUnitException
+    {
+        final IsActualWithinToleranceOfExpectedTimestampValueComparer sut =
+                new IsActualWithinToleranceOfExpectedTimestampValueComparer(0, 0);
+        return sut.isExpected(null, null, 0, "CREATED", DataType.TIMESTAMP, expectedValue,
+                actualValue);
+    }
+
+    @Test
+    void testIsExpected_DateColumnWithEqualDates_True() throws DatabaseUnitException
+    {
+        final IsActualWithinToleranceOfExpectedTimestampValueComparer sut =
+                new IsActualWithinToleranceOfExpectedTimestampValueComparer(0, 0);
+
+        final boolean actual = sut.isExpected(null, null, 0, "CREATED", DataType.DATE,
+                "2026-01-01", java.sql.Date.valueOf("2026-01-01"));
+
+        assertThat(actual).as("The comparer should compare two dates as timestamps at midnight.")
+                .isTrue();
+    }
+
+    @Test
+    void testIsExpected_DateColumnWithExpectedTimeOfDay_False() throws DatabaseUnitException
+    {
+        final IsActualWithinToleranceOfExpectedTimestampValueComparer sut =
+                new IsActualWithinToleranceOfExpectedTimestampValueComparer(0, 1000);
+        final long excelDateCell = Timestamp.valueOf("2026-01-01 10:00:00").getTime();
+
+        final boolean actual = sut.isExpected(null, null, 0, "CREATED", DataType.DATE,
+                excelDateCell, java.sql.Date.valueOf("2026-01-01"));
+
+        assertThat(actual).as("The comparer should not hide a time of day in the expected value of"
+                + " a DATE column, as the comparison of equal values does not either.").isFalse();
+    }
+
+    @Test
+    void testIsExpected_DateColumnWithExpectedTextWithOffset_True() throws DatabaseUnitException
+    {
+        final IsActualWithinToleranceOfExpectedTimestampValueComparer sut =
+                new IsActualWithinToleranceOfExpectedTimestampValueComparer(0, 0);
+
+        final boolean actual = sut.isExpected(null, null, 0, "CREATED", DataType.DATE,
+                "2026-01-01 10:00:00 +0000", java.sql.Date.valueOf("2026-01-01"));
+
+        assertThat(actual).as("The comparer should count a text with an offset as the date that it"
+                + " holds in a DATE column, as the comparison of equal values does.").isTrue();
+    }
+
+    @Test
     void testIsExpected_withStringExpectedAndTimestampActual_returnsTrue() throws DatabaseUnitException
     {
         final long lowToleranceValueInMillis = 500;
