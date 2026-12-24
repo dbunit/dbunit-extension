@@ -807,6 +807,8 @@
           <version>${failsafePluginVersion}</version>
           <configuration>
             <redirectTestOutputToFile>true</redirectTestOutputToFile>
+            <!-- the -output.txt file has the output, so copy only that of failed tests into the XML -->
+            <enableOutErrElements>false</enableOutErrElements>
             <systemPropertyVariables>
               <derby.stream.error.file>${project.build.directory}/derby.log</derby.stream.error.file>
               <dbunit.profile>${dbunit.profile}</dbunit.profile>
@@ -1057,6 +1059,8 @@
             <skipTests>${surefirePluginSkip}</skipTests>
             <argLine>${argLine} -Duser.timezone=${test.timezone}</argLine>
             <redirectTestOutputToFile>true</redirectTestOutputToFile>
+            <!-- the -output.txt file has the output, so copy only that of failed tests into the XML -->
+            <enableOutErrElements>false</enableOutErrElements>
             <includes>
               <include>**/*Test.java</include>
             </includes>
