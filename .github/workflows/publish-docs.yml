@@ -55,10 +55,11 @@ jobs:
     - uses: ./.github/actions/jdk-setup
       with:
         cache-read-only: 'true'
-    - name: Build project
-      run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean install -DskipTests
-    - name: Generate Maven site
-      run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} site -Dproject.build.outputTimestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    # One Maven call: in the commit that prepares a release, the API compatibility report names the
+    # project itself as the new version. A call of its own for the site has no jar for it and fails.
+    # The verify phase, not package: the site reports the results and the coverage of the ITs.
+    - name: Build the project and generate the Maven site
+      run: ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} clean verify site -DskipTests -Dproject.build.outputTimestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     - name: Upload Pages artifact
       if: >-
         github.event_name == 'workflow_dispatch' ||
