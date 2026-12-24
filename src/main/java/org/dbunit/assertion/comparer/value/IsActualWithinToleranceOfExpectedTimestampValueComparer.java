@@ -77,15 +77,17 @@ public class IsActualWithinToleranceOfExpectedTimestampValueComparer
             final Object actualValue) throws DatabaseUnitException
     {
         final boolean isExpected;
+        // a cell without a value, such as <none/> in an XML dataset, compares as a null
+        final Object expected = expectedValue == ITable.NO_VALUE ? null : expectedValue;
+        final Object actual = actualValue == ITable.NO_VALUE ? null : actualValue;
 
         // handle nulls: prevent NPE and isExpected=true when both null
-        if (expectedValue == null || actualValue == null)
+        if (expected == null || actual == null)
         {
-            isExpected = isExpectedWithNull(expectedValue, actualValue);
+            isExpected = isExpectedWithNull(expected, actual);
         } else
         {
-            isExpected =
-                    isExpectedWithoutNull(expectedValue, actualValue, dataType);
+            isExpected = isExpectedWithoutNull(expected, actual, dataType);
         }
 
         return isExpected;
@@ -111,24 +113,30 @@ public class IsActualWithinToleranceOfExpectedTimestampValueComparer
     }
 
     /**
-     * Neither is null so compare values with tolerance.
+     * Neither is null so compare values with tolerance. Converts both values to a
+     * {@link Timestamp} first. A date without a time counts as its midnight. A date with a time,
+     * such as an Excel date cell can hold, keeps its time, also in a <code>DATE</code> column.
+     * In such a column, a text with an offset counts as the midnight of the date that it holds.
      *
      * @param expectedValue the expected value, not null.
      * @param actualValue the actual value, not null.
-     * @param dataType the data type used to cast both values to a {@link Timestamp}.
+     * @param dataType Gives the data type of the column. This method casts both values with it
+     *            before it converts them to a {@link Timestamp}.
      * @return <code>true</code> if actualValue is within tolerance of expectedValue.
-     * @throws TypeCastException if either value cannot be cast using dataType.
+     * @throws TypeCastException Signals that this method could not cast a value with dataType, or
+     *             could not convert it to a {@link Timestamp}.
      */
     protected boolean isExpectedWithoutNull(final Object expectedValue, final Object actualValue,
             final DataType dataType) throws TypeCastException {
         assertNotNull(expectedValue, "expectedValue is null.");
         assertNotNull(actualValue, "actualValue is null.");
 
-        final Object actualTimestamp = getCastedValue(actualValue, dataType);
+        final Object actualCasted = getCastedValue(actualValue, dataType);
+        final Object actualTimestamp = DataType.TIMESTAMP.typeCast(actualCasted);
         final long actualTime = convertValueToTimeInMillis(actualTimestamp);
 
-        final Object expectedTimestamp =
-                getCastedValue(expectedValue, dataType);
+        final Object expectedCasted = getCastedValue(expectedValue, dataType);
+        final Object expectedTimestamp = DataType.TIMESTAMP.typeCast(expectedCasted);
         final long expectedTime = convertValueToTimeInMillis(expectedTimestamp);
 
         final long diffTime = calcTimeDifference(actualTime, expectedTime);
