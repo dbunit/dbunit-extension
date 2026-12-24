@@ -36,7 +36,9 @@
          65), and those of junit-jupiter 6.x require Java 17. -->
     <enforcerJavaVersion>21</enforcerJavaVersion>
     <checkstyle.excludes>org/dbunit/util/concurrent/*.java</checkstyle.excludes>
-    <mavenVersion>3.0.4</mavenVersion>
+    <!-- Minimum Maven to build dbUnit: properties-maven-plugin (propertiesPluginVersion), Surefire,
+         and Failsafe require it. Publishing to Maven Central requires Maven 3.9.2. -->
+    <mavenVersion>3.9.0</mavenVersion>
     <!-- non-UTC timezone for testing -->
     <test.timezone>Europe/Berlin</test.timezone>
 

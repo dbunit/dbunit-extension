@@ -18,7 +18,8 @@ manually isn't necessary. The wrapper downloads and runs the exact Maven version
 so every contributor and CI runner builds with the same known Maven version,
 regardless of what the system may have installed.
 
-Always invoke `./mvnw` rather than a separately installed `mvn`.
+Always invoke `./mvnw` rather than a separately installed `mvn`. The build stops with an error
+when the Maven version is older than 3.9.0.
 
 Once having Java and Git, build DbUnit by just typing `./mvnw`! The items below describe every step.
 
