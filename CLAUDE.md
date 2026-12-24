@@ -257,6 +257,12 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
 
 Log files: All test output is written to log files in `target` directory. When a test failure needs deeper investigation, grep this file for the exception rather than relying solely on Failsafe report summaries.
 
+Build tooling traps:
+
+- javadoc shows only the first 100 warnings, and the build still passes. To see them all, add `<additionalOption>-Xmaxwarns 100000</additionalOption>` next to the `-Xdoclint` option in `pom.xml` for that run.
+- A Checkstyle result counts only when the pinned engine ran: `target/site/checkstyle.html` names its version, which must be the `checkstyleVersion` of `pom.xml`.
+- The index of search.maven.org is out of date: in December 2026, its newest dbUnit was 3.0.0. To see whether Maven Central has an artifact, read `https://repo1.maven.org/maven2/<group as a path>/<artifact>/maven-metadata.xml`.
+
 ## Jackknife
 
 - When you need to inspect, decompile, or find classes in jar dependencies,
