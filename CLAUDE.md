@@ -230,6 +230,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - changes.xml file
     - Always create and commit changes.xml updates with the corresponding feature or bug changes.
     - Add changes.xml updates at the bottom of the list.
+    - After every edit, rebase, and merge of the file, run `./mvnw changes:changes-validate -Dchanges.validate.failed=true`.  Git can merge one `<action>` into another without a conflict; such a file still parses as XML, and without the property the goal only warns.
     - Ensure each changes.xml entry has these attributes populated and ask when unknown: dev, type, issue, system="github", and due-to.
     - Credit each change to the person who made it, the same in three places: the commit's author, the entry's `due-to`, and the GitHub issue's assignee.
       - `due-to` is the GitHub login of whoever made the change, a contributor or a committer.
