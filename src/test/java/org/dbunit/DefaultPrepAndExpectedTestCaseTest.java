@@ -53,6 +53,7 @@ import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.dbunit.operation.DatabaseOperation;
 import org.dbunit.util.fileloader.DataFileLoader;
 import org.dbunit.util.fileloader.FlatXmlDataFileLoader;
@@ -1579,6 +1580,28 @@ class DefaultPrepAndExpectedTestCaseTest
                         .isInstanceOf(DbComparisonFailure.class)
                         .hasMessageContaining("NAME")
                         .hasMessageContaining("expected:<Checking> but was:<Savings>");
+    }
+
+    @Test
+    void testVerifyData_textInANumericColumnOfTwoRows_throwsNamingTheTableAndColumn()
+            throws Exception
+    {
+        final DefaultTable actualTable =
+                new DefaultTable("ACCOUNT", new Column[] {new Column("ID", DataType.BIGINT)});
+        actualTable.addRow(new Object[] {1L});
+        actualTable.addRow(new Object[] {2L});
+        final DefaultTable expectedTable =
+                new DefaultTable("ACCOUNT", new Column[] {new Column("ID", DataType.UNKNOWN)});
+        expectedTable.addRow(new Object[] {"1"});
+        expectedTable.addRow(new Object[] {"1O"});
+
+        assertThatThrownBy(() -> tc.verifyData(expectedTable, actualTable, null, null, null, null,
+                false))
+                        .as("The sort runs before the comparison, so its error should also say"
+                                + " where the value is.")
+                        .isExactlyInstanceOf(TypeCastException.class)
+                        .hasMessageContaining("table=ACCOUNT, col=ID")
+                        .hasMessageContaining("<1O>");
     }
 
     @Test

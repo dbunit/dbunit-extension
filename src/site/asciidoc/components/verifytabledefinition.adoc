@@ -141,8 +141,8 @@ comparison pairs the wrong rows.
 * The same goes for a column of
 link:../datacomparisons/valuecomparer.html#regularexpression[regular expressions]. When
 different expressions in a numeric or timestamp column have to sort the rows, the
-verification fails with a `TypeCastException`, because an expression is not a value of that
-data type.
+verification fails with a `TypeCastException` that names the table and the column, because an
+expression is not a value of that data type.
 * Leave the ID out of the expected table, and exclude it, when the order in which the rows
 are inserted is not known, for example when Hibernate reorders a batch insert. The other
 columns then pair the rows.
