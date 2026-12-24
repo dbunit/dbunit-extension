@@ -174,6 +174,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - A squashed commit keeps its oldest member's author date, and its message describes the combined final state with the members' trailers deduplicated in one footer block.
     - Before moving the branch: create a backup branch, verify the new tip's tree equals the old tip's, and compile every commit whose tree changed. A conflict-free replay does not prove that the commits in between still build.
     - Do not push a rewritten branch unless told to; it needs `--force-with-lease`.
+    - GitHub's "Rebase and merge" gives every commit a new hash.  Before rebasing a branch that was cut from the merged branch, compare main with the old tip of the merged branch (`git diff`).  When the merged content is equal, move only the branch's own commits: `git rebase --onto origin/main <old tip of the merged branch>`.
 
 - Commit Messages:
   - Adhere strictly to de facto standard Git commit message formatting: a subject line, one blank line, the body, one blank line, then the footer.  Line wrapping is the rule most often missed.
