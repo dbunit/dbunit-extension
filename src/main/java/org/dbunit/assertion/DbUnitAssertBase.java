@@ -18,6 +18,7 @@ import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -722,7 +723,9 @@ public class DbUnitAssertBase
      * @param columnValueComparers the per-column value comparers to use.
      * @param rowNum the row index of the cell to compare.
      * @param columnNum the index, into comparisonCols, of the column to compare.
-     * @throws DatabaseUnitException if the cell comparison fails.
+     * @throws DatabaseUnitException Signals that the value comparer could not compare the values.
+     *             Since 3.7.0, the message names the table, the row, and the column. A
+     *             {@link TypeCastException} or a {@link DataSetException} of the comparer stays one.
      */
     protected void compareData(final ITable expectedTable,
             final ITable actualTable, final ComparisonColumn[] comparisonCols,
@@ -757,13 +760,41 @@ public class DbUnitAssertBase
                                 + " to expectedValue={} with valueComparer={}",
                         actualValue, expectedValue, valueComparer);
             }
-            final String failMessage =
-                    valueComparer.compare(expectedTable, actualTable, rowNum,
-                            columnName, dataType, expectedValue, actualValue);
+            final String failMessage;
+            try
+            {
+                failMessage = valueComparer.compare(expectedTable, actualTable,
+                        rowNum, columnName, dataType, expectedValue,
+                        actualValue);
+            } catch (final TypeCastException e)
+            {
+                final String message = nameThePlace(expectedTable, rowNum, columnName, e);
+                throw new TypeCastException(message, e);
+            } catch (final DataSetException e)
+            {
+                final String message = nameThePlace(expectedTable, rowNum, columnName, e);
+                throw new DataSetException(message, e);
+            } catch (final DatabaseUnitException e)
+            {
+                final String message = nameThePlace(expectedTable, rowNum, columnName, e);
+                throw new DatabaseUnitException(message, e);
+            }
 
             failIfNecessary(expectedTable, actualTable, failureHandler, rowNum,
                     columnName, expectedValue, actualValue, failMessage);
         }
+    }
+
+    /**
+     * Returns the message of a comparer's error together with the place of the values that the
+     * comparer could not compare.
+     */
+    private static String nameThePlace(final ITable expectedTable, final int rowNum,
+            final String columnName, final DatabaseUnitException comparerError)
+    {
+        final String tableName = expectedTable.getTableMetaData().getTableName();
+        return "Could not compare the values (table=" + tableName + ", row=" + rowNum + ", col="
+                + columnName + "): " + comparerError.getMessage();
     }
 
     /**

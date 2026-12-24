@@ -73,8 +73,8 @@ order of an array's elements does.
 two fractions that differ only past what a `double` holds differ, and a whole number differs
 from a number with a fraction, so `1` and `1.0` are not equal.
 * A value must be one JSON document. Content after the first value, such as `{"a":1} xyz` or a
-second document, fails the comparison with a `DatabaseUnitException` that names the column and
-the row, as any other invalid value does. Jackson 2.9 and later can check for it; an older
+second document, fails the comparison with a `DatabaseUnitException` that names the table, the
+row, and the column, as any other invalid value does. Jackson 2.9 and later can check for it; an older
 Jackson ignores the content.
 
 It is easy to add your own implementations of the
@@ -160,6 +160,10 @@ Since 3.6.0 a key of the column value comparers matches its column without regar
 comparers of a dataset, a key matches its table the same way, or exactly when the dataset has
 case-sensitive table names. Two keys that differ only in case then name the same column or table,
 so the assertion rejects them with an `IllegalArgumentException`.
+
+When a comparer cannot compare two values, for example because the expected value of a numeric
+column is text, the assertion throws a `DatabaseUnitException`. Since 3.7.0 its message names the
+table, the row, and the column, and its cause is the exception of the comparer.
 
 === TestCase with ValueComparer Classes
 
