@@ -67,7 +67,7 @@
         How to learn more about known and fixed issues?
       </question>
       <answer>
-      <p>Look at <a href="changes.html">Changes Report</a> and at <a href="issue-tracking.html">Issue Tracking</a>.</p>
+      <p>Look at <a href="changes.html">Changes Report</a> and at <a href="issue-management.html">Issue Tracking</a>.</p>
       </answer>
     </faq>
   </part>  
@@ -352,7 +352,8 @@ IDataSet dataSet = new CachedDataSet(producer);
       shares one connection across setupData(), verifyData(), and cleanupData(). With
       IOperationListener.NO_OP_OPERATION_LISTENER on its databaseTester, cleanupData() leaves that
       connection open for other tests to reuse. With a custom non-closing listener, also call
-      <a href="apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html#setCloseConnectionAfterTest(boolean)">setCloseConnectionAfterTest(false)</a>
+      <!-- Not a relative link: the site plugin rewrites the parentheses in its anchor. -->
+      <a href="https://dbunit.github.io/dbunit-extension/apidocs/org/dbunit/DefaultPrepAndExpectedTestCase.html#setCloseConnectionAfterTest(boolean)">setCloseConnectionAfterTest(false)</a>
       so cleanupData() does not close a connection other tests still expect to reuse.
       </p>
       <h5>
