@@ -33,6 +33,19 @@ jobs:
         with:
           version: 1.7.12  # pin the tool; the action otherwise resolves 'latest' at run time
 
+  script-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Pinned, like zizmor below. pipx is preinstalled on ubuntu-latest.
+      - name: Test the Python scripts
+        run: pipx run pytest==9.2.0 .github/scripts
+
   zizmor:
     runs-on: ubuntu-latest
     timeout-minutes: 5
