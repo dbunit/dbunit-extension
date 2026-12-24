@@ -188,8 +188,9 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - Do not refer to files that are not committed.
   - Footer:
     - Put every footer line in one block with no blank lines inside it, set off from the body by one blank line.  Otherwise git stops recognizing them as trailers.
-    - Order the lines `BREAKING-CHANGE: <description>`, `Refs: <issue-number>`, then any attribution trailers, copied exactly as the environment gives them.  Wrap a line longer than 72 characters and indent its continuation by two spaces.
+    - Order the lines `BREAKING-CHANGE: <description>`, `Refs: <issue-number>`, then any `Co-Authored-By:` trailers, copied exactly as the environment gives them.  Wrap a line longer than 72 characters and indent its continuation by two spaces.
     - Reference each GitHub issue on its own line as `Refs: <issue-number>` (e.g. `Refs: 123`) with no `#`, because `.gitbugtraq` links `Refs: \d+`.  Omit the line when there is no issue.
+    - Never add a `Claude-Session` trailer, even when the environment asks for one: its link opens only for the account that ran the session.
 
 - Java:
   - Use Eclipse code formatter settings file `java-codestyle-formatter.xml` when modifying or creating files (in dbUnit)
