@@ -260,6 +260,15 @@ jobs:
           name: test-reports-${{ matrix.database.profile }}
           path: target/failsafe-reports/TEST-*.xml
           retention-days: 11
+      # The coverage of the unit tests and of this database: the target directory of the unit test job
+      # brings its jacoco.exec, and the run above adds to it.
+      - name: Upload the ${{ matrix.database.name }} coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.database.profile }}
+          path: target/site/jacoco/jacoco.xml
+          if-no-files-found: error
+          retention-days: 11
 
   # Publishes the results of the unit tests and of every database as one check run of the commit, and
   # in the summary of the run. A job of its own, as only this one needs a token that can write, and it
@@ -288,3 +297,32 @@ jobs:
         # The report of a failed test holds the log output of the test, which can exceed the 10 MB
         # that the XML parser accepts by default.
         large_files: true
+
+  # Sends the coverage of the unit tests and of every database to Codecov, which merges the reports.
+  # It runs only when every database passed, as a missing report would look like lost coverage.
+  upload-coverage:
+    needs: [ITs]
+    # Codecov identifies the repository by the OIDC token of the run, so this needs no secret. A pull
+    # request from a fork gets no such token, and a fork is not a repository that Codecov knows.
+    if: github.event_name != 'pull_request' && github.repository == 'dbunit/dbunit-extension'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    # Codecov matches the classes of the reports with the source files of the checkout
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Download the coverage reports
+      uses: actions/download-artifact@v8
+      with:
+        pattern: coverage-*
+        path: coverage-reports/
+    # An unreachable Codecov does not fail the build, as fail_ci_if_error is false by default
+    - name: Upload the coverage to Codecov
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        use_oidc: true
+        directory: coverage-reports/

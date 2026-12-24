@@ -84,6 +84,15 @@ runs. The summary of the workflow run shows the same numbers.
 
 The token of a pull request from a fork cannot write a check, so its run has only the summary.
 
+[#code-coverage]
+== Code Coverage
+
+Each database job uploads a JaCoCo report with the coverage of the unit tests and of its
+integration tests. When every database passed, the `upload-coverage` job sends the reports to
+link:https://app.codecov.io/gh/dbunit/dbunit-extension[Codecov], which merges them, so code that
+only one database runs counts as covered. The coverage informs only: `.codecov.yml` keeps a drop
+from failing a commit. A pull request from a fork sends no coverage.
+
 [#what-ci-does-not-cover]
 == What CI Does Not Cover
 
