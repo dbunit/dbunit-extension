@@ -24,6 +24,7 @@ import xml.etree.ElementTree as ET
 
 SECTION_START_MARKER = "Changes in this version include:"
 HEADER_RE = re.compile(r'^[A-Za-z][A-Za-z0-9 /_-]*:$')
+BLANK_LINE_RE = re.compile(r'\n\s*\n')
 BULLET_PREFIX = "o "
 ISSUE_RE = re.compile(r'\bIssue:\s*(\d+)\.')
 
@@ -57,7 +58,11 @@ def parse_args():
 
 
 def find_release_description(changes_file, version):
-    """Return the description attribute of <release version="version">."""
+    """Return the description attribute of <release version="version">.
+
+    Raises ValueError when an action of the release contains a blank line: the
+    announcement text does not show where such an action ends.
+    """
     try:
         tree = ET.parse(changes_file)
     except ET.ParseError as exc:
@@ -80,6 +85,13 @@ def find_release_description(changes_file, version):
                     f'<release version="{version}"> in {changes_file} has no '
                     "description attribute."
                 )
+            for action in release.iterfind(f"{prefix}action", ns):
+                text = "".join(action.itertext()).strip()
+                if BLANK_LINE_RE.search(text):
+                    raise ValueError(
+                        f"The action {text.splitlines()[0]!r} in {changes_file} "
+                        "contains a blank line. Remove the blank line."
+                    )
             return description
 
     raise ValueError(f'No <release version="{version}"> found in {changes_file}.')
@@ -89,8 +101,13 @@ def extract_sections(announcement_text):
     """Return [(header, [bullet, ...]), ...] parsed from the announcement text.
 
     Only the categorized sections between the "Changes in this version
-    include:" marker and the plugin's closing boilerplate (the first line
-    that is neither a header nor a bullet) are returned.
+    include:" marker and the plugin's closing boilerplate are returned. A
+    line that directly follows a bullet continues it, as the plugin keeps the
+    line breaks of an action. The boilerplate starts at the first other line
+    that is neither a header nor a bullet.
+
+    Raises ValueError when a bullet follows that line, as the announcement
+    would then lack it.
     """
     lines = announcement_text.splitlines()
     try:
@@ -111,19 +128,29 @@ def extract_sections(announcement_text):
         if current_header is not None:
             sections.append((current_header, current_bullets[:]))
 
-    for raw in lines[start + 1:]:
+    after_bullet = False
+    rest = lines[start + 1:]
+    for index, raw in enumerate(rest):
         stripped = raw.strip()
         if not stripped:
-            continue
-        if stripped.startswith(BULLET_PREFIX):
+            after_bullet = False
+        elif stripped.startswith(BULLET_PREFIX):
             if current_header is None:
                 continue
             current_bullets.append(stripped[len(BULLET_PREFIX):].strip())
+            after_bullet = True
+        elif after_bullet:
+            current_bullets[-1] += " " + stripped
         elif HEADER_RE.match(stripped):
             flush()
             current_header = stripped[:-1]
             current_bullets = []
         else:
+            if any(ln.strip().startswith(BULLET_PREFIX) for ln in rest[index:]):
+                raise ValueError(
+                    f"Could not read the announcement past the line {stripped!r}; "
+                    "an action in changes.xml may contain a blank line."
+                )
             break
 
     flush()

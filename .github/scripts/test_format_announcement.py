@@ -118,6 +118,31 @@ class TestHappyPath:
             "- Speed up column lookups.  (#840) Thanks to jeffjensen."
         )
 
+    def test_wrapped_line_with_colon_stays_in_action(self, tmp_path):
+        announcement = tmp_path / "announcement.vm"
+        announcement.write_text(
+            "Changes in this version include:\n\nFixed Bugs:\n"
+            "o First, which has a\n        Note:\n        in it.  Issue: 1. Thanks to a.\n"
+            "\n\nHave fun!\n",
+            encoding="utf-8",
+        )
+        result = run_script(announcement_file=str(announcement))
+        assert "- First, which has a Note: in it.  (#1) Thanks to a." in result.stdout
+        assert "### Note" not in result.stdout
+
+    def test_wrapped_action_keeps_later_actions(self, tmp_path):
+        announcement = tmp_path / "announcement.vm"
+        announcement.write_text(
+            "Changes in this version include:\n\nFixed Bugs:\n"
+            "o First.  Issue: 1. Thanks to a.\n"
+            "o Second, which the editor\n        wrapped.  Issue: 2. Thanks to a.\n"
+            "o Third.  Issue: 3. Thanks to a.\n\n\nHave fun!\n",
+            encoding="utf-8",
+        )
+        result = run_script(announcement_file=str(announcement))
+        assert "- Second, which the editor wrapped.  (#2) Thanks to a." in result.stdout
+        assert "- Third.  (#3) Thanks to a." in result.stdout
+
 
 # ---------------------------------------------------------------------------
 # Errors
@@ -161,6 +186,39 @@ class TestErrors:
         result = run_script(changes_file=str(changes))
         assert result.returncode != 0
         assert "description" in result.stderr
+
+    def test_blank_line_in_action_exits_nonzero(self, tmp_path):
+        announcement = tmp_path / "announcement.vm"
+        announcement.write_text(
+            "Changes in this version include:\n\nFixed Bugs:\n"
+            "o First, with a blank\n\n        line.  Issue: 1. Thanks to a.\n"
+            "o Second.  Issue: 2. Thanks to a.\n\n\nHave fun!\n",
+            encoding="utf-8",
+        )
+        result = run_script(announcement_file=str(announcement))
+        assert result.returncode != 0
+        assert "blank line" in result.stderr
+
+    def test_blank_line_in_last_action_exits_nonzero(self, tmp_path):
+        changes = tmp_path / "changes.xml"
+        changes.write_text(
+            '<document><body><release version="3.4.0" description="fixes">'
+            '<action type="fix">First.</action>'
+            '<action type="fix">Second, with a blank\n    \n        line.</action>'
+            "</release></body></document>",
+            encoding="utf-8",
+        )
+        announcement = tmp_path / "announcement.vm"
+        announcement.write_text(
+            "Changes in this version include:\n\nFixed Bugs:\n"
+            "o First.  Issue: 1. Thanks to a.\n"
+            "o Second, with a blank\n    \n        line.  Issue: 2. Thanks to a.\n\n\nHave fun!\n",
+            encoding="utf-8",
+        )
+        result = run_script(changes_file=str(changes), announcement_file=str(announcement))
+        assert result.returncode != 0
+        assert "'Second, with a blank'" in result.stderr
+        assert "Remove the blank line" in result.stderr
 
     def test_missing_marker_exits_nonzero(self, tmp_path):
         announcement = tmp_path / "announcement.vm"
