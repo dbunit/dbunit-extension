@@ -144,6 +144,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
   - Use the active voice in all text: exception and log messages, JavaDoc, code comments, AssertJ `.as()` messages, site pages, `changes.xml` actions, commit messages, and issue and pull request text.  Name who or what acts: "Could not count the rows of table X", not "The rows of table X could not be counted"; "dbUnit will not use the comparer", not "the comparer would not be used".
   - Pick the tense of a message by when it runs: "will not" when a check runs before the step it reports on ("dbUnit will not use the comparer"), "did not" when it runs after that step, and "could not" for an attempt that failed ("Could not count the rows of table X").  Keep "would" for an outcome that a failing check prevents ("the data of 'audit' would replace that of 'orders'").
   - A participle that works as an adjective or a label is fine, as in "a closed connection" or "rows left behind".
+  - Use the serial comma: in a list of three or more items, put a comma before the final "and" or "or" ("A, B, and C").  Two items take no comma ("A and B").
 
 - Commits:
   - Create atomic commits. One logical change per commit — if a session produces multiple unrelated fixes, commit each independently even if discovered together.
