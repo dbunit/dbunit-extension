@@ -27,9 +27,10 @@ concurrency:
 jobs:
   compile-and-unit-test:
     # A pull request from a branch of this repository skips this job, and with it the jobs that
-    # need it: the push run of the branch builds the same commit, and the pull request run cannot
-    # read the Maven cache that the push run saves, so it would download everything again. A pull
-    # request from a fork has no push run here, so it runs.
+    # need it: the push run built the branch, and the pull request run cannot read the Maven cache
+    # that the push run saves, so it would download everything again. The push run does not build
+    # the merge with the base branch, and a last push of only documentation has none: look at the
+    # newest push run before a merge. A pull request from a fork has no push run here, so it runs.
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository
