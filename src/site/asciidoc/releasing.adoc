@@ -100,6 +100,7 @@ Removes the local release.properties file and backup pom files that release:prep
 Nothing else needs them once release.yml has taken over the deploy.
 
 . Post Announcement Discussion https://github.com/dbunit/dbunit-extension/discussions/categories/announcements
+*Note:* release.yml posts the announcement, so do this step only when the workflow did not post it.
 .. Consider using the changes plugin's announcement-generate goal
 +
 [source,bash]
