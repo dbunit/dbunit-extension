@@ -174,6 +174,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - Keep the authors of contributor and bot commits. Fold such a commit into another author's only when maintainer approves the pair; then the contributor stays author and the other author goes in a Co-Authored-By trailer.
     - A squashed commit keeps its oldest member's author date, and its message describes the combined final state with the members' trailers deduplicated in one footer block.
     - Before moving the branch: create a backup branch, verify the new tip's tree equals the old tip's, and compile every commit whose tree changed. A conflict-free replay does not prove that the commits in between still build.
+    - An autosquash of only `fixup!` and `amend!` commits needs less: compile each commit that absorbed one, run the test classes it touches, and run the unit suite at the tip.  Compile the later commits too only when a fixup renames or removes something they use.
     - Do not push a rewritten branch unless told to; it needs `--force-with-lease`.
     - GitHub's "Rebase and merge" gives every commit a new hash.  Before rebasing a branch that was cut from the merged branch, compare main with the old tip of the merged branch (`git diff`).  When the merged content is equal, move only the branch's own commits: `git rebase --onto origin/main <old tip of the merged branch>`.
 
