@@ -27,6 +27,8 @@ HEADER_RE = re.compile(r'^[A-Za-z][A-Za-z0-9 /_-]*:$')
 BLANK_LINE_RE = re.compile(r'\n\s*\n')
 BULLET_PREFIX = "o "
 ISSUE_RE = re.compile(r'\bIssue:\s*(\d+)\.')
+CODE_SPAN_RE = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)')
+MENTION_RE = re.compile(r'(?<!\w)@(?=\w)')
 
 BODY_INTRO_TEMPLATE = (
     "This release reflects a strong focus on {description}.\n"
@@ -157,9 +159,28 @@ def extract_sections(announcement_text):
     return sections
 
 
+def escape_text(text):
+    """Escape tags, mentions, and asterisks, so that GitHub shows them as text."""
+    escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    escaped = escaped.replace("*", r"\*")
+    return MENTION_RE.sub("@<!-- -->", escaped)
+
+
+def escape_markdown(text):
+    """Escape the text outside code spans, which end with as many backticks as they start with."""
+    parts = []
+    end = 0
+    for span in CODE_SPAN_RE.finditer(text):
+        parts.append(escape_text(text[end:span.start()]))
+        parts.append(span.group())
+        end = span.end()
+    parts.append(escape_text(text[end:]))
+    return "".join(parts)
+
+
 def format_bullet(text):
     """Rewrite trailing 'Issue: NNN.' fragments as '(#NNN)' for GitHub autolinking."""
-    return ISSUE_RE.sub(r'(#\1)', text)
+    return ISSUE_RE.sub(r'(#\1)', escape_markdown(text))
 
 
 def render_section(header, bullets):
@@ -194,8 +215,11 @@ def main():
             "The maven-changes-plugin template may have changed."
         )
 
+    intro = BODY_INTRO_TEMPLATE.format(
+        description=escape_markdown(description), issues_url=args.issues_url
+    )
     body = (
-        BODY_INTRO_TEMPLATE.format(description=description, issues_url=args.issues_url)
+        intro
         + "\n\n"
         + "\n\n".join(render_section(header, bullets) for header, bullets in sections)
         + "\n"

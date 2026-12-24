@@ -143,6 +143,63 @@ class TestHappyPath:
         assert "- Second, which the editor wrapped.  (#2) Thanks to a." in result.stdout
         assert "- Third.  (#3) Thanks to a." in result.stdout
 
+    def test_tag_and_annotation_kept_as_text(self, tmp_path):
+        announcement = tmp_path / "announcement.vm"
+        announcement.write_text(
+            "Changes in this version include:\n\nFixed Bugs:\n"
+            "o Read <dbconfig> and @Parameter, and `<skip>` & `@Mojo`.  "
+            "Issue: 1. Thanks to a.\n"
+            "\n\nHave fun!\n",
+            encoding="utf-8",
+        )
+        result = run_script(announcement_file=str(announcement))
+        assert (
+            "- Read &lt;dbconfig&gt; and @<!-- -->Parameter, "
+            "and `<skip>` &amp; `@Mojo`.  (#1) Thanks to a." in result.stdout
+        )
+
+    def test_asterisk_kept_as_text(self, tmp_path):
+        announcement = tmp_path / "announcement.vm"
+        announcement.write_text(
+            "Changes in this version include:\n\nFixed Bugs:\n"
+            "o Find **/*Test.java and `**/*IT.java`.  Issue: 1. Thanks to a.\n"
+            "\n\nHave fun!\n",
+            encoding="utf-8",
+        )
+        result = run_script(announcement_file=str(announcement))
+        assert (
+            r"- Find \*\*/\*Test.java and `**/*IT.java`.  (#1) Thanks to a." in result.stdout
+        )
+
+    def test_code_span_with_backticks_kept(self, tmp_path):
+        announcement = tmp_path / "announcement.vm"
+        announcement.write_text(
+            "Changes in this version include:\n\nFixed Bugs:\n"
+            "o Write `` `**/*IT.java` `` for *, and close each ` of <tag>.  "
+            "Issue: 1. Thanks to a.\n"
+            "\n\nHave fun!\n",
+            encoding="utf-8",
+        )
+        result = run_script(announcement_file=str(announcement))
+        assert (
+            r"- Write `` `**/*IT.java` `` for \*, and close each ` of &lt;tag&gt;.  "
+            "(#1) Thanks to a." in result.stdout
+        )
+
+    def test_tag_and_annotation_in_description_kept_as_text(self, tmp_path):
+        changes = tmp_path / "changes.xml"
+        changes.write_text(
+            '<document><body><release version="3.4.0" '
+            'description="the &lt;dbconfig&gt; element and @Parameter fields"/>'
+            "</body></document>",
+            encoding="utf-8",
+        )
+        result = run_script(changes_file=str(changes))
+        assert (
+            "strong focus on the &lt;dbconfig&gt; element "
+            "and @<!-- -->Parameter fields." in result.stdout
+        )
+
 
 # ---------------------------------------------------------------------------
 # Errors
