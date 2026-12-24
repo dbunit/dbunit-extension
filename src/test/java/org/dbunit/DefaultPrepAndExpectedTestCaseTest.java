@@ -1549,6 +1549,39 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testVerifyData_patternColumnAfterTheColumnThatIdentifiesTheRow_passes() throws Exception
+    {
+        final ITable actualTable = makeAccountTableWithIdsOutOfNameOrder();
+        final ITable expectedTable = makeTextTable(new String[] {"NAME", "ID"},
+                new String[] {"Checking", "8[0-9]+"}, new String[] {"Savings", "7[0-9]+"});
+        final Map<String, ValueComparer> comparers = makePatternComparerOf("ID");
+
+        assertThatCode(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("NAME sorts the rows first and tells them apart, so the sort never"
+                                + " reads the patterns of the numeric ID column.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testVerifyData_samePatternInTheFirstColumn_sortsInTheDeclaredColumnOrder()
+            throws Exception
+    {
+        final ITable actualTable = makeAccountTableWithIdsOutOfNameOrder();
+        final ITable expectedTable = makeTextTable(new String[] {"ID", "NAME"},
+                new String[] {"[0-9]+", "Checking"}, new String[] {"[0-9]+", "Savings"});
+        final Map<String, ValueComparer> comparers = makePatternComparerOf("ID");
+
+        assertThatThrownBy(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("The declared column order decides the sort, whatever comparer a"
+                                + " column has, so the actual rows sort by ID, Savings first.")
+                        .isInstanceOf(DbComparisonFailure.class)
+                        .hasMessageContaining("NAME")
+                        .hasMessageContaining("expected:<Checking> but was:<Savings>");
+    }
+
+    @Test
     void testVerifyData_comparerKeyedInAnotherCaseThanItsColumn_comparesTheColumnWithIt()
             throws Exception
     {
@@ -4404,6 +4437,38 @@ class DefaultPrepAndExpectedTestCaseTest
         {
             return containsKey(key) ? super.get(key) : defaultComparer;
         }
+    }
+
+    /** Makes an ACCOUNT table whose rows sort one way by the ID and the other way by the NAME. */
+    private static DefaultTable makeAccountTableWithIdsOutOfNameOrder() throws DataSetException
+    {
+        final Column[] columns =
+                {new Column("ID", DataType.BIGINT), new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {801L, "Checking"});
+        table.addRow(new Object[] {702L, "Savings"});
+        return table;
+    }
+
+    /** Makes an ACCOUNT table of untyped text, as an expected file gives it. */
+    private static DefaultTable makeTextTable(final String[] columnNames, final String[]... rows)
+            throws DataSetException
+    {
+        final Column[] columns = Arrays.stream(columnNames)
+                .map(columnName -> new Column(columnName, DataType.UNKNOWN))
+                .toArray(Column[]::new);
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        for (final String[] row : rows)
+        {
+            table.addRow(row);
+        }
+        return table;
+    }
+
+    private static Map<String, ValueComparer> makePatternComparerOf(final String columnName)
+    {
+        return Collections.singletonMap(columnName,
+                ValueComparers.regularExpressionValueComparer);
     }
 
     /**

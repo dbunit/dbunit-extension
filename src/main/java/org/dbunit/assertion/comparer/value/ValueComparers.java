@@ -149,6 +149,16 @@ public abstract class ValueComparers
             new IsActualContainingExpectedStringValueComparer();
 
     /**
+     * Checks whether the regular expression that the expected value holds
+     * matches the whole actual value.
+     *
+     * @see RegularExpressionValueComparer
+     * @since 3.7.0
+     */
+    public static final ValueComparer regularExpressionValueComparer =
+            new RegularExpressionValueComparer();
+
+    /**
      * Verifies nothing and never fails.
      *
      * @see NeverFailsValueComparer

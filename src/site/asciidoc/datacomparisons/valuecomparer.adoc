@@ -17,6 +17,7 @@ It enables comparisons such as:
 * greater-than
 * less-than
 * contains
+* regular expression match
 * complex multi-column-based
 * dynamically choosing the ValueComparer based on criteria
 
@@ -89,6 +90,57 @@ link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComp
 implementations and
 link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparers.html[ValueComparers]
 instances as maybe we should add it to dbUnit.
+
+[#regularexpression]
+==== Matching a Regular Expression
+
+For a column whose format a test knows but whose exact content it does not, such as a
+generated id, a UUID, or an order number, use
+link:../apidocs/org/dbunit/assertion/comparer/value/RegularExpressionValueComparer.html[RegularExpressionValueComparer],
+also available as
+link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparers.html#regularExpressionValueComparer[ValueComparers.regularExpressionValueComparer].
+The expected value is the regular expression:
+
+[source,xml]
+----
+<dataset>
+    <ACCOUNT ID="1" CODE="[A-Z]{3}-[0-9]+" NAME="Savings"/>
+</dataset>
+----
+
+[source,java]
+----
+Map<String, ValueComparer> comparers = new HashMap<>();
+comparers.put("ID", ValueComparers.isActualGreaterThanOrEqualToExpected);
+comparers.put("CODE", ValueComparers.regularExpressionValueComparer);
+----
+
+* The expression must match the whole actual value, as with `java.lang.String.matches`. To
+match only a part of it, start and end the expression with `+.*+`, as in `+.*[0-9]{4}.*+`. A
+`.` does not match a line break, so start the expression with `(?s)` when the actual value
+can contain one.
+* The comparer matches the expression against the text of the Java value, which can differ from
+the text that the database shows. A timestamp ends in its fraction (`2026-01-02 10:00:00.0`). A
+decimal has no exponent and keeps the scale that the driver gives it, which is that of its
+column on H2 (`12.50` in a `DECIMAL(10,2)` column) but not on Oracle (`12.5`). A
+floating-point value can have an exponent (`1.23456785E7`). A binary value is its Base64 text,
+without line breaks.
+* A native UUID column matches a UUID expression only where dbUnit reads the column as text,
+for example on H2 with `H2DataTypeFactory`. HSQLDB gives bytes, so the comparer matches their
+Base64 text.
+* The comparer does not limit the time of a match. An expression that repeats a group that
+itself holds a repetition, such as `+([A-Z-]*)*[0-9]+`, can run practically without end on a
+value that it does not match, above all on Java 8. Write `+[A-Z-]*[0-9]+` instead.
+* Two null values match, and a null value matches no expression.
+* Write the expression as the format of the expected file needs it. In CSV, double each
+backslash (`+A\\.B+`), and quote an expression that contains a comma (`+"[0-9]{2,3}"+`). In
+JSON, double each backslash. In YAML, put the expression between single quotes, as one that
+starts with `[` is a list otherwise. In XML, write `<` as `+&lt;+` and `&` as `+&amp;+`, as
+everywhere in XML. An Excel file takes the expression as it is.
+* An expression does not sort the way the values that it matches do. See
+link:../components/verifytabledefinition.html#columnorder[Choosing the Column Order] for
+where to declare such a column. The assert methods below do not sort: they compare the rows
+in the order in which the two tables give them.
 
 === Assert with ValueComparer Classes
 
