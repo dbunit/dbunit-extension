@@ -168,16 +168,19 @@ jobs:
         run: |
           TITLE="dbUnit ${VERSION} Released"
 
-          EXISTING="$(gh api graphql -f query='
+          FOUND="$(gh api graphql -f query='
             query($owner: String!, $name: String!, $categoryId: ID!) {
               repository(owner: $owner, name: $name) {
                 discussions(categoryId: $categoryId, first: 25, orderBy: {field: CREATED_AT, direction: DESC}) {
                   nodes { title url }
                 }
               }
-            }' -f owner="$GITHUB_REPOSITORY_OWNER" -f name="${GITHUB_REPOSITORY#*/}" -f categoryId="$CATEGORY_ID" \
-            | jq -r --arg title "$TITLE" '.data.repository.discussions.nodes[] | select(.title == $title) | .url' \
-            | head -n 1)"
+            }' -f owner="$GITHUB_REPOSITORY_OWNER" -f name="${GITHUB_REPOSITORY#*/}" -f categoryId="$CATEGORY_ID")"
+
+          # A command of its own: piped from the request above, a failed request would not stop the
+          # step, but look like "no post yet".
+          EXISTING="$(jq -r --arg title "$TITLE" \
+            '[.data.repository.discussions.nodes[] | select(.title == $title) | .url][0] // empty' <<<"$FOUND")"
 
           if [ -n "$EXISTING" ]; then
             echo "Discussion already exists for ${TITLE}: ${EXISTING}"
