@@ -42,6 +42,9 @@
       <action dev="jeffjensen" type="update" issue="1107" system="github" due-to="jeffjensen">
           Name the table, the row, and the column in the error of a ValueComparer that cannot compare two values, for example text in a numeric column, whose error named none of them, or a value that is not valid JSON, whose error did not name the table. The exception of the comparer is the cause of the error, and a TypeCastException or a DataSetException stays one, so code that catches either of them still does.
       </action>
+      <action dev="jeffjensen" type="update" issue="1107" system="github" due-to="jeffjensen">
+          Name the table and the column in the error of a SortedTable that cannot order a value, for example text in a numeric column of an expected table with several rows, which PrepAndExpectedTestCase sorts before it compares. The error named neither.
+      </action>
     </release>
     <release version="3.6.0" date="Dec 23, 2026" description="DefaultPrepAndExpectedTestCase sorts by the expected table's columns, selects only the compared columns, fails on an unknown verify column name, and manages, explains, and warns about its shared connection; Assertion matches comparer keys without regard to case; an opt-in row count check that fails a test that leaves rows behind or removes rows that should remain; PrepAndExpectedTestData and MultiDataSourcePrepAndExpectedTestCase; DbUnitExtension warnings for the row count check, open connections, autocommit, and Spring test transactions; MySQL empty schema, H2 JSON, Julian calendar date, Excel number format, unknown DatabaseConfig property name, repeated Ant dbconfig name, and repeated metadata filter fixes; building dbUnit needs JDK 21 and runs Checkstyle, while the jar still runs on Java 8">
       <action dev="jeffjensen" type="update" issue="1064" system="github" due-to="jeffjensen">

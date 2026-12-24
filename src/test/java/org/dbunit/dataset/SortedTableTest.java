@@ -22,10 +22,13 @@
 package org.dbunit.dataset;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.io.IOException;
+
+import javax.sql.rowset.serial.SerialBlob;
 
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.TypeCastException;
@@ -291,6 +294,64 @@ public class SortedTableTest extends AbstractTableTest
     }
 
     @Test
+    void testGetValue_valueDoesNotFitItsColumn_throwsNamingTheTableAndColumn() throws Exception
+    {
+        final Column[] columns = {new Column("ID", DataType.BIGINT)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {"1"});
+        table.addRow(new Object[] {"1O"});
+        final SortedTable sortedTable = new SortedTable(table);
+        sortedTable.setUseComparable(true);
+
+        assertThatThrownBy(() -> sortedTable.getValue(0, "ID"))
+                .as("The error of a sort should say which column holds the value that it cannot"
+                        + " order.")
+                .isExactlyInstanceOf(TypeCastException.class)
+                .hasMessage("Could not sort the rows (table=ACCOUNT, col=ID): Unable to typecast"
+                        + " value <1O> of type <java.lang.String> to BIGINT")
+                .hasCauseInstanceOf(TypeCastException.class);
+    }
+
+    @Test
+    void testGetValue_defaultSortCannotReadAValue_throwsNamingTheTableAndColumn() throws Exception
+    {
+        final SerialBlob freedBlob = new SerialBlob(new byte[] {1});
+        freedBlob.free();
+        final Column[] columns = {new Column("PHOTO", DataType.BLOB)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {freedBlob});
+        final SortedTable sortedTable = new SortedTable(table);
+
+        assertThatThrownBy(() -> sortedTable.getValue(0, "PHOTO"))
+                .as("The error of the default sort should say which column holds the value that it"
+                        + " cannot turn into text.")
+                .isExactlyInstanceOf(TypeCastException.class)
+                .hasMessageStartingWith("Could not sort the rows (table=ACCOUNT, col=PHOTO):"
+                        + " Unable to typecast value")
+                .hasCauseInstanceOf(TypeCastException.class);
+    }
+
+    @Test
+    void testGetValue_ownComparatorCannotCompareTheValues_throwsNamingTheTableAndColumn()
+            throws Exception
+    {
+        final Column[] columns = {new Column("ID", DataType.BIGINT)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {"1"});
+        table.addRow(new Object[] {"1O"});
+        final SortedTable sortedTable = new SortedTable(table);
+        sortedTable.setRowComparator(new DataTypeComparator(table, columns));
+
+        assertThatThrownBy(() -> sortedTable.getValue(0, "ID"))
+                .as("The error of a comparator that extends AbstractRowComparator should say which"
+                        + " column holds the value that it cannot compare.")
+                .isExactlyInstanceOf(TypeCastException.class)
+                .hasMessage("Could not sort the rows (table=ACCOUNT, col=ID): Unable to typecast"
+                        + " value <1O> of type <java.lang.String> to BIGINT")
+                .hasCauseInstanceOf(TypeCastException.class);
+    }
+
+    @Test
     void testGetValue_customComparatorSubclassOverride_isNotBypassedByPrecompute()
             throws Exception
     {
@@ -318,6 +379,22 @@ public class SortedTableTest extends AbstractTableTest
                         + "must have its overridden compare() honored, sorting "
                         + "descending instead of the built-in ascending order.")
                 .containsExactly("c", "b", "a");
+    }
+
+    /** Compares the values with the data type of their column, as a user's comparator can. */
+    private static class DataTypeComparator extends SortedTable.AbstractRowComparator
+    {
+        DataTypeComparator(final ITable table, final Column[] sortColumns)
+        {
+            super(table, sortColumns);
+        }
+
+        @Override
+        protected int compare(final Column column, final Object value1, final Object value2)
+                throws TypeCastException
+        {
+            return column.getDataType().compare(value1, value2);
+        }
     }
 
     /**
