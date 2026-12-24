@@ -11,6 +11,9 @@ Local Central and GPG credentials are no longer needed to cut a release: release
 dbUnit still has manual file update steps that are outside the scope of the Maven Release Plugin: the japicmp comparison reportSets, site.xml menu entries, changes.xml release metadata, and the index.adoc news entry.
 These must be committed and pushed before running release:prepare, since the plugin requires a clean working tree and creates its own commits on top.
 
+<<prep-commit>> describes the way without the Maven Release Plugin.
+
+[#release-steps]
 == Release Steps
 
 . Review the branch before and after the prep commit below, with the skills and in the order of
@@ -112,3 +115,84 @@ The remaining dbUnit-specific files still need a manual follow-up commit, "build
 .. Update pom.xml japicmp-maven-plugin configuration: uncomment the comparison of the release just shipped to the new snapshot
 .. Update index.adoc with a new SNAPSHOT news entry
 .. Update changes.xml with a new SNAPSHOT release entry (date="TBD"); required before the Dependabot changelog automation can append entries -- see link:changelog.html[Changelog]
+
+[#prep-commit]
+== Release Steps with a Prep Commit
+
+The releases since 3.5.1 use a commit and a tag made by hand instead of the Maven Release Plugin.
+These are the steps of 3.6.0: one commit sets the release version, a tag on that commit starts the release, and a second commit sets the next development version.
+The build with all databases runs on the exact commit to release, before the release is public.
+
+For a patch release from a release branch, use that branch, releases/x.y.x, in place of main in these steps.
+The workflow publishes the site from main only, so afterwards also add the release on main to changes.xml, index.adoc, site.xml, and the japicmp comparisons of pom.xml.
+
+. Create a branch from main.
+
+. Review the branch, determine the release version, and update pom.xml, site.xml, changes.xml, and index.adoc, as the <<release-steps,steps above>> describe.
+In pom.xml, also set the project version to the release version, without -SNAPSHOT.
++
+The release in changes.xml needs a description, as the announcement starts with it: "This release reflects a strong focus on <description>."
+
+. Validate changes.xml, and read the announcement that the workflow will post
++
+[source,bash]
+----
+mvnw changes:changes-validate -Dchanges.validate.failed=true
+mvnw changes:announcement-generate -Dchanges.version=x.y.z
+python .github/scripts/format-announcement.py --version x.y.z
+----
++
+The workflow writes the announcement from the tagged commit after the deployment, when it is too late to correct changes.xml.
+
+. Commit files "release: Prep x.y.z"
+
+. Push the branch, and wait until the
+link:https://github.com/dbunit/dbunit-extension/actions/workflows/build-any-branch-with-all-dbs.yml[build-any-branch-with-all-dbs.yml]
+workflow is green for the commit.
+
+. Move main to the commit with a fast-forward, which keeps the commit that the workflow tested, and push main
++
+[source,bash]
+----
+git switch main
+git merge --ff-only <branch>
+git push origin main
+----
+
+. Tag the commit, and push the tag
++
+[source,bash]
+----
+git tag dbunit-x.y.z
+git push origin dbunit-x.y.z
+----
++
+The push of the tag is what makes the release public.
+
+. Watch link:https://github.com/dbunit/dbunit-extension/actions/workflows/release.yml[release.yml]
++
+It verifies that the tag matches the version of pom.xml, tests and signs the release, deploys it to Maven Central, creates the GitHub Release, and posts the announcement.
++
+When the release job fails, look for the version at https://central.sonatype.com/publishing/deployments first.
+The job waits until Maven Central has published the version, so it can fail after the version is out.
++
+--
+* Maven Central is still publishing the version: wait until it is done, and do not run the job again before that.
+The job stops waiting after 30 minutes, but the publishing goes on.
+* Maven Central does not have the version: when the cause was temporary, such as a network failure, run the failed jobs again.
+Otherwise, fix the cause on main in a new commit, delete the tag locally and on GitHub, and tag the new commit.
+* Maven Central has the version: keep the tag, and do not run the release job again, as Maven Central accepts each version only once.
+Create the GitHub Release and the announcement by hand.
+--
++
+When only a later job fails and the cause was temporary, run the failed jobs again.
+Otherwise, create the GitHub Release or the announcement by hand.
+
+. Pin the new post in link:https://github.com/dbunit/dbunit-extension/discussions/categories/announcements[Announcements], and unpin the post of the previous release.
+GitHub has no way to do this from a workflow; the summary of the release.yml run has the links.
+
+. Prepare the next development iteration in a commit "build: Set project version to x.y.z-SNAPSHOT", and push it to main
+.. Update pom.xml: set the project version to the next SNAPSHOT version, and add the japicmp comparison of the new release to the snapshot
+.. Update site.xml with the menu entry for that comparison
+.. Update changes.xml with a new SNAPSHOT release entry (date="TBD"); see link:changelog.html#new-development-cycle[Changelog]
+.. Update index.adoc with a new SNAPSHOT news entry
