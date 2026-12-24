@@ -60,8 +60,8 @@ reviews:
     - path: "src/changes/changes.xml"
       instructions: >-
         The Maven Changes changelog for the library. New <action> entries go at the bottom of
-        the current release as one plain-text line each - escapeText is on and a multi-line
-        body breaks the announcement script, so split a list into multiple <action>s sharing
+        the current release as one plain-text line each - escapeText is on, and a blank line
+        inside one stops the announcement script, so split a list into multiple <action>s sharing
         the issue. Each entry needs dev, type (one of add, fix, update, remove), issue,
         system="github", and due-to. The release description stays a one or two sentence theme
         summary, not a per-entry concatenation.
