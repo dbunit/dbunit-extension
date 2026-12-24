@@ -39,6 +39,7 @@ import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -535,5 +536,114 @@ class DbUnitValueComparerAssertTest
         assertThat(diff.getColumnName()).as("column name.").isEqualTo("NAME");
         assertThat(diff.getExpectedValue()).as("expected value.").isEqualTo("Alice");
         assertThat(diff.getActualValue()).as("actual value.").isEqualTo("Wrong");
+    }
+
+    // -------------------------------------------------------------------------
+    // a comparer that throws
+    // -------------------------------------------------------------------------
+
+    @Test
+    void testAssertWithValueComparer_textInANumericColumn_throwsNamingTheTableRowAndColumn()
+            throws DatabaseUnitException
+    {
+        final DefaultTable expected = makeAccountTable(DataType.UNKNOWN, "1", "1O");
+        final DefaultTable actual = makeAccountTable(DataType.BIGINT, 1L, 2L);
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                ValueComparers.isActualGreaterThanOrEqualToExpected))
+                        .as("The error should say where the value is that the comparer cannot"
+                                + " compare.")
+                        .isExactlyInstanceOf(TypeCastException.class)
+                        .hasMessage("Could not compare the values (table=ACCOUNT, row=1, col=ID):"
+                                + " Unable to typecast value <1O> of type <java.lang.String> to"
+                                + " BIGINT")
+                        .hasCauseInstanceOf(TypeCastException.class);
+    }
+
+    @Test
+    void testAssertEquals_textInANumericColumn_throwsATypeCastExceptionNamingThePlace()
+            throws DatabaseUnitException
+    {
+        final DefaultTable expected = makeAccountTable(DataType.UNKNOWN, "1", "1O");
+        final DefaultTable actual = makeAccountTable(DataType.BIGINT, 1L, 2L);
+
+        assertThatThrownBy(() -> new DbUnitAssert().assertEquals(expected, actual))
+                .as("A test that uses no comparer should get the type of error that it got before"
+                        + " 3.7.0.")
+                .isExactlyInstanceOf(TypeCastException.class)
+                .hasMessageStartingWith("Could not compare the values (table=ACCOUNT, row=1, col=ID):");
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerThrowsADataSetException_throwsADataSetException()
+            throws DatabaseUnitException
+    {
+        final DefaultTable expected = makeAccountTable(DataType.BIGINT, 1L);
+        final DefaultTable actual = makeAccountTable(DataType.BIGINT, 1L);
+        final DataSetException comparerFailure = new DataSetException("No such unit.");
+        final ValueComparer failingComparer = (expectedTable, actualTable, rowNum, columnName,
+                dataType, expectedValue, actualValue) -> {
+            throw comparerFailure;
+        };
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                failingComparer))
+                        .as("Code that catches a DataSetException should still catch the error.")
+                        .isExactlyInstanceOf(DataSetException.class)
+                        .hasMessage("Could not compare the values (table=ACCOUNT, row=0, col=ID):"
+                                + " No such unit.")
+                        .hasCause(comparerFailure);
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerThrowsADatabaseUnitException_keepsItAsTheCause()
+            throws DatabaseUnitException
+    {
+        final DefaultTable expected = makeAccountTable(DataType.BIGINT, 1L);
+        final DefaultTable actual = makeAccountTable(DataType.BIGINT, 1L);
+        final DatabaseUnitException comparerFailure = new DatabaseUnitException("No such unit.");
+        final ValueComparer failingComparer = (expectedTable, actualTable, rowNum, columnName,
+                dataType, expectedValue, actualValue) -> {
+            throw comparerFailure;
+        };
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                failingComparer))
+                        .as("The error of a user's own comparer should say where the values are,"
+                                + " too.")
+                        .hasMessage("Could not compare the values (table=ACCOUNT, row=0, col=ID):"
+                                + " No such unit.")
+                        .hasCause(comparerFailure);
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerThrowsARuntimeException_throwsThatException()
+            throws DatabaseUnitException
+    {
+        final DefaultTable expected = makeAccountTable(DataType.BIGINT, 1L);
+        final DefaultTable actual = makeAccountTable(DataType.BIGINT, 1L);
+        final RuntimeException comparerFailure = new IllegalStateException("A bug.");
+        final ValueComparer failingComparer = (expectedTable, actualTable, rowNum, columnName,
+                dataType, expectedValue, actualValue) -> {
+            throw comparerFailure;
+        };
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                failingComparer))
+                        .as("A runtime exception is no failure to compare the values, so it"
+                                + " should stay as it is.")
+                        .isSameAs(comparerFailure);
+    }
+
+    private static DefaultTable makeAccountTable(final DataType idType, final Object... ids)
+            throws DataSetException
+    {
+        final Column[] columns = {new Column("ID", idType)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        for (final Object id : ids)
+        {
+            table.addRow(new Object[] {id});
+        }
+        return table;
     }
 }
