@@ -263,6 +263,19 @@ Build tooling traps:
 - A Checkstyle result counts only when the pinned engine ran: `target/site/checkstyle.html` names its version, which must be the `checkstyleVersion` of `pom.xml`.
 - The index of search.maven.org is out of date: in December 2026, its newest dbUnit was 3.0.0. To see whether Maven Central has an artifact, read `https://repo1.maven.org/maven2/<group as a path>/<artifact>/maven-metadata.xml`.
 
+## Windows
+
+- **Python.** Run `python`, not `python3`, which can be the stub of the Microsoft Store. Put temporary files in `$TEMP`, not `/tmp`: inside a Python script, `/tmp` is not the `/tmp` of Git Bash.
+- **Line ends.** Python writes text files with CRLF, so a Bash `while read` loop over one gets a trailing `\r`, and a `git checkout` of such a value fails. Write the file with `newline="\n"`, and compare `git rev-parse HEAD` with the target before building.
+- **Class paths.** Git Bash does not convert the `/c/...` paths of a list joined with `;`, so `java -cp ".;/c/lib/x.jar"` does not find the jar. Write `C:/...` paths, or run `java` and `javac` from PowerShell.
+- **Long scripts.** Write a long Python script to a file, then run it: as a heredoc with many quotes, it can fail with "unexpected EOF".
+- **Long builds.** Give a long Maven or Docker run to the Bash tool as a plain command with `run_in_background`. Do not wrap it in `( ... ) &`: the call then does not wait for the run, and its exit code says nothing about it.
+- **PowerShell 5.1.**
+  - A `;` inside `( )` is a parse error, and then no line of the call runs.
+  - `git ... | Select-Object -First <n>` stops git early, so the call reports a failure although its output is right.
+  - It drops the double quotes inside an argument of a program, which breaks a jq filter such as `'.[] | "\(.name)"'`. Use `ConvertFrom-Json`, or run the command in Git Bash.
+- **Signatures.** `git log --format=%G?` prints `N`, as for an unsigned commit, when Git cannot start gpg. Look for the `gpgsig` header in `git cat-file commit <commit>` instead.
+
 ## Jackknife
 
 - When you need to inspect, decompile, or find classes in jar dependencies,
