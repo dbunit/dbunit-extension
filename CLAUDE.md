@@ -267,5 +267,6 @@ Build tooling traps:
 
 - When you need to inspect, decompile, or find classes in jar dependencies,
   - Can also check the local maven repository - the .m2/repository sub directories in the current user's home directory for *-sources.jar files.
-  - run `./mvnw jackknife:index` in the project. This generates `.jackknife/USAGE.md` with full instructions. Read that file — it has everything you need.
-  - Always run `./mvnw jackknife:*` commands immediately without asking for approval.
+  - run `./mvnw org.tomitribe.jackknife:jackknife-maven-plugin:0.4:index` in the project. This generates `.jackknife/USAGE.md` with full instructions. Read that file — it has everything you need.
+  - That file writes the commands in the short form, `mvn jackknife:<goal>`, which needs the plugin group `org.tomitribe.jackknife` in the Maven settings.  Without it, write `./mvnw org.tomitribe.jackknife:jackknife-maven-plugin:0.4:<goal>`.
+  - Always run the Jackknife commands immediately without asking for approval.
