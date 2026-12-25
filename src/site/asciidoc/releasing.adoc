@@ -80,7 +80,7 @@ After it pushes, undo instead by reverting the commits and deleting the tag; the
 . Release deploy (automatic)
 +
 The pushed tag triggers
-link:https://github.com/dbunit/dbunit-extension/actions/workflows/release.yml[release.yml], which verifies the tag matches the tagged commit's project.version, runs "mvnw deploy -Prelease" to test, sign, and deploy to Maven Central, and creates the GitHub Release with auto-generated notes.
+link:https://github.com/dbunit/dbunit-extension/actions/workflows/release.yml[release.yml], which verifies the tag matches the tagged commit's project.version, checks that changes.xml gives an announcement, runs "mvnw deploy -Prelease" to test, sign, and deploy to Maven Central, and creates the GitHub Release with auto-generated notes.
 Monitor the run and correct any issues.
 
 . Build and deploy the site
@@ -143,7 +143,8 @@ mvnw changes:announcement-generate -Dchanges.version=x.y.z
 python .github/scripts/format-announcement.py --version x.y.z
 ----
 +
-The workflow writes the announcement from the tagged commit after the deployment, when it is too late to correct changes.xml.
+The workflow stops before the deployment when it cannot write the announcement, but only a reader sees whether the text is right.
+It posts the text of the tagged commit after the deployment, when it is too late to correct changes.xml.
 
 . Commit files "release: Prep x.y.z"
 
@@ -172,7 +173,7 @@ The push of the tag is what makes the release public.
 
 . Watch link:https://github.com/dbunit/dbunit-extension/actions/workflows/release.yml[release.yml]
 +
-It verifies that the tag matches the version of pom.xml, tests and signs the release, deploys it to Maven Central, creates the GitHub Release, and posts the announcement.
+It verifies that the tag matches the version of pom.xml, checks that changes.xml gives an announcement, tests and signs the release, deploys it to Maven Central, creates the GitHub Release, and posts the announcement.
 +
 When the release job fails, look for the version at https://central.sonatype.com/publishing/deployments first.
 The job waits until Maven Central has published the version, so it can fail after the version is out.

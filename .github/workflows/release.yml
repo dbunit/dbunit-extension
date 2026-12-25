@@ -51,6 +51,15 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
+      # The discussion-announcement job runs only after the deployment, when it is too late to
+      # correct changes.xml in the tagged commit. So stop here when that job could not write its post.
+      - name: Check that changes.xml gives an announcement
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          ${{ env.MAVEN_COMMAND }} ${{ env.MAVEN_CLI_COMMON }} changes:announcement-generate -Dchanges.version="$VERSION"
+          python3 .github/scripts/format-announcement.py --version "$VERSION"
+
       # Runs the unit tests and the ITs on HSQLDB too, since no earlier step guarantees that they
       # ran on the tagged commit. A failed test stops the job before the deployment.
       - name: Build, test, and deploy the release to Maven Central
