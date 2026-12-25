@@ -87,7 +87,7 @@ Use nested `<query>` elements to export data according to a sql statement.
 
 |type |Type of Database operation to perform. Supported types are UPDATE, INSERT, DELETE, DELETE_ALL, REFRESH, CLEAN_INSERT, MSSQL_INSERT, MSSQL_REFRESH, MSSQL_CLEAN_INSERT. |Yes
 |src |The source file upon which the operation is to be performed |Must specify either src or fileset
-|fileset |The source files upon which the operation is to be performed. The source files make up a composite dataset. |Must specify either src or fileset
+|fileset |The source files upon which the operation is to be performed. The source files make up a composite dataset. dbUnit reads several source files into memory before the operation runs. |Must specify either src or fileset
 |format |Format type of supplied source file(s). Possible values are "flat", "xml", "csv", "dtd", "xls", "yml". Defaults to *"flat"* |No
 |combine |Boolean indicating if tables in a composite dataset having the same name should be merged into one table. Possible values are "true" or "false". Defaults to *"false"*. |No
 |transaction |Boolean indicating if this operation should be wrapped in a transaction, ensuring that the entire operation completes or is rolled back. This may also dramatically improve performance of large operations. Possible values are "true" or "false". Defaults to *"false"*. |No

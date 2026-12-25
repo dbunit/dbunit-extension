@@ -1,0 +1,203 @@
+/*
+ *
+ * The DbUnit Database Testing Framework
+ * Copyright (C)2002-2026, DbUnit.org
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ *
+ */
+
+package org.dbunit.ant;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.dbunit.DatabaseUnitException;
+import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.dataset.IDataSet;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Unit tests for {@link Operation}.
+ *
+ * @author Jeff Jensen
+ * @since 3.7.0
+ */
+class OperationTest
+{
+    @TempDir
+    Path directory;
+
+    private IDatabaseConnection connection;
+
+    @BeforeEach
+    void createTables() throws Exception
+    {
+        connection = InMemoryDatabaseConnection.create();
+        executeSql("CREATE TABLE ACCOUNT (ID INT PRIMARY KEY, NAME VARCHAR(20))");
+        executeSql("CREATE TABLE CUSTOMER (ID INT PRIMARY KEY, NAME VARCHAR(20))");
+    }
+
+    @AfterEach
+    void closeConnection() throws Exception
+    {
+        connection.close();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"INSERT", "REFRESH", "CLEAN_INSERT"})
+    void testExecute_severalSources_writesTheRowsOfEach(final String type) throws Exception
+    {
+        final File accounts = writeFlatXml("accounts.xml", "<ACCOUNT ID='1' NAME='Ann'/>");
+        final File customers = writeFlatXml("customers.xml", "<CUSTOMER ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation(type, accounts, customers);
+
+        operation.execute(connection);
+
+        assertThat(selectNames("ACCOUNT")).as("The operation must write the first source.")
+                .containsExactly("Ann");
+        assertThat(selectNames("CUSTOMER")).as("The operation must write the second source.")
+                .containsExactly("Bob");
+    }
+
+    @Test
+    void testExecute_updateWithSeveralSources_updatesTheRowsOfEach() throws Exception
+    {
+        executeSql("INSERT INTO ACCOUNT VALUES (1, 'old')");
+        executeSql("INSERT INTO CUSTOMER VALUES (2, 'old')");
+        final File accounts = writeFlatXml("accounts.xml", "<ACCOUNT ID='1' NAME='Ann'/>");
+        final File customers = writeFlatXml("customers.xml", "<CUSTOMER ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation("UPDATE", accounts, customers);
+
+        operation.execute(connection);
+
+        assertThat(selectNames("ACCOUNT")).as("The operation must update from the first source.")
+                .containsExactly("Ann");
+        assertThat(selectNames("CUSTOMER"))
+                .as("The operation must update from the second source.").containsExactly("Bob");
+    }
+
+    @Test
+    void testExecute_severalSourcesHaveTheSameTableAndCombineIsOn_writesTheRowsOfEach()
+            throws Exception
+    {
+        final File first = writeFlatXml("first.xml", "<ACCOUNT ID='1' NAME='Ann'/>");
+        final File second = writeFlatXml("second.xml", "<ACCOUNT ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation("INSERT", first, second);
+        operation.setCombine(true);
+
+        operation.execute(connection);
+
+        assertThat(selectNames("ACCOUNT"))
+                .as("The operation must write the rows of the combined table.")
+                .containsExactly("Ann", "Bob");
+    }
+
+    @Test
+    void testExecute_firstSourceHasAnEmptyElementAndCombineIsOn_writesTheRowsOfTheSecond()
+            throws Exception
+    {
+        final File first = writeFlatXml("first.xml", "<ACCOUNT/>");
+        final File second = writeFlatXml("second.xml", "<ACCOUNT ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation("INSERT", first, second);
+        operation.setCombine(true);
+
+        operation.execute(connection);
+
+        assertThat(selectNames("ACCOUNT"))
+                .as("An empty element must not make the operation skip the rows of another source.")
+                .containsExactly("Bob");
+    }
+
+    @Test
+    void testExecute_oneSource_readsItForwardOnly() throws Exception
+    {
+        final List<Boolean> forwardOnlyReads = new ArrayList<>();
+        final Operation operation = new Operation()
+        {
+            @Override
+            protected IDataSet getSrcDataSet(final File src, final String format,
+                    final boolean forwardonly) throws DatabaseUnitException
+            {
+                forwardOnlyReads.add(forwardonly);
+                return super.getSrcDataSet(src, format, forwardonly);
+            }
+        };
+        operation.setType("INSERT");
+        operation.setSrc(writeFlatXml("accounts.xml", "<ACCOUNT ID='1' NAME='Ann'/>"));
+
+        operation.execute(connection);
+
+        assertThat(forwardOnlyReads)
+                .as("The operation must not read a single, possibly large, source into memory.")
+                .containsExactly(true);
+        assertThat(selectNames("ACCOUNT")).as("The operation must write the source.")
+                .containsExactly("Ann");
+    }
+
+    private static Operation makeOperation(final String type, final File... sources)
+    {
+        final Operation operation = new Operation();
+        operation.setType(type);
+        operation.setSrc(sources);
+        return operation;
+    }
+
+    private File writeFlatXml(final String fileName, final String rows) throws Exception
+    {
+        final String xml = "<dataset>" + rows + "</dataset>";
+        final Path file = directory.resolve(fileName);
+        Files.write(file, xml.getBytes(StandardCharsets.UTF_8));
+        return file.toFile();
+    }
+
+    private void executeSql(final String sql) throws SQLException
+    {
+        try (Statement statement = connection.getConnection().createStatement())
+        {
+            statement.execute(sql);
+        }
+    }
+
+    private List<String> selectNames(final String tableName) throws SQLException
+    {
+        final String sql = "SELECT NAME FROM " + tableName + " ORDER BY ID";
+        final List<String> names = new ArrayList<>();
+        try (Statement statement = connection.getConnection().createStatement();
+                ResultSet resultSet = statement.executeQuery(sql))
+        {
+            while (resultSet.next())
+            {
+                names.add(resultSet.getString(1));
+            }
+        }
+        return names;
+    }
+}
