@@ -35,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.TimeZone;
 
 import org.apache.poi.ss.usermodel.Cell;
@@ -209,6 +210,175 @@ public class XlsTableTest extends AbstractTableTest
             final Object actual = table.getValue(row, columnName).toString();
             assertThat(actual).as(columns[i].getColumnName())
                     .isEqualTo(expected[i]);
+        }
+    }
+
+    @Test
+    void testConstructor_blankCellBeforeAColumnName_warnsNamingTheSheetTheCellAndTheColumns()
+            throws Exception
+    {
+        final Sheet blankCell = makeSheet(row("ID", "", "STATUS", "CITY"), row(1, "Ann", "OPEN"));
+        final Sheet missingCell =
+                makeSheet(row("ID", null, "STATUS", "CITY"), row(1, "Ann", "OPEN"));
+        final String expected = "dbUnit will not use the columns [STATUS, CITY] of the sheet"
+                + " ACCOUNT, as the cell B1 before them is blank.";
+
+        assertThat(warningOfReading(blankCell))
+                .as("A column that a blank cell hides must not go unnoticed.")
+                .contains(expected);
+        assertThat(warningOfReading(missingCell))
+                .as("A missing cell hides the columns after it as a blank cell does.")
+                .contains(expected);
+    }
+
+    @Test
+    void testConstructor_blankFirstCellAndNoRows_warnsNamingTheColumns() throws Exception
+    {
+        final Sheet sheet = makeSheet(row("", "NAME"));
+
+        assertThat(warningOfReading(sheet))
+                .as("A sheet without rows has only its columns to lose.")
+                .contains("dbUnit will not use the columns [NAME] of the sheet ACCOUNT, as"
+                        + " the cell A1 before them is blank.");
+    }
+
+    @Test
+    void testConstructor_rowsWithoutAColumnName_warnsNamingTheSheet() throws Exception
+    {
+        final Sheet blankFirstCell = makeSheet(row("", "NAME"), row(1, "Ann"));
+        final Sheet missingFirstRow = makeSheet(null, row(1, "Ann"));
+        final String expected = "dbUnit will not use the rows of the sheet ACCOUNT, as its cell A1"
+                + " holds no column name.";
+
+        assertThat(warningOfReading(blankFirstCell))
+                .as("Rows that dbUnit drops for want of a column must not go unnoticed.")
+                .contains(expected);
+        assertThat(warningOfReading(missingFirstRow))
+                .as("A sheet without its first row loses its rows as well.")
+                .contains(expected);
+    }
+
+    @Test
+    void testConstructor_nothingToLose_doesNotWarn() throws Exception
+    {
+        assertThat(warningOfReading(makeSheet())).as("An empty sheet clears a table.")
+                .isEmpty();
+        assertThat(warningOfReading(makeSheet(row("ID", "NAME"))))
+                .as("A sheet with only a header row is complete.").isEmpty();
+        assertThat(warningOfReading(makeSheet(row("ID", "NAME", "", ""), row(1, "Ann"))))
+                .as("Cells after the last name often have a format and no text.").isEmpty();
+        assertThat(warningOfReading(makeSheet(row("ID", "", " "), row(1))))
+                .as("A cell of spaces holds no column name.").isEmpty();
+        assertThat(warningOfReading(makeSheet(null, row("", ""))))
+                .as("Rows of blank cells hold no value.").isEmpty();
+    }
+
+    @Test
+    void testConstructor_numberAfterABlankCell_readsTheColumnsBeforeItWithoutAWarning()
+            throws Exception
+    {
+        final Sheet sheet = makeSheet(row("ID", "", 42), row(1));
+
+        final XlsTable table = new XlsTable("ACCOUNT", sheet);
+
+        assertThat(table.getTableMetaData().getColumns())
+                .as("A number beside the table is no column name, and must not make the read fail.")
+                .containsExactly(new Column("ID", DataType.UNKNOWN));
+        assertThat(warningOfReading(sheet)).as("A number is no column name.").isEmpty();
+    }
+
+    @Test
+    void testConstructor_valuesBelowABlankCellAfterTheLastColumnName_warnsNamingTheCell()
+            throws Exception
+    {
+        final Sheet blankCell =
+                makeSheet(row("ID", "NAME", ""), row(1, "Ann"), row(2, "Bob", "OPEN"));
+        final Sheet missingCell = makeSheet(row("ID", "NAME"), row(1, "Ann", "OPEN"));
+        final String expected = "dbUnit will not use the values below the cell C1 of the sheet"
+                + " ACCOUNT, as that cell holds no column name.";
+
+        assertThat(warningOfReading(blankCell))
+                .as("Values that dbUnit drops for want of a column name must not go unnoticed.")
+                .contains(expected);
+        assertThat(warningOfReading(missingCell))
+                .as("A missing cell names the column no more than a blank cell does.")
+                .contains(expected);
+    }
+
+    @Test
+    void testConstructor_valuesAfterAnEmptyColumn_doesNotWarn() throws Exception
+    {
+        final Sheet sheet = makeSheet(row("ID", "NAME"), row(1, "Ann", null, "a note"));
+
+        assertThat(warningOfReading(sheet))
+                .as("An empty column sets the notes beside a table apart from it.").isEmpty();
+    }
+
+    @Test
+    void testConstructor_blankCellsBelowABlankCellAfterTheLastColumnName_doesNotWarn()
+            throws Exception
+    {
+        final Sheet sheet = makeSheet(row("ID", "NAME", ""), row(1, "Ann", ""));
+
+        assertThat(warningOfReading(sheet))
+                .as("A cell with a format and no value loses nothing.").isEmpty();
+    }
+
+    @Test
+    void testConstructor_formulaThatGivesANameAfterABlankCell_warnsNamingTheColumn()
+            throws Exception
+    {
+        final Sheet sheet = makeSheet(row("ID"), row(1));
+        final Cell formula = sheet.getRow(0).createCell(2);
+        formula.setCellFormula("CONCATENATE(\"STA\",\"TUS\")");
+        sheet.getWorkbook().getCreationHelper().createFormulaEvaluator()
+                .evaluateFormulaCell(formula);
+
+        assertThat(warningOfReading(sheet))
+                .as("dbUnit reads the text of a formula as a column name, so it must miss it too.")
+                .contains("dbUnit will not use the columns [STATUS] of the sheet ACCOUNT,"
+                        + " as the cell B1 before them is blank.");
+    }
+
+    private static Optional<String> warningOfReading(final Sheet sheet) throws Exception
+    {
+        final XlsTable table = new XlsTable(sheet.getSheetName(), sheet);
+        return table.getUnusedCellsWarning();
+    }
+
+    private static Object[] row(final Object... values)
+    {
+        return values;
+    }
+
+    /** A null row or value makes no row or cell, and an empty text makes a blank cell. */
+    private static Sheet makeSheet(final Object[]... rows)
+    {
+        final Sheet sheet = new XSSFWorkbook().createSheet("ACCOUNT");
+        for (int i = 0; i < rows.length; i++)
+        {
+            if (rows[i] != null)
+            {
+                fillRow(sheet.createRow(i), rows[i]);
+            }
+        }
+        return sheet;
+    }
+
+    private static void fillRow(final Row row, final Object... values)
+    {
+        for (int i = 0; i < values.length; i++)
+        {
+            if (values[i] instanceof Number)
+            {
+                row.createCell(i).setCellValue(((Number) values[i]).doubleValue());
+            } else if ("".equals(values[i]))
+            {
+                row.createCell(i).setBlank();
+            } else if (values[i] != null)
+            {
+                row.createCell(i).setCellValue((String) values[i]);
+            }
         }
     }
 

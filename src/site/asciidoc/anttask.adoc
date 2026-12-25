@@ -15,6 +15,10 @@ The steps required to add the DbUnit task to your system are:
 
 3. Use the task in the rest of the buildfile.
 
+The task writes some warnings to the output of the build, such as the one about a blank cell in the first
+row of an Excel sheet. dbUnit logs the others through SLF4J. To see them in that output too, add an SLF4J
+provider, such as `slf4j-simple`, to the class path of the task.
+
 == Usage
 
 Executes either a single transaction, or a group of transactions, under the DbUnit database testing framework.

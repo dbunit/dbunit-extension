@@ -37,6 +37,7 @@ import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.util.CellAddress;
 import org.dbunit.dataset.AbstractTable;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DataSetException;
@@ -63,6 +64,7 @@ class XlsTable extends AbstractTable
 
     private final ITableMetaData _metaData;
     private final Sheet _sheet;
+    private final Optional<String> _unusedCellsWarning;
 
     /**
      * The symbols of {@link Locale#ROOT}, so that a formatted number has the ASCII digits, minus
@@ -83,6 +85,20 @@ class XlsTable extends AbstractTable
 
     public XlsTable(String sheetName, Sheet sheet) throws DataSetException
     {
+        this(sheetName, sheet, "sheet " + sheetName);
+    }
+
+    /**
+     * Creates the table of a sheet.
+     *
+     * @param sheetName The name of the sheet, and of the table.
+     * @param sheet The sheet.
+     * @param sheetDescription What the warning about unused cells calls the sheet, such as "sheet
+     *            ACCOUNT in the file accounts.xls".
+     * @throws DataSetException If a cell of the first row holds a value that is not text.
+     */
+    XlsTable(String sheetName, Sheet sheet, String sheetDescription) throws DataSetException
+    {
         int rowCount = sheet.getLastRowNum();
         if (rowCount >= 0 && sheet.getRow(0) != null)
         {
@@ -94,6 +110,101 @@ class XlsTable extends AbstractTable
         }
 
         _sheet = sheet;
+        _unusedCellsWarning = findUnusedCells(sheetDescription);
+    }
+
+    /**
+     * Returns the warning about the rows, columns, or values of the sheet that dbUnit does not use,
+     * as it reads the column names of the first row only up to the first blank cell.
+     *
+     * @return The warning, or an empty result when dbUnit uses every value of the table.
+     */
+    Optional<String> getUnusedCellsWarning()
+    {
+        return _unusedCellsWarning;
+    }
+
+    private Optional<String> findUnusedCells(String sheetDescription) throws DataSetException
+    {
+        int blankColumn = _metaData.getColumns().length;
+        if (blankColumn == 0 && hasValueBelowTheFirstRow())
+        {
+            return Optional.of("dbUnit will not use the rows of the " + sheetDescription
+                    + ", as its cell A1 holds no column name.");
+        }
+
+        CellAddress blankCell = new CellAddress(0, blankColumn);
+        List<String> unusedNames = findColumnNamesAfter(blankColumn);
+        if (!unusedNames.isEmpty())
+        {
+            return Optional.of("dbUnit will not use the columns " + unusedNames + " of the "
+                    + sheetDescription + ", as the cell " + blankCell + " before them is blank.");
+        }
+
+        // only the column next to the table: an empty column sets notes beside a table apart
+        if (hasValueBelowTheFirstRowIn(blankColumn))
+        {
+            return Optional.of("dbUnit will not use the values below the cell " + blankCell
+                    + " of the " + sheetDescription + ", as that cell holds no column name.");
+        }
+        return Optional.empty();
+    }
+
+    private boolean hasValueBelowTheFirstRowIn(int column)
+    {
+        for (Row row : _sheet)
+        {
+            Cell cell = row.getCell(column);
+            if (row.getRowNum() > 0 && cell != null && cell.getCellType() != CellType.BLANK)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasValueBelowTheFirstRow()
+    {
+        for (Row row : _sheet)
+        {
+            for (Cell cell : row)
+            {
+                if (row.getRowNum() > 0 && cell.getCellType() != CellType.BLANK)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private List<String> findColumnNamesAfter(int blankColumn)
+    {
+        List<String> names = new ArrayList<>();
+        Row firstRow = _sheet.getRow(0);
+        if (firstRow != null)
+        {
+            for (Cell cell : firstRow)
+            {
+                // a number beside the table, such as a total, is no column name
+                if (cell.getColumnIndex() > blankColumn && isText(cell))
+                {
+                    names.add(cell.getRichStringCellValue().getString().trim());
+                }
+            }
+        }
+        names.removeIf(String::isEmpty);
+        return names;
+    }
+
+    private static boolean isText(Cell cell)
+    {
+        CellType type = cell.getCellType();
+        if (type == CellType.FORMULA)
+        {
+            type = cell.getCachedFormulaResultType();
+        }
+        return type == CellType.STRING;
     }
 
     static ITableMetaData createMetaData(String tableName, Row sampleRow) throws DataSetException
