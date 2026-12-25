@@ -185,7 +185,7 @@ Use nested `<compare>` elements to validate the content of the database against 
 
 |src |The xml source upon which the comparison is to be performed |Yes
 |format |Format type of supplied source file. Possible values are "flat", "xml", "csv", "xls", "yml", or "json". Defaults to *"flat"* |No
-|sort |Sorts tables prior comparison. Defaults to *"false".* |No
+|sort |Sorts the rows of the source and of the database before the comparison, so that their order does not matter. Sorts both by the columns of the source, in the order in which it lists them. Defaults to *"false".* |No
 |===
 
 Since 3.7.0, the step fails for a table whose Excel sheet has a value that dbUnit does not use, as the

@@ -32,8 +32,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Statement;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import org.dbunit.DatabaseUnitException;
+import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
 import org.junit.jupiter.api.AfterEach;
@@ -189,6 +191,88 @@ class CompareTest
         assertThatCode(() -> compare.execute(connection))
                 .as("A warning is about one file, not about each later one.")
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_sortAndColumnsInAnotherOrderThanTheTable_passes() throws Exception
+    {
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Compare compare = makeSortedCompare("<ACCOUNT NAME='Ann' ID='1'/>",
+                "<ACCOUNT NAME='Abe' ID='2'/>");
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("Both tables hold the same rows, so the order of the columns must not matter.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_sortAndANumberThatTheDatabaseWritesInAnotherWay_passes() throws Exception
+    {
+        execute("CREATE TABLE CUSTOMER (RATE DOUBLE, ID INT)");
+        execute("INSERT INTO CUSTOMER VALUES (0.5, 1), (0.0001, 2)");
+        final Compare compare = makeSortedCompare("<CUSTOMER RATE='0.5' ID='1'/>",
+                "<CUSTOMER RATE='0.0001' ID='2'/>");
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("The database gives 1.0E-4 for 0.0001, which is the same number.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_sortAndMoreThanNineNumberedRows_passes() throws Exception
+    {
+        execute("INSERT INTO ACCOUNT SELECT X, 'Bob ' || X, 'OPEN' FROM SYSTEM_RANGE(2, 10)");
+        final String[] rows = IntStream.rangeClosed(1, 10)
+                .mapToObj(id -> "<ACCOUNT ID='" + id + "' STATUS='OPEN'/>").toArray(String[]::new);
+        final Compare compare = makeSortedCompare(rows);
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("The text of the file and the numbers of the database must sort alike.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_sortAndAValueDiffers_failsInTheOrderOfTheExpectedColumns() throws Exception
+    {
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Compare compare = makeSortedCompare("<ACCOUNT NAME='Eve' ID='1'/>",
+                "<ACCOUNT NAME='Abe' ID='2'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The expected file sorts by NAME first, so Eve is in the second row.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("value (table=ACCOUNT, row=1, col=NAME) expected:<Eve> but was:<Ann>");
+    }
+
+    @Test
+    void testExecute_sortAndAColumnThatTheTableLacks_failsNamingTheColumns() throws Exception
+    {
+        final Compare compare = makeSortedCompare("<ACCOUNT CITY='Oslo' ID='1'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The comparison must report the column, and not the sort.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessageStartingWith("column count (table=ACCOUNT, expectedColCount=2,");
+    }
+
+    private void execute(final String sql) throws Exception
+    {
+        try (Statement statement = connection.getConnection().createStatement())
+        {
+            statement.execute(sql);
+        }
+    }
+
+    private Compare makeSortedCompare(final String... rows) throws Exception
+    {
+        final Path expected = directory.resolve("expected.xml");
+        final String content = "<dataset>" + String.join("", rows) + "</dataset>";
+        Files.write(expected, content.getBytes(StandardCharsets.UTF_8));
+        final Compare compare = new Compare();
+        compare.setFormat("flat");
+        compare.setSrc(expected.toFile());
+        compare.setSort(true);
+        return compare;
     }
 
     private static Compare makeCompare(final File expected)

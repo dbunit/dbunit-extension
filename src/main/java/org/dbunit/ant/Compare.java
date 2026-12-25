@@ -26,6 +26,9 @@ import org.slf4j.LoggerFactory;
 import org.dbunit.Assertion;
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.dataset.Column;
+import org.dbunit.dataset.Columns;
+import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.NoSuchTableException;
@@ -82,8 +85,9 @@ public class Compare extends AbstractStep
     }
 
     /**
-     * Sets whether the compared tables must be sorted before comparison.
-     * @param sort <code>true</code> to sort the compared tables before comparison.
+     * Sets whether the step sorts the compared tables before the comparison. It sorts both by the
+     * columns of the expected table, in its order, with the data types of the database.
+     * @param sort <code>true</code> to sort the compared tables before the comparison.
      */
     public void setSort(boolean sort)
     {
@@ -192,11 +196,37 @@ public class Compare extends AbstractStep
 
             if (_sort)
             {
-                expectedTable = new SortedTable(expectedTable);
-                actualTable = new SortedTable(actualTable);
+                Column[] sortColumns =
+                        findSortColumns(expectedMetaData, actualTable.getTableMetaData());
+                expectedTable = sortByValue(expectedTable, sortColumns);
+                actualTable = sortByValue(actualTable, sortColumns);
             }
             Assertion.assertEquals(expectedTable, actualTable);
         }
+    }
+
+    /**
+     * Returns the columns of the actual table in the order of the expected table. Leaves out a
+     * column that the actual table lacks, so that the comparison reports it, and not the sort.
+     */
+    private static Column[] findSortColumns(ITableMetaData expectedMetaData,
+            ITableMetaData actualMetaData) throws DataSetException
+    {
+        Column[] expectedColumns = expectedMetaData.getColumns();
+        String[] columnNames = new String[expectedColumns.length];
+        for (int i = 0; i < expectedColumns.length; i++)
+        {
+            columnNames[i] = expectedColumns[i].getColumnName();
+        }
+        return Columns.getColumns(columnNames, actualMetaData.getColumns());
+    }
+
+    /** Sorts by the data types of the columns, as the two tables can write a value differently. */
+    private static ITable sortByValue(ITable table, Column[] sortColumns) throws DataSetException
+    {
+        SortedTable sortedTable = new SortedTable(table, sortColumns, true);
+        sortedTable.setUseComparable(true);
+        return sortedTable;
     }
 
     /** Fails, as a comparison without the values that dbUnit does not use could pass wrongly. */
