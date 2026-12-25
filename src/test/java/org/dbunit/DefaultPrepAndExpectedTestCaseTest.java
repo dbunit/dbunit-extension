@@ -3628,6 +3628,89 @@ class DefaultPrepAndExpectedTestCaseTest
     }
 
     @Test
+    void testMakeCompositeDataSet_laterFileHasAColumnTheFirstLacks_warnsNamingBothFiles()
+            throws Exception
+    {
+        final DefaultTable first = new DefaultTable("ACCOUNT", makeColumns("ID"));
+        final DefaultTable later = new DefaultTable("ACCOUNT", makeColumns("ID", "STATUS"));
+        later.addRow();
+        final DataFileLoader loader = Mockito.mock(DataFileLoader.class);
+        Mockito.when(loader.load("/base.xml")).thenReturn(new DefaultDataSet(first));
+        Mockito.when(loader.load("/more.json")).thenReturn(new DefaultDataSet(later));
+        tc.setDataFileLoader(loader);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(UnusedFileColumnsWarning.class);
+        try
+        {
+            tc.makeCompositeDataSet(new String[] {"/base.xml", "/more.json"}, "prep");
+
+            assertThat(warnMessagesOf(appender))
+                    .as("The test case must warn about the column that it drops.").hasSize(1)
+                    .allMatch(message -> message.contains("/base.xml")
+                            && message.contains("/more.json") && message.contains("[STATUS]"));
+        } finally
+        {
+            stopCapturingLogOf(UnusedFileColumnsWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testMakeCompositeDataSet_tableNamesDifferInCaseAndCaseSensitivityIsOn_doesNotWarn()
+            throws Exception
+    {
+        final DefaultTable first = new DefaultTable("ACCOUNT", makeColumns("ID"));
+        final DefaultTable later = new DefaultTable("account", makeColumns("ID", "STATUS"));
+        later.addRow();
+        final DataFileLoader loader = Mockito.mock(DataFileLoader.class);
+        Mockito.when(loader.load("/base.xml")).thenReturn(new DefaultDataSet(first));
+        Mockito.when(loader.load("/more.json")).thenReturn(new DefaultDataSet(later));
+        tc.setDataFileLoader(loader);
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(UnusedFileColumnsWarning.class);
+        try
+        {
+            tc.makeCompositeDataSet(new String[] {"/base.xml", "/more.json"}, "prep", true);
+
+            assertThat(warnMessagesOf(appender))
+                    .as("The warning must tell tables apart as the combined dataset does.")
+                    .isEmpty();
+        } finally
+        {
+            stopCapturingLogOf(UnusedFileColumnsWarning.class, appender);
+        }
+    }
+
+    @Test
+    void testCleanupData_expectedDataHasAColumnThePrepDataLacks_doesNotWarn() throws Exception
+    {
+        final DefaultTable expected = new DefaultTable("ACCOUNT", makeColumns("ID", "STATUS"));
+        expected.addRow();
+        tc.setPrepDs(new DefaultDataSet(new DefaultTable("ACCOUNT", makeColumns("ID"))));
+        tc.setExpectedDs(new DefaultDataSet(expected));
+        // the package logger gets the messages of every dbUnit class
+        final ListAppender<ILoggingEvent> appender =
+                startCapturingLogOf(UnusedFileColumnsWarning.class.getPackage().getName());
+        try
+        {
+            tc.cleanupData();
+
+            assertThat(warnMessagesOf(appender))
+                    .as("An expected file often checks a column that the prep file omits, so the"
+                            + " clean up, which combines both, must not warn about it.")
+                    .noneMatch(message -> message.contains("STATUS"));
+        } finally
+        {
+            stopCapturingLogOf(UnusedFileColumnsWarning.class.getPackage().getName(), appender);
+        }
+    }
+
+    private static Column[] makeColumns(final String... names)
+    {
+        return Arrays.stream(names).map(name -> new Column(name, DataType.VARCHAR))
+                .toArray(Column[]::new);
+    }
+
+    @Test
     void testConfigureTestThenSetupData_withCloseDisabledNoProvider_doesNotReacquireConnection()
             throws Exception
     {
@@ -4361,7 +4444,12 @@ class DefaultPrepAndExpectedTestCaseTest
 
     private static ListAppender<ILoggingEvent> startCapturingLogOf(final Class<?> loggedClass)
     {
-        final Logger logger = (Logger) LoggerFactory.getLogger(loggedClass);
+        return startCapturingLogOf(loggedClass.getName());
+    }
+
+    private static ListAppender<ILoggingEvent> startCapturingLogOf(final String loggerName)
+    {
+        final Logger logger = (Logger) LoggerFactory.getLogger(loggerName);
         final ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
@@ -4371,7 +4459,13 @@ class DefaultPrepAndExpectedTestCaseTest
     private static void stopCapturingLogOf(final Class<?> loggedClass,
             final ListAppender<ILoggingEvent> appender)
     {
-        final Logger logger = (Logger) LoggerFactory.getLogger(loggedClass);
+        stopCapturingLogOf(loggedClass.getName(), appender);
+    }
+
+    private static void stopCapturingLogOf(final String loggerName,
+            final ListAppender<ILoggingEvent> appender)
+    {
+        final Logger logger = (Logger) LoggerFactory.getLogger(loggerName);
         logger.detachAppender(appender);
         appender.stop();
     }
