@@ -117,6 +117,44 @@ class CompositeDataSetTest extends AbstractDataSetTest
                 .isSameAs(part1.getTableMetaData());
     }
 
+    @Test
+    void testConstructor_firstPartHasNoColumns_keepsTheRowsOfTheLaterParts() throws Exception
+    {
+        final Column[] columns = new Column[] {new Column("ID", DataType.NUMERIC)};
+        final DefaultTable partWithoutColumns = new DefaultTable("ACCOUNT");
+        final DefaultTable part2 = new DefaultTable("ACCOUNT", columns);
+        part2.addRow(new Object[] {Integer.valueOf(1)});
+        final DefaultTable part3 = new DefaultTable("ACCOUNT", columns);
+        part3.addRow(new Object[] {Integer.valueOf(2)});
+
+        final CompositeDataSet dataSet = new CompositeDataSet(
+                new ITable[] {partWithoutColumns, part2, part3});
+        final ITable combined = dataSet.getTable("ACCOUNT");
+
+        assertThat(combined.getTableMetaData())
+                .as("The combined table must take its columns from the first part that has any, as"
+                        + " an operation skips a table without columns and so all its rows.")
+                .isSameAs(part2.getTableMetaData());
+        assertThat(combined.getValue(0, "ID"))
+                .as("The combined table must have the row of the second part.").isEqualTo(1);
+        assertThat(combined.getValue(1, "ID"))
+                .as("The combined table must have the row of the third part.").isEqualTo(2);
+    }
+
+    @Test
+    void testConstructor_noPartHasColumns_takesTheMetaDataOfTheFirstPart() throws Exception
+    {
+        final DefaultTable part1 = new DefaultTable("ACCOUNT");
+        final DefaultTable part2 = new DefaultTable("ACCOUNT");
+
+        final CompositeDataSet dataSet = new CompositeDataSet(new ITable[] {part1, part2});
+
+        assertThat(dataSet.getTable("ACCOUNT").getTableMetaData())
+                .as("Empty elements alone must still combine into a table without columns, so that"
+                        + " an operation can clear it.")
+                .isSameAs(part1.getTableMetaData());
+    }
+
     private CompositeDataSet createCompositeDataSet(final boolean combined,
             final boolean multipleCase)
             throws DataSetException, IOException
