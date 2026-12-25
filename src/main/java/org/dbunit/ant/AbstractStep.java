@@ -25,9 +25,11 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 
+import org.apache.tools.ant.Project;
 import org.apache.tools.ant.ProjectComponent;
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.DatabaseConfig;
@@ -223,7 +225,9 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
             }
             else if (format.equalsIgnoreCase(FORMAT_XLS))
             {
-                return new CachedDataSet(new XlsDataSet(src));
+                XlsDataSet xlsDataSet = new XlsDataSet(src);
+                logWarnings(xlsDataSet.getWarnings().values());
+                return new CachedDataSet(xlsDataSet);
             }
             else if (format.equalsIgnoreCase(FORMAT_YML))
             {
@@ -252,6 +256,20 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
         catch (IOException e)
         {
             throw new DatabaseUnitException(e);
+        }
+    }
+
+    /**
+     * Logs warnings to Ant, as a build often has no logging library that would show a message of
+     * dbUnit.
+     *
+     * @param warnings The warnings to log.
+     */
+    void logWarnings(Collection<String> warnings)
+    {
+        for (String warning : warnings)
+        {
+            log(warning, Project.MSG_WARN);
         }
     }
     

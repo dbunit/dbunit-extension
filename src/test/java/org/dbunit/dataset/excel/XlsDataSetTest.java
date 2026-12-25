@@ -21,6 +21,7 @@
 package org.dbunit.dataset.excel;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
@@ -31,14 +32,19 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.BufferUnderflowException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.stream.Collectors;
 
 import org.apache.poi.EmptyFileException;
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.hssf.record.crypto.Biff8EncryptionKey;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.dbunit.Assertion;
 import org.dbunit.dataset.AbstractDataSetTest;
 import org.dbunit.dataset.Column;
@@ -51,6 +57,13 @@ import org.dbunit.testutil.TestUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * @author Manuel Laflamme
@@ -255,6 +268,81 @@ class XlsDataSetTest extends AbstractDataSetTest
                         + " constructor documents.")
                 .isInstanceOf(IOException.class)
                 .hasCauseInstanceOf(EncryptedDocumentException.class);
+    }
+
+    @Test
+    void testConstructor_fileWithABlankCellBeforeAColumnName_warnsNamingTheFile(
+            @TempDir final Path directory) throws Exception
+    {
+        final Path file = directory.resolve("accounts.xls");
+        Files.copy(makeDocumentWithABlankCellBeforeAColumnName(), file);
+
+        final List<String> warnings = warnMessagesOf(() -> new XlsDataSet(file.toFile()));
+
+        assertThat(warnings).as("The warning must name the workbook to correct.")
+                .containsExactly("dbUnit will not use the columns [STATUS] of the sheet ACCOUNT in"
+                        + " the file " + file.toAbsolutePath() + ", as the cell B1 before them is"
+                        + " blank.");
+    }
+
+    @Test
+    void testConstructor_streamWithABlankCellBeforeAColumnName_warnsWithoutAFile()
+            throws Exception
+    {
+        final InputStream document = makeDocumentWithABlankCellBeforeAColumnName();
+
+        final List<String> warnings = warnMessagesOf(() -> new XlsDataSet(document));
+
+        assertThat(warnings).as("A stream does not know the name of its file.")
+                .containsExactly("dbUnit will not use the columns [STATUS] of the sheet ACCOUNT, as"
+                        + " the cell B1 before them is blank.");
+    }
+
+    @Test
+    void testGetWarnings_oneOfTwoSheetsHasABlankCellBeforeAColumnName_returnsItsWarningByTable()
+            throws Exception
+    {
+        final InputStream document = makeDocumentWithABlankCellBeforeAColumnName();
+
+        final XlsDataSet dataSet = new XlsDataSet(document, "accounts.xls");
+
+        assertThat(dataSet.getWarnings())
+                .as("A caller must learn which table lacks a column, and why.")
+                .containsOnlyKeys("ACCOUNT")
+                .containsEntry("ACCOUNT", "dbUnit will not use the columns [STATUS] of the sheet"
+                        + " ACCOUNT in the file accounts.xls, as the cell B1 before them is"
+                        + " blank.");
+    }
+
+    /** Has the sheet ACCOUNT with a blank cell B1, and the complete sheet CUSTOMER. */
+    private static InputStream makeDocumentWithABlankCellBeforeAColumnName() throws Exception
+    {
+        final Workbook workbook = new HSSFWorkbook();
+        final Sheet accounts = workbook.createSheet("ACCOUNT");
+        final Row firstRow = accounts.createRow(0);
+        firstRow.createCell(0).setCellValue("ID");
+        firstRow.createCell(2).setCellValue("STATUS");
+        accounts.createRow(1).createCell(0).setCellValue(1);
+        workbook.createSheet("CUSTOMER").createRow(0).createCell(0).setCellValue("ID");
+        return toStream(workbook);
+    }
+
+    private static List<String> warnMessagesOf(final ThrowingCallable action) throws Exception
+    {
+        final Logger logger = (Logger) LoggerFactory.getLogger(XlsDataSet.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try
+        {
+            assertThatCode(action).as("The document must still load.").doesNotThrowAnyException();
+        } finally
+        {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+        return appender.list.stream().filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage).collect(Collectors.toList());
     }
 
     private static InputStream makePasswordProtectedDocument() throws Exception

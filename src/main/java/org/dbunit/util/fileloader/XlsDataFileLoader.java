@@ -84,7 +84,7 @@ public class XlsDataFileLoader extends AbstractDataFileLoader {
         RequiredLibrary.POI.require(XlsDataFileLoader.class);
         try (InputStream in = url.openStream())
         {
-            return new XlsDataSet(in);
+            return new XlsDataSet(in, url.toString());
         }
     }
 }

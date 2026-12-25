@@ -27,7 +27,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -46,7 +49,10 @@ import org.slf4j.LoggerFactory;
 /**
  * This dataset implementation can read and write MS Excel documents. Each
  * sheet represents a table. The first row of a sheet defines the columns names
- * and remaining rows contains the data.
+ * and remaining rows contains the data. dbUnit reads the column names up to the
+ * first blank cell of that row, and logs a warning when a column name follows it,
+ * when the column of that cell has values, or when the sheet has rows and no
+ * column name. {@link #getWarnings()} returns these warnings.
  *
  * <p>
  * An Excel cell holds a number as a {@code double}, and dbUnit writes a date or a timestamp as a
@@ -70,6 +76,7 @@ public class XlsDataSet extends AbstractDataSet
     private static final Logger logger = LoggerFactory.getLogger(XlsDataSet.class);
 
     private final OrderedTableNameMap _tables;
+    private final Map<String, String> _warnings = new LinkedHashMap<>();
 
 
     /**
@@ -87,7 +94,7 @@ public class XlsDataSet extends AbstractDataSet
 
         try (InputStream in = new BufferedInputStream(Files.newInputStream(file.toPath())))
         {
-            loadSheets(in);
+            loadSheets(in, " in the file " + file.getAbsolutePath());
         }
     }
 
@@ -104,15 +111,50 @@ public class XlsDataSet extends AbstractDataSet
         RequiredLibrary.POI.require(XlsDataSet.class);
         _tables = super.createTableNameMap();
 
-        loadSheets(in);
+        loadSheets(in, "");
     }
 
-    private void loadSheets(InputStream in) throws IOException, DataSetException
+    /**
+     * Creates a new XlsDataSet object that loads the specified Excel document, and names its source
+     * in the warnings.
+     *
+     * @param in The Excel document to load.
+     * @param sourceName The name of the file or the URL that the stream reads.
+     * @throws IOException If dbUnit cannot read the stream.
+     * @throws DataSetException If dbUnit cannot parse the document, or Apache POI is not on the
+     *         class path.
+     * @since 3.7.0
+     */
+    public XlsDataSet(InputStream in, String sourceName) throws IOException, DataSetException
     {
-        for (ITable table : PoiWorkbook.readTables(in))
+        RequiredLibrary.POI.require(XlsDataSet.class);
+        _tables = super.createTableNameMap();
+
+        loadSheets(in, " in the file " + sourceName);
+    }
+
+    private void loadSheets(InputStream in, String place) throws IOException, DataSetException
+    {
+        for (XlsTable table : PoiWorkbook.readTables(in, place))
         {
-            _tables.add(table.getTableMetaData().getTableName(), table);
+            String tableName = table.getTableMetaData().getTableName();
+            _tables.add(tableName, table);
+            table.getUnusedCellsWarning().ifPresent(warning -> _warnings.put(tableName, warning));
         }
+        _warnings.values().forEach(logger::warn);
+    }
+
+    /**
+     * Returns the warnings about the sheets that hold a row, a column, or a value which dbUnit does
+     * not use, because the first row has a blank cell in place of a column name. The dataset also
+     * logs each of them when it loads the document.
+     *
+     * @return The warning of each such sheet, by the name of its table.
+     * @since 3.7.0
+     */
+    public Map<String, String> getWarnings()
+    {
+        return Collections.unmodifiableMap(_warnings);
     }
 
     /**
@@ -122,16 +164,19 @@ public class XlsDataSet extends AbstractDataSet
      */
     private static class PoiWorkbook
     {
-        static List<ITable> readTables(InputStream in) throws IOException, DataSetException
+        static List<XlsTable> readTables(InputStream in, String place)
+                throws IOException, DataSetException
         {
             try
             {
                 Workbook workbook = createWorkbook(in);
-                List<ITable> tables = new ArrayList<>();
+                List<XlsTable> tables = new ArrayList<>();
                 int sheetCount = workbook.getNumberOfSheets();
                 for (int i = 0; i < sheetCount; i++)
                 {
-                    tables.add(new XlsTable(workbook.getSheetName(i), workbook.getSheetAt(i)));
+                    String sheetName = workbook.getSheetName(i);
+                    String sheetDescription = "sheet " + sheetName + place;
+                    tables.add(new XlsTable(sheetName, workbook.getSheetAt(i), sheetDescription));
                 }
                 return tables;
             } catch (RuntimeException e) {

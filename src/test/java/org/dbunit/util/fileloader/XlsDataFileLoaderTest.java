@@ -25,12 +25,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
+import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Workbook;
 import org.dbunit.DatabaseUnitRuntimeException;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.excel.XlsDataSet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -88,6 +97,34 @@ class XlsDataFileLoaderTest
                 .isInstanceOf(DatabaseUnitRuntimeException.class)
                 .hasMessageContaining(filename)
                 .hasMessageContaining("The cell A1 of the sheet ACCOUNT holds no text.");
+    }
+
+    @Test
+    void testLoadDataSet_blankCellBeforeAColumnName_warnsNamingTheFile(
+            @TempDir final Path directory) throws Exception
+    {
+        final Path file = directory.resolve("accounts.xls");
+        writeWorkbookWithABlankCellBeforeAColumnName(file);
+        final URL url = file.toUri().toURL();
+
+        final XlsDataSet dataSet = (XlsDataSet) loader.loadDataSet(url);
+
+        assertThat(dataSet.getWarnings()).as("The warning must name the workbook to correct.")
+                .containsEntry("ACCOUNT", "dbUnit will not use the columns [STATUS] of the sheet"
+                        + " ACCOUNT in the file " + url + ", as the cell B1 before them is"
+                        + " blank.");
+    }
+
+    private static void writeWorkbookWithABlankCellBeforeAColumnName(final Path file)
+            throws IOException
+    {
+        try (Workbook workbook = new HSSFWorkbook(); OutputStream out = Files.newOutputStream(file))
+        {
+            final Row firstRow = workbook.createSheet("ACCOUNT").createRow(0);
+            firstRow.createCell(0).setCellValue("ID");
+            firstRow.createCell(2).setCellValue("STATUS");
+            workbook.write(out);
+        }
     }
 
     @ParameterizedTest
