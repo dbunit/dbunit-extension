@@ -246,6 +246,24 @@ class OperationTest
     }
 
     @Test
+    void testExecute_oneOfSeveralSourcesHasAnotherRootElement_failsNamingTheSource()
+            throws Exception
+    {
+        final File accounts = writeFlatXml("accounts.xml", "<ACCOUNT ID='1' NAME='Ann'/>");
+        final Path customers = directory.resolve("customers.xml");
+        Files.write(customers, "<data><CUSTOMER ID='2' NAME='Bob'/></data>"
+                .getBytes(StandardCharsets.UTF_8));
+        final Operation operation = makeOperation("INSERT", accounts, customers.toFile());
+
+        assertThatThrownBy(() -> operation.execute(connection))
+                .as("The error must name the source file and what is wrong with it.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessage("Could not read the source file " + customers.toAbsolutePath()
+                        + ": The root element of a flat XML dataset must be <dataset>, but is"
+                        + " <data>.");
+    }
+
+    @Test
     void testExecute_oneSource_readsItForwardOnly() throws Exception
     {
         final List<Boolean> forwardOnlyReads = new ArrayList<>();
