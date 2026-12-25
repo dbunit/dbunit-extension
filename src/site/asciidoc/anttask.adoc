@@ -138,8 +138,12 @@ You can specify individual tables or queries to export by nesting them under the
 *queryset*: Use a `<queryset>` element to establish a group of `<query>` elements which can be referenced throughout the Ant project.
 Also use nested `<queryset>` elements to include more than one `<query>` element for a table.
 QuerySets are joined together using a link:datasets/decorators.html#compositedataset[CompositeDataSet].
-With the `ForwardOnlyResultSetTableFactory`, dbUnit reads the result of every query into memory when a
-table has more than one `<query>` element.
+dbUnit reads the result of every query into memory when a table has more than one `<query>` element.
+An `<export>` with the format `dtd`, which has no rows, keeps only the columns.
+
+Select the same columns in every `<query>` element of a table, as dbUnit takes the columns of the table
+from the first `<queryset>` that has it. It does not export a column that only a later one selects, and
+since 3.7.0, it logs a warning about that column.
 
 [cols="1,3,1",options="header"]
 |===

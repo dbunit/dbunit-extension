@@ -331,6 +331,13 @@ public class Export extends AbstractStep
         return dataset;
 	}
 
+    /** A DTD has only the columns of the tables. */
+    @Override
+    boolean isReadingRows()
+    {
+        return !_format.equalsIgnoreCase(FORMAT_DTD);
+    }
+
 	public String getLogMessage()
     {
         return "Executing export: "

@@ -27,13 +27,18 @@ import static org.mockito.Mockito.when;
 import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.sql.Statement;
+import java.util.List;
+import java.util.stream.Stream;
 
 import org.dbunit.Assertion;
+import org.dbunit.database.CachedResultSetTableFactory;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.ForwardOnlyResultSetTableFactory;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.IResultSetTableFactory;
 import org.dbunit.database.InMemoryDatabaseConnection;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DefaultDataSet;
@@ -45,6 +50,8 @@ import org.dbunit.dataset.json.JsonDataSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -174,21 +181,189 @@ class ExportTest
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("tableFactories")
+    void testGetExportDataSet_dtdOfTwoQuerySetsOfOneTable_keepsNoRow(
+            final IResultSetTableFactory tableFactory) throws Exception
+    {
+        final Export export = new Export();
+        export.setFormat("DTD");
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 1"));
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 2"));
+
+        final IDatabaseConnection connection = createConnection(tableFactory);
+        try
+        {
+            final ITable accounts = export.getExportDataSet(connection).getTable("ACCOUNT");
+
+            assertThat(accounts.getRowCount())
+                    .as("A DTD has no rows, and the rows can be too large for the memory.")
+                    .isZero();
+        } finally
+        {
+            connection.close();
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("tableFactories")
+    void testExecute_dtdOfTwoQuerySetsOfOneTable_writesTheColumnsOnce(
+            final IResultSetTableFactory tableFactory, @TempDir final File tempDir) throws Exception
+    {
+        final Export export = makeExport(tempDir);
+        export.setFormat("dtd");
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 1"));
+        export.addQuerySet(makeQuerySet("CUSTOMER", "SELECT * FROM CUSTOMER"));
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 2"));
+
+        final List<String> warnings = recordWarningsOfExecute(export, tableFactory);
+
+        final byte[] content = Files.readAllBytes(export.getDest().toPath());
+        assertThat(new String(content, StandardCharsets.UTF_8).replaceAll("\\s+", " "))
+                .as("The DTD must describe each table once.")
+                .isEqualTo("<!ELEMENT dataset ( ACCOUNT*, CUSTOMER*)>"
+                        + " <!ELEMENT ACCOUNT EMPTY>"
+                        + " <!ATTLIST ACCOUNT ID CDATA #REQUIRED NAME CDATA #IMPLIED >"
+                        + " <!ELEMENT CUSTOMER EMPTY>"
+                        + " <!ATTLIST CUSTOMER ID CDATA #REQUIRED NAME CDATA #IMPLIED > ");
+        assertThat(warnings).as("The querysets have the same columns.").isEmpty();
+    }
+
+    @ParameterizedTest
+    @MethodSource("tableFactories")
+    void testExecute_dtdAndLaterQuerySetWithoutARowHasAnotherColumn_logsAWarning(
+            final IResultSetTableFactory tableFactory, @TempDir final File tempDir) throws Exception
+    {
+        final Export export = makeExport(tempDir);
+        export.setFormat("dtd");
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT ID FROM ACCOUNT WHERE ID = 1"));
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 9"));
+
+        final List<String> warnings = recordWarningsOfExecute(export, tableFactory);
+
+        assertThat(warnings).as("The DTD lacks the column, whether or not a row has it.").hasSize(1).allMatch(
+                warning -> warning.contains("the columns [NAME] of the table ACCOUNT"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("tableFactories")
+    void testExecute_laterQuerySetHasAColumnTheFirstLacks_logsAWarning(
+            final IResultSetTableFactory tableFactory, @TempDir final File tempDir) throws Exception
+    {
+        final Export export = makeExport(tempDir);
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT ID FROM ACCOUNT WHERE ID = 1"));
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 2"));
+
+        final List<String> warnings = recordWarningsOfExecute(export, tableFactory);
+
+        assertThat(warnings).as("The export must warn about the column that it leaves out.")
+                .containsExactly("dbUnit will not export the columns [NAME] of the table ACCOUNT"
+                        + " from queryset 2, as it takes the columns of a table from the first"
+                        + " queryset that has it. Select the same columns in every queryset of the"
+                        + " table.");
+    }
+
+    @ParameterizedTest
+    @MethodSource("tableFactories")
+    void testExecute_querySetsHaveTheSameColumns_doesNotWarn(
+            final IResultSetTableFactory tableFactory, @TempDir final File tempDir) throws Exception
+    {
+        final Export export = makeExport(tempDir);
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 1"));
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 2"));
+
+        final List<String> warnings = recordWarningsOfExecute(export, tableFactory);
+
+        assertThat(warnings).as("The export writes every column of both querysets.").isEmpty();
+    }
+
+    @Test
+    void testExecute_queryElementBeforeTheQuerySets_countsOnlyTheQuerySetsInTheWarning(
+            @TempDir final File tempDir) throws Exception
+    {
+        final Export export = makeExport(tempDir);
+        export.addQuery(makeQuery("CUSTOMER", "SELECT * FROM CUSTOMER"));
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT ID FROM ACCOUNT WHERE ID = 1"));
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 2"));
+
+        final List<String> warnings =
+                recordWarningsOfExecute(export, new CachedResultSetTableFactory());
+
+        assertThat(warnings).as("The number must lead to the queryset in the build file.")
+                .hasSize(1).allMatch(warning -> warning.contains(" from queryset 2, "));
+    }
+
+    @Test
+    void testExecute_laterTableElementHasAColumnTheQuerySetLacks_warnsNamingTheKindOfElement(
+            @TempDir final File tempDir) throws Exception
+    {
+        final Table table = new Table();
+        table.setName("ACCOUNT");
+        final Export export = makeExport(tempDir);
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT ID FROM ACCOUNT WHERE ID = 1"));
+        export.addTable(table);
+
+        final List<String> warnings =
+                recordWarningsOfExecute(export, new CachedResultSetTableFactory());
+
+        assertThat(warnings).as("The warning must not call a table element a queryset.")
+                .hasSize(1)
+                .allMatch(warning -> warning.contains(" from a <table> or <query> element, "));
+    }
+
+    static Stream<IResultSetTableFactory> tableFactories()
+    {
+        return Stream.of(new CachedResultSetTableFactory(), new ForwardOnlyResultSetTableFactory());
+    }
+
+    private static Export makeExport(final File directory)
+    {
+        final Export export = new Export();
+        export.setDest(directory.toPath().resolve("accounts.xml").toFile());
+        return export;
+    }
+
+    private static List<String> recordWarningsOfExecute(final Export export,
+            final IResultSetTableFactory tableFactory) throws Exception
+    {
+        final List<String> warnings = AntWarningRecorder.record(export);
+        final IDatabaseConnection connection = createConnection(tableFactory);
+        try
+        {
+            export.execute(connection);
+        } finally
+        {
+            connection.close();
+        }
+        return warnings;
+    }
+
     private static QuerySet makeQuerySet(final String tableName, final String sql)
+    {
+        final QuerySet querySet = new QuerySet();
+        querySet.addQuery(makeQuery(tableName, sql));
+        return querySet;
+    }
+
+    private static Query makeQuery(final String tableName, final String sql)
     {
         final Query query = new Query();
         query.setName(tableName);
         query.setSql(sql);
-        final QuerySet querySet = new QuerySet();
-        querySet.addQuery(query);
-        return querySet;
+        return query;
     }
 
     private static IDatabaseConnection createForwardOnlyConnection() throws Exception
     {
+        return createConnection(new ForwardOnlyResultSetTableFactory());
+    }
+
+    private static IDatabaseConnection createConnection(final IResultSetTableFactory tableFactory)
+            throws Exception
+    {
         final IDatabaseConnection connection = InMemoryDatabaseConnection.create();
         connection.getConfig().setProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY,
-                new ForwardOnlyResultSetTableFactory());
+                tableFactory);
         try (Statement statement = connection.getConnection().createStatement())
         {
             statement.execute("CREATE TABLE ACCOUNT (ID INT PRIMARY KEY, NAME VARCHAR(20))");
