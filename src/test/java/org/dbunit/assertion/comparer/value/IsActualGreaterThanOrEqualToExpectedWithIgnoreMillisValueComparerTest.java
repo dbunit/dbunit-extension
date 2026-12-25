@@ -180,6 +180,33 @@ class IsActualGreaterThanOrEqualToExpectedWithIgnoreMillisValueComparerTest
     }
 
     @Test
+    void testIsExpected_EarlierFractionOfTheSameSecondBefore1970_True()
+            throws DatabaseUnitException
+    {
+        final Timestamp secondStart = Timestamp.valueOf("1955-03-04 10:00:00.0");
+        final Timestamp sameSecond = Timestamp.valueOf("1955-03-04 10:00:00.5");
+
+        final boolean actual = sut.isExpected(null, null, 0, "CREATED", DataType.TIMESTAMP,
+                sameSecond, secondStart);
+
+        assertThat(actual).as("The comparer should ignore the fraction of a time before 1970 too.")
+                .isTrue();
+    }
+
+    @Test
+    void testIsExpected_PreviousSecondBefore1970_False() throws DatabaseUnitException
+    {
+        final Timestamp secondStart = Timestamp.valueOf("1955-03-04 10:00:01.0");
+        final Timestamp previousSecond = Timestamp.valueOf("1955-03-04 10:00:00.5");
+
+        final boolean actual = sut.isExpected(null, null, 0, "CREATED", DataType.TIMESTAMP,
+                secondStart, previousSecond);
+
+        assertThat(actual).as("The comparer should tell the previous second before 1970 apart.")
+                .isFalse();
+    }
+
+    @Test
     void testGetFailPhrase_returnsNonNullPhrase() throws Exception
     {
         final String actual = sut.getFailPhrase();
