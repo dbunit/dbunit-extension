@@ -7,7 +7,10 @@ altering or copying the underlying source.
 == CompositeDataSet
 
 link:../apidocs/org/dbunit/dataset/CompositeDataSet.html[CompositeDataSet]
-combines multiple datasets into a single logical dataset.
+combines multiple datasets into a single logical dataset. A table that several datasets have
+takes its columns from the first of them that has any column for it. The combined dataset does
+not use a column that only a later dataset has, so give every dataset all the columns of the
+table.
 
 [#filtereddataset]
 == FilteredDataSet

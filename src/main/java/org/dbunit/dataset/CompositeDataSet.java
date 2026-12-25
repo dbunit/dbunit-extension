@@ -31,6 +31,10 @@ import org.slf4j.LoggerFactory;
 /**
  * Combines multiple datasets into a single logical dataset.
  *
+ * <p>
+ * A table that several datasets have takes its columns from the first of them that has any column
+ * for it. The combined dataset does not use a column that only a later dataset has.
+ *
  * @author Manuel Laflamme
  * @version $Revision$
  * @since Feb 19, 2002
@@ -249,14 +253,16 @@ public class CompositeDataSet extends AbstractDataSet
     /**
      * Replaces each list of same-name table parts accumulated by {@link #addTable} with either
      * the single part directly (if only one table used that name), or one flat {@link
-     * CompositeTable} wrapping all parts in encounter order -- matching the metadata and row
-     * ordering the old left-nested-pairs merge produced, without the O(parts) getRowCount()
-     * chain a nested CompositeTable.getValue would otherwise walk per access.
+     * CompositeTable} wrapping all parts in encounter order -- matching the row ordering the old
+     * left-nested-pairs merge produced, without the O(parts) getRowCount() chain a nested
+     * CompositeTable.getValue would otherwise walk per access.
      *
      * @param tableMap The map being built by the constructor; entries not produced by a
      * combine=true {@link #addTable} call (i.e. not a {@link List}) are left untouched.
+     * @throws DataSetException If a part cannot provide its columns.
      */
     private static void flattenCombinedTables(OrderedTableNameMap tableMap)
+            throws DataSetException
     {
         String[] tableNames = tableMap.getTableNames();
         for (int i = 0; i < tableNames.length; i++)
@@ -272,13 +278,31 @@ public class CompositeDataSet extends AbstractDataSet
                 }
                 else
                 {
-                    ITable firstPart = (ITable) parts.get(0);
                     ITable[] partsArray = (ITable[]) parts.toArray(new ITable[0]);
-                    tableMap.update(tableName,
-                            new CompositeTable(firstPart.getTableMetaData(), partsArray));
+                    ITableMetaData metaData = findFirstMetaDataWithColumns(partsArray);
+                    tableMap.update(tableName, new CompositeTable(metaData, partsArray));
                 }
             }
         }
+    }
+
+    /**
+     * Finds the metadata for a combined table. A part without columns, such as an empty flat XML
+     * element, must not decide it: an operation skips a table without columns, and with it the
+     * rows of every other part.
+     */
+    private static ITableMetaData findFirstMetaDataWithColumns(ITable[] parts)
+            throws DataSetException
+    {
+        for (ITable part : parts)
+        {
+            ITableMetaData metaData = part.getTableMetaData();
+            if (metaData.getColumns().length > 0)
+            {
+                return metaData;
+            }
+        }
+        return parts[0].getTableMetaData();
     }
 
     ////////////////////////////////////////////////////////////////////////////
