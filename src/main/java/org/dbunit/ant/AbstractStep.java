@@ -40,6 +40,7 @@ import org.dbunit.dataset.CompositeDataSet;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.ForwardOnlyDataSet;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.OrderedTableNameMap;
 import org.dbunit.dataset.csv.CsvProducer;
 import org.dbunit.dataset.excel.XlsDataSet;
 import org.dbunit.dataset.json.JsonProducer;
@@ -121,7 +122,11 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
             IDataSet[] dataSetsArray = null;
             if (config.getProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY)
                     .getClass().getName().equals("org.dbunit.database.ForwardOnlyResultSetTableFactory")) {
-                dataSetsArray = createForwardOnlyDataSetArray(queryDataSets);
+                // a table that several datasets have needs the row count of its parts, which a
+                // forward only table does not know
+                dataSetsArray = hasRepeatedTable(queryDataSets)
+                        ? createCachedDataSetArray(queryDataSets)
+                        : createForwardOnlyDataSetArray(queryDataSets);
             } else {
                 dataSetsArray = (IDataSet[]) queryDataSets.toArray(new IDataSet[queryDataSets.size()]);
             }
@@ -131,6 +136,33 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
         {
             throw new DatabaseUnitException(e);
         }
+    }
+
+    private boolean hasRepeatedTable(List<QueryDataSet> dataSets) throws DataSetException
+    {
+        OrderedTableNameMap tableNames = new OrderedTableNameMap(false);
+        for (QueryDataSet dataSet : dataSets)
+        {
+            for (String tableName : dataSet.getTableNames())
+            {
+                if (tableNames.containsTable(tableName))
+                {
+                    return true;
+                }
+                tableNames.add(tableName, tableName);
+            }
+        }
+        return false;
+    }
+
+    private IDataSet[] createCachedDataSetArray(List<QueryDataSet> dataSets) throws DataSetException
+    {
+        IDataSet[] cachedDataSets = new IDataSet[dataSets.size()];
+        for (int i = 0; i < cachedDataSets.length; i++)
+        {
+            cachedDataSets[i] = new CachedDataSet(dataSets.get(i));
+        }
+        return cachedDataSets;
     }
 
     private ForwardOnlyDataSet[] createForwardOnlyDataSetArray(List<QueryDataSet> dataSets) throws DataSetException, SQLException {
