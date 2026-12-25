@@ -23,24 +23,16 @@ package org.dbunit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.datatype.DataType;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
-
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 
 /**
  * @author Jeff Jensen
@@ -48,34 +40,18 @@ import ch.qos.logback.core.read.ListAppender;
  */
 class UnusedFileColumnsWarningTest
 {
-    private final Logger logger =
-            (Logger) LoggerFactory.getLogger(UnusedFileColumnsWarning.class);
-    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-
     private final UnusedFileColumnsWarning warning = new UnusedFileColumnsWarning(false);
-
-    @BeforeEach
-    void startCapturingTheLog()
-    {
-        appender.start();
-        logger.addAppender(appender);
-    }
-
-    @AfterEach
-    void stopCapturingTheLog()
-    {
-        logger.detachAppender(appender);
-        appender.stop();
-    }
+    private final List<String> messages = new ArrayList<>();
 
     @Test
     void testCheck_laterFileHasColumnsTheFirstLacks_warnsNamingTheTableTheColumnsAndBothFiles()
             throws Exception
     {
-        warning.check("/base.xml", makeDataSet("ACCOUNT", "ID", "NAME"));
-        warning.check("/more.json", makeDataSet("ACCOUNT", "ID", "STATUS", "NAME", "CITY"));
+        messages.addAll(warning.check("/base.xml", makeDataSet("ACCOUNT", "ID", "NAME")));
+        messages.addAll(warning.check("/more.json",
+                makeDataSet("ACCOUNT", "ID", "STATUS", "NAME", "CITY")));
 
-        assertThat(warnMessages()).as("A dropped column must not go unnoticed.")
+        assertThat(messages).as("A dropped column must not go unnoticed.")
                 .containsExactly("dbUnit will not use the columns [STATUS, CITY] of the table"
                         + " ACCOUNT in the file /more.json, as it takes the columns of a table"
                         + " from the first file that has any, /base.xml. Give every file all the"
@@ -86,11 +62,11 @@ class UnusedFileColumnsWarningTest
     void testCheck_twoLaterFilesHaveAColumnTheFirstLacks_warnsForEachAgainstTheFirst()
             throws Exception
     {
-        warning.check("/base.xml", makeDataSet("ACCOUNT", "ID"));
-        warning.check("/second.xml", makeDataSet("ACCOUNT", "ID", "STATUS"));
-        warning.check("/third.xml", makeDataSet("ACCOUNT", "ID", "STATUS"));
+        messages.addAll(warning.check("/base.xml", makeDataSet("ACCOUNT", "ID")));
+        messages.addAll(warning.check("/second.xml", makeDataSet("ACCOUNT", "ID", "STATUS")));
+        messages.addAll(warning.check("/third.xml", makeDataSet("ACCOUNT", "ID", "STATUS")));
 
-        assertThat(warnMessages())
+        assertThat(messages)
                 .as("The second file does not add its column for the third, so both need a warning.")
                 .hasSize(2).allMatch(message -> message.contains("that has any, /base.xml."));
     }
@@ -98,30 +74,30 @@ class UnusedFileColumnsWarningTest
     @Test
     void testCheck_laterFileHasFewerColumns_doesNotWarn() throws Exception
     {
-        warning.check("/base.xml", makeDataSet("ACCOUNT", "ID", "NAME"));
-        warning.check("/more.xml", makeDataSet("ACCOUNT", "ID"));
+        messages.addAll(warning.check("/base.xml", makeDataSet("ACCOUNT", "ID", "NAME")));
+        messages.addAll(warning.check("/more.xml", makeDataSet("ACCOUNT", "ID")));
 
-        assertThat(warnMessages()).as("dbUnit uses every column of the later file.").isEmpty();
+        assertThat(messages).as("dbUnit uses every column of the later file.").isEmpty();
     }
 
     @Test
     void testCheck_columnsDifferOnlyInCase_doesNotWarn() throws Exception
     {
-        warning.check("/base.xml", makeDataSet("ACCOUNT", "ID", "NAME"));
-        warning.check("/more.xml", makeDataSet("ACCOUNT", "id", "name"));
+        messages.addAll(warning.check("/base.xml", makeDataSet("ACCOUNT", "ID", "NAME")));
+        messages.addAll(warning.check("/more.xml", makeDataSet("ACCOUNT", "id", "name")));
 
-        assertThat(warnMessages()).as("dbUnit matches column names without regard to case.")
+        assertThat(messages).as("dbUnit matches column names without regard to case.")
                 .isEmpty();
     }
 
     @Test
     void testCheck_firstFileHasTheTableWithoutColumns_comparesWithTheNextFile() throws Exception
     {
-        warning.check("/clear.xml", makeDataSet("ACCOUNT"));
-        warning.check("/base.xml", makeDataSet("ACCOUNT", "ID"));
-        warning.check("/more.xml", makeDataSet("ACCOUNT", "ID", "STATUS"));
+        messages.addAll(warning.check("/clear.xml", makeDataSet("ACCOUNT")));
+        messages.addAll(warning.check("/base.xml", makeDataSet("ACCOUNT", "ID")));
+        messages.addAll(warning.check("/more.xml", makeDataSet("ACCOUNT", "ID", "STATUS")));
 
-        assertThat(warnMessages())
+        assertThat(messages)
                 .as("dbUnit takes the columns from the first file that has any, so only the third"
                         + " file has a column that it does not use.")
                 .hasSize(1).allMatch(message -> message.contains("/more.xml")
@@ -131,10 +107,10 @@ class UnusedFileColumnsWarningTest
     @Test
     void testCheck_tableNamesDifferInCaseAndCaseSensitivityIsOff_warns() throws Exception
     {
-        warning.check("/base.xml", makeDataSet("ACCOUNT", "ID"));
-        warning.check("/more.xml", makeDataSet("account", "ID", "STATUS"));
+        messages.addAll(warning.check("/base.xml", makeDataSet("ACCOUNT", "ID")));
+        messages.addAll(warning.check("/more.xml", makeDataSet("account", "ID", "STATUS")));
 
-        assertThat(warnMessages()).as("dbUnit combines both tables into one.").hasSize(1);
+        assertThat(messages).as("dbUnit combines both tables into one.").hasSize(1);
     }
 
     @Test
@@ -142,19 +118,21 @@ class UnusedFileColumnsWarningTest
     {
         final UnusedFileColumnsWarning caseSensitiveWarning = new UnusedFileColumnsWarning(true);
 
-        caseSensitiveWarning.check("/base.xml", makeDataSet("ACCOUNT", "ID"));
-        caseSensitiveWarning.check("/more.xml", makeDataSet("account", "ID", "STATUS"));
+        messages.addAll(caseSensitiveWarning.check("/base.xml", makeDataSet("ACCOUNT", "ID")));
+        messages.addAll(caseSensitiveWarning.check("/more.xml",
+                makeDataSet("account", "ID", "STATUS")));
 
-        assertThat(warnMessages()).as("dbUnit keeps the two tables apart.").isEmpty();
+        assertThat(messages).as("dbUnit keeps the two tables apart.").isEmpty();
     }
 
     @Test
     void testCheck_laterFileHasNoRowOfTheTable_doesNotWarn() throws Exception
     {
-        warning.check("/base.xml", makeDataSet("ACCOUNT", "ID"));
-        warning.check("/more.xml", makeDataSetWithoutRows("ACCOUNT", "ID", "STATUS"));
+        messages.addAll(warning.check("/base.xml", makeDataSet("ACCOUNT", "ID")));
+        messages.addAll(warning.check("/more.xml",
+                makeDataSetWithoutRows("ACCOUNT", "ID", "STATUS")));
 
-        assertThat(warnMessages())
+        assertThat(messages)
                 .as("A file without a row of the table has no value that dbUnit could drop.")
                 .isEmpty();
     }
@@ -162,10 +140,10 @@ class UnusedFileColumnsWarningTest
     @Test
     void testCheck_firstFileHasColumnsButNoRow_comparesTheLaterFileWithIt() throws Exception
     {
-        warning.check("/clear.xml", makeDataSetWithoutRows("ACCOUNT", "ID"));
-        warning.check("/more.xml", makeDataSet("ACCOUNT", "ID", "STATUS"));
+        messages.addAll(warning.check("/clear.xml", makeDataSetWithoutRows("ACCOUNT", "ID")));
+        messages.addAll(warning.check("/more.xml", makeDataSet("ACCOUNT", "ID", "STATUS")));
 
-        assertThat(warnMessages())
+        assertThat(messages)
                 .as("dbUnit takes the columns from the first file that has any, with or without"
                         + " rows.")
                 .hasSize(1).allMatch(message -> message.contains("that has any, /clear.xml."));
@@ -190,11 +168,5 @@ class UnusedFileColumnsWarningTest
         final Column[] columns = Arrays.stream(columnNames)
                 .map(name -> new Column(name, DataType.VARCHAR)).toArray(Column[]::new);
         return new DefaultTable(tableName, columns);
-    }
-
-    private List<String> warnMessages()
-    {
-        return appender.list.stream().filter(event -> event.getLevel() == Level.WARN)
-                .map(ILoggingEvent::getFormattedMessage).collect(Collectors.toList());
     }
 }
