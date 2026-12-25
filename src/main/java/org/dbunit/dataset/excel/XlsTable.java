@@ -96,7 +96,7 @@ class XlsTable extends AbstractTable
         _sheet = sheet;
     }
 
-    static ITableMetaData createMetaData(String tableName, Row sampleRow)
+    static ITableMetaData createMetaData(String tableName, Row sampleRow) throws DataSetException
     {
         logger.debug("createMetaData(tableName={}, sampleRow={}) - start", tableName, sampleRow);
 
@@ -109,7 +109,7 @@ class XlsTable extends AbstractTable
                 break;
             }
 
-            String columnName = cell.getRichStringCellValue().getString();
+            String columnName = readColumnName(tableName, cell);
             if (columnName != null)
             {
             	columnName = columnName.trim();
@@ -127,6 +127,19 @@ class XlsTable extends AbstractTable
         }
         Column[] columns = (Column[])columnList.toArray(new Column[0]);
         return new DefaultTableMetaData(tableName, columns);
+    }
+
+    private static String readColumnName(String tableName, Cell cell) throws DataSetException
+    {
+        try
+        {
+            return cell.getRichStringCellValue().getString();
+        } catch (IllegalStateException e)
+        {
+            throw new DataSetException("The cell " + cell.getAddress() + " of the sheet "
+                    + tableName + " holds no text. The first row of a sheet must hold the column"
+                    + " names, as text.", e);
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////
