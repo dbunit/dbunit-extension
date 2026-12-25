@@ -151,7 +151,7 @@ The column order of an expected file is the order of the attributes of a table's
 in flat XML, or that of the DTD when the dataset takes its columns from one, the order of
 the `column` elements in full XML, the header row in CSV and Excel, and the order of the
 keys in JSON and YAML. When several expected files hold the same table, the first one
-gives the order.
+that has any column for it gives the order.
 
 [#sortchange]
 === Upgrading to 3.6.0
