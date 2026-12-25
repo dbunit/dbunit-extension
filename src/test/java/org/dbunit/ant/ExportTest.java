@@ -28,14 +28,18 @@ import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
+import java.sql.Statement;
 
 import org.dbunit.Assertion;
 import org.dbunit.database.DatabaseConfig;
+import org.dbunit.database.ForwardOnlyResultSetTableFactory;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.InMemoryDatabaseConnection;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.json.JsonDataSet;
 import org.junit.jupiter.api.Test;
@@ -115,6 +119,83 @@ class ExportTest
                 .as("No destination file must be left behind for an"
                         + " unsupported format.")
                 .doesNotExist();
+    }
+
+    @Test
+    void testExecute_twoQuerySetsOfOneTableWithForwardOnlyFactory_writesTheRowsOfEach(
+            @TempDir final File tempDir) throws Exception
+    {
+        final File dest = tempDir.toPath().resolve("accounts.json").toFile();
+        final Export export = new Export();
+        export.setFormat("json");
+        export.setDest(dest);
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT WHERE ID = 1"));
+        // dbUnit matches table names without regard to case
+        export.addQuerySet(makeQuerySet("account", "SELECT * FROM ACCOUNT WHERE ID = 2"));
+
+        final IDatabaseConnection forwardOnly = createForwardOnlyConnection();
+        try
+        {
+            export.execute(forwardOnly);
+        } finally
+        {
+            forwardOnly.close();
+        }
+
+        final ITable accounts = new JsonDataSet(dest).getTable("ACCOUNT");
+        assertThat(accounts.getRowCount())
+                .as("The export must write the rows of both querysets of the table.").isEqualTo(2);
+        assertThat(accounts.getValue(0, "NAME")).as("The first queryset comes first.")
+                .isEqualTo("Ann");
+        assertThat(accounts.getValue(1, "NAME")).as("The second queryset comes next.")
+                .isEqualTo("Bob");
+    }
+
+    @Test
+    void testGetExportDataSet_querySetsOfDifferentTablesWithForwardOnlyFactory_readsForwardOnly()
+            throws Exception
+    {
+        final Export export = new Export();
+        export.addQuerySet(makeQuerySet("ACCOUNT", "SELECT * FROM ACCOUNT"));
+        export.addQuerySet(makeQuerySet("CUSTOMER", "SELECT * FROM CUSTOMER"));
+
+        final IDatabaseConnection forwardOnly = createForwardOnlyConnection();
+        try
+        {
+            final ITable accounts = export.getExportDataSet(forwardOnly).getTable("ACCOUNT");
+
+            assertThatExceptionOfType(UnsupportedOperationException.class)
+                    .as("The export must not read a, possibly large, table into memory without"
+                            + " need, and only a table in memory knows its row count.")
+                    .isThrownBy(accounts::getRowCount);
+        } finally
+        {
+            forwardOnly.close();
+        }
+    }
+
+    private static QuerySet makeQuerySet(final String tableName, final String sql)
+    {
+        final Query query = new Query();
+        query.setName(tableName);
+        query.setSql(sql);
+        final QuerySet querySet = new QuerySet();
+        querySet.addQuery(query);
+        return querySet;
+    }
+
+    private static IDatabaseConnection createForwardOnlyConnection() throws Exception
+    {
+        final IDatabaseConnection connection = InMemoryDatabaseConnection.create();
+        connection.getConfig().setProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY,
+                new ForwardOnlyResultSetTableFactory());
+        try (Statement statement = connection.getConnection().createStatement())
+        {
+            statement.execute("CREATE TABLE ACCOUNT (ID INT PRIMARY KEY, NAME VARCHAR(20))");
+            statement.execute("CREATE TABLE CUSTOMER (ID INT PRIMARY KEY, NAME VARCHAR(20))");
+            statement.execute("INSERT INTO ACCOUNT VALUES (1, 'Ann'), (2, 'Bob')");
+        }
+        return connection;
     }
 
     private void stubConnection() throws Exception

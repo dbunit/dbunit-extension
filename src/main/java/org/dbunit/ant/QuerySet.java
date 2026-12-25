@@ -57,7 +57,9 @@ import org.slf4j.LoggerFactory;
  * Each queryset is internally converted to a <code>QueryDataSet</code> and then
  * combined using a <code>CompositeDataSet</code>. This means that you can use
  * more than one <code>query</code> element for any given table provided they
- * are nested within separate <code>queryset</code>s.
+ * are nested within separate <code>queryset</code>s. When the connection uses
+ * the {@link org.dbunit.database.ForwardOnlyResultSetTableFactory}, dbUnit then
+ * reads the result of every query into memory.
  * <p>
  * Usage:
  *
