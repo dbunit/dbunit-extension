@@ -23,6 +23,7 @@ package org.dbunit.ant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.dbunit.ant.ExcelFileBuilder.row;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.dbunit.DatabaseUnitException;
+import org.dbunit.database.AmbiguousTableNameException;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
 import org.dbunit.dataset.DataSetException;
@@ -136,6 +138,96 @@ class OperationTest
         assertThat(selectNames("ACCOUNT"))
                 .as("An empty element must not make the operation skip the rows of another source.")
                 .containsExactly("Bob");
+    }
+
+    @Test
+    void testExecute_laterSourceHasAColumnTheFirstLacksAndCombineIsOn_logsAWarning()
+            throws Exception
+    {
+        final File first = writeFlatXml("first.xml", "<ACCOUNT ID='1'/>");
+        final File later = writeFlatXml("later.xml", "<ACCOUNT ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation("INSERT", first, later);
+        operation.setCombine(true);
+        final List<String> warnings = AntWarningRecorder.record(operation);
+
+        operation.execute(connection);
+
+        assertThat(warnings).as("The operation must warn about the column that it drops.")
+                .containsExactly("dbUnit will not use the columns [NAME] of the table ACCOUNT in"
+                        + " the file " + later.getAbsolutePath() + ", as it takes the columns of a"
+                        + " table from the first file that has any, " + first.getAbsolutePath()
+                        + ". Give every file all the columns of the table.");
+    }
+
+    @Test
+    void testExecute_laterSourceHasAColumnTheFirstLacksAndCombineIsOff_failsWithoutAWarning()
+            throws Exception
+    {
+        final File first = writeFlatXml("first.xml", "<ACCOUNT ID='1'/>");
+        final File later = writeFlatXml("later.xml", "<ACCOUNT ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation("INSERT", first, later);
+        final List<String> warnings = AntWarningRecorder.record(operation);
+
+        assertThatThrownBy(() -> operation.execute(connection))
+                .as("The operation combines the tables of two sources only when combine is on.")
+                .isInstanceOf(AmbiguousTableNameException.class);
+        assertThat(warnings).as("The operation drops no column, as it does not run.").isEmpty();
+    }
+
+    @Test
+    void testExecute_laterSourceHasTheTableInAnotherCaseAndCombineIsOn_logsAWarning()
+            throws Exception
+    {
+        final File first = writeFlatXml("first.xml", "<ACCOUNT ID='1'/>");
+        final File later = writeFlatXml("later.xml", "<account ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation("INSERT", first, later);
+        operation.setCombine(true);
+        final List<String> warnings = AntWarningRecorder.record(operation);
+
+        operation.execute(connection);
+
+        assertThat(warnings)
+                .as("The operation combines the two tables, so it must check them as one.")
+                .hasSize(1).allMatch(warning -> warning
+                        .startsWith("dbUnit will not use the columns [NAME] of the table account "));
+    }
+
+    @Test
+    void testExecute_laterSourceHasAColumnTheFirstLacksAndTypeIsDeleteAll_doesNotWarn()
+            throws Exception
+    {
+        executeSql("INSERT INTO ACCOUNT VALUES (3, 'Eve')");
+        final File first = writeFlatXml("first.xml", "<ACCOUNT ID='1'/>");
+        final File later = writeFlatXml("later.xml", "<ACCOUNT ID='2' NAME='Bob'/>");
+        final Operation operation = makeOperation("DELETE_ALL", first, later);
+        operation.setCombine(true);
+        final List<String> warnings = AntWarningRecorder.record(operation);
+
+        operation.execute(connection);
+
+        assertThat(selectNames("ACCOUNT")).as("The operation must empty the table.").isEmpty();
+        assertThat(warnings).as("DELETE_ALL uses no column, so it loses none.").isEmpty();
+    }
+
+    @Test
+    void testExecute_excelSourceHasABlankCellBeforeAColumnName_logsAWarningToAnt()
+            throws Exception
+    {
+        final File source = new ExcelFileBuilder()
+                .addSheet("ACCOUNT", row("ID", null, "NAME"), row(1, null, "Ann"))
+                .write(directory.resolve("accounts.xls"));
+        final Operation operation = makeOperation("INSERT", source);
+        operation.setFormat("xls");
+        final List<String> warnings = AntWarningRecorder.record(operation);
+
+        operation.execute(connection);
+
+        assertThat(warnings)
+                .as("The build must show what the blank cell hides, with or without a logging"
+                        + " library.")
+                .containsExactly("dbUnit will not use the columns [NAME] of the sheet ACCOUNT in"
+                        + " the file " + source.getAbsolutePath() + ", as the cell B1 before them"
+                        + " is blank.");
     }
 
     @Test

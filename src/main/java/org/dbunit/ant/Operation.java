@@ -24,6 +24,7 @@ package org.dbunit.ant;
 import org.apache.tools.ant.DirectoryScanner;
 import org.apache.tools.ant.types.FileSet;
 import org.dbunit.DatabaseUnitException;
+import org.dbunit.UnusedFileColumnsWarning;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.DatabaseSequenceFilter;
 import org.dbunit.dataset.CompositeDataSet;
@@ -299,8 +300,14 @@ public class Operation extends AbstractStep
             IDataSet dataset;
             if (_sources.size() > 1) {
                 IDataSet[] datasets = new IDataSet[_sources.size()];
+                UnusedFileColumnsWarning unusedFileColumnsWarning = new UnusedFileColumnsWarning(false);
                 for (int i = 0; i < _sources.size(); i++) {
-                    datasets[i] = readSource(_sources.get(i), useForwardOnly);
+                    File source = _sources.get(i);
+                    datasets[i] = readSource(source, useForwardOnly);
+                    // DELETE_ALL uses no column, so it loses none
+                    if (_combine && _operation != DatabaseOperation.DELETE_ALL) {
+                        logWarnings(unusedFileColumnsWarning.check(source.getAbsolutePath(), datasets[i]));
+                    }
                 }
                 dataset = new CompositeDataSet(datasets, _combine);
             } else {
