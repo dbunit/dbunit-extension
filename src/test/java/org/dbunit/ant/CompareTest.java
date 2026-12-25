@@ -30,14 +30,22 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.assertion.DbComparisonFailure;
+import org.dbunit.database.DatabaseConfig;
+import org.dbunit.database.ForwardOnlyResultSetTable;
+import org.dbunit.database.ForwardOnlyResultSetTableFactory;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.IResultSetTable;
 import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.dataset.DataSetException;
+import org.dbunit.dataset.ITableMetaData;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -255,6 +263,207 @@ class CompareTest
                 .hasMessageStartingWith("column count (table=ACCOUNT, expectedColCount=2,");
     }
 
+    @Test
+    void testExecute_forwardOnlyTablesAndTheTableHasMoreRows_failsWithTheRowCount() throws Exception
+    {
+        useForwardOnlyTables();
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Compare compare = makeFlatCompare("<ACCOUNT ID='1' NAME='Ann'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The file does not have the second row of the table.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<1> but was:<2>");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndAQueryGivesMoreRows_failsWithTheRowCount() throws Exception
+    {
+        useForwardOnlyTables();
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Query query = new Query();
+        query.setName("ACCOUNT");
+        query.setSql("SELECT * FROM ACCOUNT ORDER BY ID");
+        final Compare compare = makeFlatCompare("<ACCOUNT ID='1' NAME='Ann'/>");
+        compare.addQuery(query);
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The file does not have the second row of the query.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<1> but was:<2>");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndTheTableHasFewerRows_failsWithTheRowCount()
+            throws Exception
+    {
+        useForwardOnlyTables();
+        final Compare compare = makeFlatCompare("<ACCOUNT ID='1' NAME='Ann'/>",
+                "<ACCOUNT ID='2' NAME='Abe'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The table does not have the second row of the file.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<2> but was:<1>");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndNoRowAndNoCommonColumnInTheFile_failsWithTheRowCount()
+            throws Exception
+    {
+        useForwardOnlyTables();
+        final Compare compare = makeCsvCompare("CITY");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The rows of the table count even when the step compares none of its columns.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<0> but was:<1>");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndSort_passesForTheSameRowsInAnotherOrder() throws Exception
+    {
+        useForwardOnlyTables();
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Compare compare =
+                makeSortedCompare("<ACCOUNT ID='2' NAME='Abe'/>", "<ACCOUNT ID='1' NAME='Ann'/>");
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("The sort must work with each result set table factory.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndTheSameRows_passes() throws Exception
+    {
+        useForwardOnlyTables();
+        final Compare compare = makeFlatCompare("<ACCOUNT ID='1' NAME='Ann'/>");
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("The file and the table hold the same row.").doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndAColumnThatTheFileLacks_doesNotReadTheColumn()
+            throws Exception
+    {
+        final List<String> reads = recordReadsOfForwardOnlyTables();
+        final Compare compare = makeFlatCompare("<ACCOUNT ID='1' NAME='Ann'/>");
+
+        compare.execute(connection);
+
+        assertThat(reads).as("The column can be too large for the memory.")
+                .containsExactly("ID 0", "NAME 0");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndTheFirstRowDiffers_doesNotReadTheLaterRows()
+            throws Exception
+    {
+        final List<String> reads = recordReadsOfForwardOnlyTables();
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Compare compare =
+                makeFlatCompare("<ACCOUNT ID='1' NAME='Eve'/>", "<ACCOUNT ID='2' NAME='Abe'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection)).as("The names differ.")
+                .isInstanceOf(DbComparisonFailure.class);
+        assertThat(reads).as("The step must compare each row as it reads it, and not keep the rows.")
+                .containsExactly("ID 0", "NAME 0");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndSortAndNoExpectedRow_readsOneColumnToCountTheRows()
+            throws Exception
+    {
+        final List<String> reads = recordReadsOfForwardOnlyTables();
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Compare compare = makeCsvCompare("ID,NAME");
+        compare.setSort(true);
+
+        assertThatThrownBy(() -> compare.execute(connection)).as("The table has rows.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<0> but was:<2>");
+        assertThat(reads).as("Without a row to compare, the step needs no sort.")
+                .containsExactly("ID 0", "ID 1");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndSortAndMoreRows_readsOneColumnOfTheRowsThatTheFileLacks()
+            throws Exception
+    {
+        final List<String> reads = recordReadsOfForwardOnlyTables();
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN'), (3, 'Eve', 'OPEN')");
+        final Compare compare = makeSortedCompare("<ACCOUNT NAME='Ann' ID='1'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection)).as("The table has more rows.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<1> but was:<3>");
+        assertThat(reads)
+                .as("The rows that the file lacks can be too large for the memory, so the step must"
+                        + " only count them.")
+                .containsExactly("ID 0", "NAME 0", "ID 1", "ID 2");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndSortAndFewerRows_failsWithTheRowCount() throws Exception
+    {
+        useForwardOnlyTables();
+        final Compare compare =
+                makeSortedCompare("<ACCOUNT ID='1' NAME='Ann'/>", "<ACCOUNT ID='2' NAME='Abe'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The table does not have the second row of the file.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<2> but was:<1>");
+    }
+
+    @Test
+    void testExecute_forwardOnlyTablesAndSortAndAColumnThatTheTableLacks_readsNoValue()
+            throws Exception
+    {
+        final List<String> reads = recordReadsOfForwardOnlyTables();
+        final Compare compare = makeSortedCompare("<ACCOUNT ID='1' CITY='Bern'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection)).as("The table has no such column.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessageStartingWith("column count (table=ACCOUNT, expectedColCount=2,");
+        assertThat(reads).as("The comparison ends before the values, so the step needs no sort.")
+                .isEmpty();
+    }
+
+    private List<String> recordReadsOfForwardOnlyTables()
+    {
+        final List<String> reads = new ArrayList<>();
+        connection.getConfig().setProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY,
+                new ForwardOnlyResultSetTableFactory()
+                {
+                    @Override
+                    public IResultSetTable createTable(final ITableMetaData metaData,
+                            final IDatabaseConnection connection)
+                            throws SQLException, DataSetException
+                    {
+                        return new ForwardOnlyResultSetTable(metaData, connection)
+                        {
+                            @Override
+                            public Object getValue(final int row, final String columnName)
+                                    throws DataSetException
+                            {
+                                final Object value = super.getValue(row, columnName);
+                                reads.add(columnName + " " + row);
+                                return value;
+                            }
+                        };
+                    }
+                });
+        return reads;
+    }
+
+    private void useForwardOnlyTables()
+    {
+        connection.getConfig().setProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY,
+                new ForwardOnlyResultSetTableFactory());
+    }
+
     private void execute(final String sql) throws Exception
     {
         try (Statement statement = connection.getConnection().createStatement())
@@ -263,7 +472,26 @@ class CompareTest
         }
     }
 
+    private Compare makeCsvCompare(final String header) throws Exception
+    {
+        Files.write(directory.resolve("table-ordering.txt"),
+                "ACCOUNT\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(directory.resolve("ACCOUNT.csv"),
+                (header + "\n").getBytes(StandardCharsets.UTF_8));
+        final Compare compare = new Compare();
+        compare.setFormat("csv");
+        compare.setSrc(directory.toFile());
+        return compare;
+    }
+
     private Compare makeSortedCompare(final String... rows) throws Exception
+    {
+        final Compare compare = makeFlatCompare(rows);
+        compare.setSort(true);
+        return compare;
+    }
+
+    private Compare makeFlatCompare(final String... rows) throws Exception
     {
         final Path expected = directory.resolve("expected.xml");
         final String content = "<dataset>" + String.join("", rows) + "</dataset>";
@@ -271,7 +499,6 @@ class CompareTest
         final Compare compare = new Compare();
         compare.setFormat("flat");
         compare.setSrc(expected.toFile());
-        compare.setSort(true);
         return compare;
     }
 

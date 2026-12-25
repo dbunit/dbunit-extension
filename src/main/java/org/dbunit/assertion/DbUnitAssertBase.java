@@ -17,6 +17,8 @@ import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.RowOutOfBoundsException;
+import org.dbunit.dataset.UncountedTableReader;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.slf4j.Logger;
@@ -168,6 +170,8 @@ public class DbUnitAssertBase
 
     /**
      * Compares the row counts of the two given tables, failing via the given failure handler on mismatch.
+     * Does nothing when the actual table does not know its row count, as dbUnit then counts the rows
+     * while it reads them.
      *
      * @param expectedTable the table containing all expected results.
      * @param actualTable the table containing all actual results.
@@ -199,13 +203,8 @@ public class DbUnitAssertBase
         {
             if (expectedRowsCount != actualRowsCount)
             {
-                final String msg =
-                        "row count (table=" + expectedTableName + ")";
-                final Error error = failureHandler.createFailure(msg,
-                        String.valueOf(expectedRowsCount),
-                        String.valueOf(actualRowsCount));
-                log.error(error.toString());
-                throw error;
+                throw createRowCountFailure(failureHandler, expectedTableName,
+                        expectedRowsCount, actualRowsCount);
             }
 
             // if both tables are empty, it is not necessary to compare columns,
@@ -222,6 +221,16 @@ public class DbUnitAssertBase
         }
 
         return isTablesEmpty;
+    }
+
+    private static Error createRowCountFailure(final FailureHandler failureHandler,
+            final String tableName, final int expectedRowCount, final int actualRowCount)
+    {
+        final String message = "row count (table=" + tableName + ")";
+        final Error error = failureHandler.createFailure(message,
+                String.valueOf(expectedRowCount), String.valueOf(actualRowCount));
+        log.error(error.toString());
+        return error;
     }
 
     /**
@@ -512,6 +521,22 @@ public class DbUnitAssertBase
             return;
         }
 
+        final boolean hasExpectedRow = expectedTable.getRowCount() > 0;
+        final boolean hasValueToCompare =
+                hasExpectedRow && actualMetaData.getColumns().length > 0;
+        final boolean isOnlyCountingRows =
+                !hasValueToCompare && !UncountedTableReader.isRowCountKnown(actualTable);
+        if (isOnlyCountingRows)
+        {
+            compareRowCountsByReading(expectedTable, actualTable, validFailureHandler,
+                    expectedTableName);
+            if (!hasExpectedRow)
+            {
+                // The columns of two tables without rows do not matter
+                return;
+            }
+        }
+
         // Put the columns into the same order
         final Column[] expectedColumns =
                 Columns.getSortedColumns(expectedMetaData);
@@ -525,6 +550,11 @@ public class DbUnitAssertBase
         final ComparisonColumn[] comparisonCols =
                 getComparisonColumns(expectedTableName, expectedColumns,
                         actualColumns, validFailureHandler);
+
+        if (isOnlyCountingRows)
+        {
+            return;
+        }
 
         // Finally compare the data
         compareData(expectedTable, actualTable, comparisonCols,
@@ -652,19 +682,102 @@ public class DbUnitAssertBase
                 matchColumnNames(validColumnValueComparers, comparisonCols,
                         expectedTableName);
 
+        final boolean isActualRowCountKnown = UncountedTableReader.isRowCountKnown(actualTable);
+        if (!isActualRowCountKnown && comparisonCols.length == 0)
+        {
+            throw new DatabaseUnitException(makeUnknownRowCountMessage(expectedTableName,
+                    "the comparison has no column to read"));
+        }
+
         // iterate over all rows
         final int rowCount = expectedTable.getRowCount();
         for (int rowNum = 0; rowNum < rowCount; rowNum++)
         {
-            // iterate over all columns of the current row
-            final int columnCount = comparisonCols.length;
-            for (int columnNum = 0; columnNum < columnCount; columnNum++)
+            try
             {
-                compareData(expectedTable, actualTable, comparisonCols,
-                        failureHandler, validDefaultValueComparer,
-                        comparersByColumn, rowNum, columnNum);
+                // iterate over all columns of the current row
+                final int columnCount = comparisonCols.length;
+                for (int columnNum = 0; columnNum < columnCount; columnNum++)
+                {
+                    compareData(expectedTable, actualTable, comparisonCols,
+                            failureHandler, validDefaultValueComparer,
+                            comparersByColumn, rowNum, columnNum);
+                }
+            } catch (final RowOutOfBoundsException e)
+            {
+                if (isActualRowCountKnown)
+                {
+                    throw e;
+                }
+                throw createRowCountFailure(failureHandler, expectedTableName, rowCount, rowNum);
+            } catch (final UnsupportedOperationException e)
+            {
+                // a value comparer can throw it too
+                if (isActualRowCountKnown || canReadRow(actualTable, comparisonCols[0], rowNum))
+                {
+                    throw e;
+                }
+                throw new DatabaseUnitException(makeUnknownRowCountMessage(expectedTableName,
+                        "dbUnit cannot read its row " + rowNum), e);
             }
         }
+
+        if (!isActualRowCountKnown)
+        {
+            final int actualRowCount = countRows(actualTable, rowCount, expectedTableName);
+            if (actualRowCount > rowCount)
+            {
+                throw createRowCountFailure(failureHandler, expectedTableName, rowCount,
+                        actualRowCount);
+            }
+        }
+    }
+
+    private static boolean canReadRow(final ITable table, final ComparisonColumn column,
+            final int rowNum) throws DataSetException
+    {
+        try
+        {
+            table.getValue(rowNum, column.getColumnName());
+            return true;
+        } catch (final UnsupportedOperationException e)
+        {
+            return false;
+        }
+    }
+
+    /** Compares the row counts when the comparison has no value to read. */
+    private static void compareRowCountsByReading(final ITable expectedTable,
+            final ITable actualTable, final FailureHandler failureHandler,
+            final String tableName) throws DatabaseUnitException
+    {
+        final int expectedRowCount = expectedTable.getRowCount();
+        final int actualRowCount = countRows(actualTable, 0, tableName);
+        if (actualRowCount != expectedRowCount)
+        {
+            throw createRowCountFailure(failureHandler, tableName, expectedRowCount,
+                    actualRowCount);
+        }
+    }
+
+    private static int countRows(final ITable table, final int readRowCount,
+            final String tableName) throws DatabaseUnitException
+    {
+        try
+        {
+            return new UncountedTableReader(table).countRows(readRowCount);
+        } catch (final UnsupportedOperationException e)
+        {
+            throw new DatabaseUnitException(
+                    makeUnknownRowCountMessage(tableName, e.getMessage()), e);
+        }
+    }
+
+    private static String makeUnknownRowCountMessage(final String tableName, final String reason)
+    {
+        return "Could not compare the row counts (table=" + tableName + "), as the actual table"
+                + " does not know its row count, and " + reason + ". Compare a table that knows"
+                + " its row count, such as a table of CachedResultSetTableFactory.";
     }
 
     /**

@@ -21,12 +21,31 @@
 package org.dbunit.assertion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.dbunit.DatabaseUnitException;
 import org.dbunit.TurkishDefaultLocale;
+import org.dbunit.assertion.comparer.value.ValueComparer;
+import org.dbunit.dataset.Column;
+import org.dbunit.dataset.CompositeTable;
+import org.dbunit.dataset.DataSetException;
+import org.dbunit.dataset.DefaultTable;
+import org.dbunit.dataset.ForwardOnlyTable;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.ITable;
+import org.dbunit.dataset.ReadRecordingTable;
+import org.dbunit.dataset.RowOutOfBoundsException;
+import org.dbunit.dataset.SortedTable;
+import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.filter.DefaultColumnFilter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -74,5 +93,323 @@ class DbUnitAssertBaseTest
                         + " IDataSet.getTableNames(), since the interface does"
                         + " not guarantee callers receive a fresh copy.")
                 .containsExactly("beta", "island");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, 2", "1, 6", "0, 2", "3, 2", "1, 0"})
+    void testAssertWithValueComparer_actualTableWithoutARowCountHasOtherRows_failsWithBothCounts(
+            final int expectedRows, final int actualRows) throws Exception
+    {
+        final ITable expected = makeAccounts(expectedRows);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(actualRows));
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("The error must be the one of a table that knows its row count.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<" + expectedRows + "> but was:<"
+                        + actualRows + ">");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 3})
+    void testAssertWithValueComparer_actualTableWithoutARowCountHasTheSameRows_passes(
+            final int rows) throws Exception
+    {
+        final ITable expected = makeAccounts(rows);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(rows));
+
+        assertThatCode(comparison(expected, actual, null)).as("Both tables hold the same rows.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAssertWithValueComparer_handlerCollectsADifferenceAndThereAreMoreRows_keepsItAndFails()
+            throws Exception
+    {
+        final DefaultTable expected = makeAccounts(1);
+        expected.setValue(0, "NAME", "Eve");
+        final ITable actual = new ForwardOnlyTable(makeAccounts(2));
+        final DiffCollectingFailureHandler handler = new DiffCollectingFailureHandler();
+
+        assertThatThrownBy(comparison(expected, actual, handler))
+                .as("The handler collects only the differences of values.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<1> but was:<2>");
+        assertThat(handler.getDiffList()).as("dbUnit compares the values before it finds the row.")
+                .hasSize(1);
+    }
+
+    @Test
+    void testAssertWithValueComparer_noExpectedRowAndActualTableWithoutColumnsAndRows_passes()
+            throws Exception
+    {
+        final ITable expected = new DefaultTable("ACCOUNT", new Column[0]);
+        final ITable actual = new ForwardOnlyTable(new DefaultTable("ACCOUNT", new Column[0]));
+
+        assertThatCode(comparison(expected, actual, null)).as("Two tables without rows are equal.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAssertWithValueComparer_actualTableWithoutColumnsHasNoRow_failsWithBothCounts()
+            throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ITable actual = new ForwardOnlyTable(new DefaultTable("ACCOUNT", new Column[0]));
+
+        assertThatThrownBy(comparison(expected, actual, null)).as("The actual table has no row.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<1> but was:<0>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void testAssertWithValueComparer_actualTableWithoutARowCountAndNoColumns_failsNamingTheReason(
+            final int actualRows) throws Exception
+    {
+        final DefaultTable expected = new DefaultTable("ACCOUNT", new Column[0]);
+        expected.addRow(new Object[0]);
+        final DefaultTable rows = new DefaultTable("ACCOUNT", new Column[0]);
+        for (int i = 0; i < actualRows; i++)
+        {
+            rows.addRow(new Object[0]);
+        }
+        final ITable actual = new ForwardOnlyTable(rows);
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("dbUnit cannot tell whether the row counts are equal, so it must not pass.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessageStartingWith("Could not compare the row counts (table=ACCOUNT)")
+                .hasMessageContaining("CachedResultSetTableFactory");
+    }
+
+    @Test
+    void testAssertWithValueComparer_noExpectedRowAndOtherColumnsAndNoActualRow_passes()
+            throws Exception
+    {
+        final ITable expected = new DefaultTable("ACCOUNT", new Column[0]);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(0));
+
+        assertThatCode(comparison(expected, actual, null))
+                .as("The columns do not matter for two tables without rows.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAssertWithValueComparer_noExpectedRowAndOtherColumnsAndActualRows_failsWithBothCounts()
+            throws Exception
+    {
+        final ITable expected = new DefaultTable("ACCOUNT", new Column[0]);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(2));
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("The rows are the difference, and not the columns.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<0> but was:<2>");
+    }
+
+    @Test
+    void testAssertWithValueComparer_everyColumnFilteredAndTheSameRowCount_passes() throws Exception
+    {
+        final ITable expected = withoutColumns(makeAccounts(2));
+        final ITable actual = withoutColumns(new ForwardOnlyTable(makeAccounts(2)));
+
+        assertThatCode(comparison(expected, actual, null))
+                .as("dbUnit can count the rows by a column that the filter hides.")
+                .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, 2", "2, 1", "1, 0"})
+    void testAssertWithValueComparer_everyColumnFilteredAndAnotherRowCount_failsWithBothCounts(
+            final int expectedRows, final int actualRows) throws Exception
+    {
+        final ITable expected = withoutColumns(makeAccounts(expectedRows));
+        final ITable actual = withoutColumns(new ForwardOnlyTable(makeAccounts(actualRows)));
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("The rows count even when the comparison has no column.")
+                .isInstanceOf(DbComparisonFailure.class).hasMessage("row count (table=ACCOUNT)"
+                        + " expected:<" + expectedRows + "> but was:<" + actualRows + ">");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void testAssertWithValueComparer_firstColumnIsALargeObject_countsTheRowsByAnotherColumn(
+            final int expectedRows) throws Exception
+    {
+        final Column[] columns =
+                {new Column("CONTENT", DataType.BLOB), new Column("ID", DataType.INTEGER)};
+        final DefaultTable expected = new DefaultTable("ACCOUNT", columns);
+        final DefaultTable rows = new DefaultTable("ACCOUNT", columns);
+        for (int i = 0; i < 3; i++)
+        {
+            final Object[] row = {new byte[] {1}, i};
+            rows.addRow(row);
+            if (i < expectedRows)
+            {
+                expected.addRow(row);
+            }
+        }
+        final ReadRecordingTable actual = new ReadRecordingTable(rows);
+
+        assertThatThrownBy(comparison(expected, actual, null)).as("The table has more rows.")
+                .isInstanceOf(DbComparisonFailure.class);
+        assertThat(actual.getReads())
+                .as("dbUnit must not read a large object only to count its row.")
+                .contains("ID 2").doesNotContain("CONTENT " + expectedRows, "CONTENT 2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void testAssertWithValueComparer_actualTableCannotReadItsRows_failsNamingTheReason(
+            final int expectedRows) throws Exception
+    {
+        final ITable expected = makeAccounts(expectedRows);
+        final ITable part = new ForwardOnlyTable(makeAccounts(2));
+        final ITable actual = new CompositeTable(part, new ForwardOnlyTable(makeAccounts(2)));
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("A table that cannot read a row can still have it.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessageStartingWith("Could not compare the row counts (table=ACCOUNT)")
+                .hasCauseInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, dbUnit cannot read the rows to count them", "2, dbUnit cannot read its row 1"})
+    void testAssertWithValueComparer_actualTableCannotReadALaterRow_namesTheReason(
+            final int expectedRows, final String reason) throws Exception
+    {
+        final ITable expected = makeAccounts(expectedRows);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(3))
+        {
+            @Override
+            public Object getValue(final int row, final String column) throws DataSetException
+            {
+                if (row == 1)
+                {
+                    throw new UnsupportedOperationException();
+                }
+                return super.getValue(row, column);
+            }
+        };
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("The message must say what dbUnit could not do.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessageContaining("does not know its row count, and " + reason + ".");
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerIsUnsupportedAndNoRowCount_keepsTheErrorOfTheComparer()
+            throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(1));
+        final ValueComparer comparer = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            throw new UnsupportedOperationException("The comparer supports no numbers.");
+        };
+
+        assertThatThrownBy(() -> assertBase.assertWithValueComparer(expected, actual, null,
+                comparer, null)).as("dbUnit can read the row, so the defect is not in the table.")
+                        .isInstanceOf(UnsupportedOperationException.class)
+                        .hasMessage("The comparer supports no numbers.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testAssertWithValueComparer_sortedTableWithoutARowCountAndNoRows_passes(
+            final boolean isColumnIgnored) throws Exception
+    {
+        final ITable expected = makeSortedAccounts(makeAccounts(0), isColumnIgnored);
+        final ITable actual =
+                makeSortedAccounts(new ForwardOnlyTable(makeAccounts(0)), isColumnIgnored);
+
+        assertThatCode(comparison(expected, actual, null))
+                .as("Two tables without rows are equal, and have nothing to sort.")
+                .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 2, false", "0, 2, true", "1, 2, false", "1, 2, true", "2, 1, false"})
+    void testAssertWithValueComparer_sortedTableWithoutARowCountHasOtherRows_failsWithBothCounts(
+            final int expectedRows, final int actualRows, final boolean isColumnIgnored)
+            throws Exception
+    {
+        final ITable expected = makeSortedAccounts(makeAccounts(expectedRows), isColumnIgnored);
+        final ITable actual = makeSortedAccounts(new ForwardOnlyTable(makeAccounts(actualRows)),
+                isColumnIgnored);
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("dbUnit can count the rows that it cannot sort.")
+                .isInstanceOf(DbComparisonFailure.class).hasMessage("row count (table=ACCOUNT)"
+                        + " expected:<" + expectedRows + "> but was:<" + actualRows + ">");
+    }
+
+    @Test
+    void testAssertWithValueComparer_sortedTableWithoutARowCountHasTheSameRowCount_failsNamingTheFix()
+            throws Exception
+    {
+        final ITable expected = new SortedTable(makeAccounts(1));
+        final ITable actual = new SortedTable(new ForwardOnlyTable(makeAccounts(1)));
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("The sort would keep every row in memory, so the database has to sort.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessageStartingWith("Could not sort the rows (table=ACCOUNT)")
+                .hasMessageContaining("ORDER BY");
+    }
+
+    @Test
+    void testAssertWithValueComparer_actualTableLacksARowThatItsRowCountHas_keepsTheErrorOfTheTable()
+            throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(0))
+        {
+            @Override
+            public int getRowCount()
+            {
+                return 1;
+            }
+        };
+
+        assertThatThrownBy(comparison(expected, actual, null))
+                .as("The row counts are equal, so the defect is in the table.")
+                .isInstanceOf(RowOutOfBoundsException.class);
+    }
+
+    private ThrowingCallable comparison(final ITable expected, final ITable actual,
+            final FailureHandler failureHandler)
+    {
+        return () -> assertBase.assertWithValueComparer(expected, actual, failureHandler, null,
+                null);
+    }
+
+    private static ITable makeSortedAccounts(final ITable accounts, final boolean isColumnIgnored)
+            throws Exception
+    {
+        final ITable sortedAccounts = new SortedTable(accounts);
+        return isColumnIgnored
+                ? DefaultColumnFilter.excludedColumnsTable(sortedAccounts, new String[] {"NAME"})
+                : sortedAccounts;
+    }
+
+    private static ITable withoutColumns(final ITable table) throws Exception
+    {
+        return DefaultColumnFilter.excludedColumnsTable(table, new String[] {"*"});
+    }
+
+    private static DefaultTable makeAccounts(final int rows) throws Exception
+    {
+        final DefaultTable table = new DefaultTable("ACCOUNT", new Column[] {
+                new Column("ID", DataType.INTEGER), new Column("NAME", DataType.VARCHAR)});
+        for (int i = 1; i <= rows; i++)
+        {
+            table.addRow(new Object[] {i, "Ann " + i});
+        }
+        return table;
     }
 }

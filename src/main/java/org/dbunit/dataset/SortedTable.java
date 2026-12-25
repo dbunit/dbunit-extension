@@ -35,6 +35,14 @@ import org.slf4j.LoggerFactory;
  * This implementation does not keep a separate copy of the decorated table
  * data.
  *
+ * <p>
+ * A table that does not know its row count, such as one of
+ * {@link org.dbunit.database.ForwardOnlyResultSetTableFactory}, cannot be
+ * sorted without all of its rows in memory. Since 3.7.0, {@link #getRowCount()}
+ * counts the rows of such a table by reading them once, and {@link #getValue}
+ * fails with a message that says so. Let the database sort the rows instead,
+ * with a query that has an <code>ORDER BY</code>.
+ *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$
  * @version $Revision$ $Date: 2009-05-01 02:56:07 -0500 (Fri, 01 May 2009) $
@@ -48,6 +56,9 @@ public class SortedTable extends AbstractTable
     private final ITable _table;
     private final Column[] _columns;
     private Integer[] _indexes;
+
+    /** The row count of a table that does not know it, or null as long as dbUnit did not count. */
+    private Integer _countedRowCount;
 
     /**
      * The row comparator which is used for sorting
@@ -313,6 +324,15 @@ public class SortedTable extends AbstractTable
         return new TypeCastException(message, sortError);
     }
 
+    private String makeCannotSortMessage()
+    {
+        return "Could not sort the rows (table=" + _table.getTableMetaData().getTableName()
+                + "), as the table does not know its row count, such as a table of"
+                + " ForwardOnlyResultSetTableFactory, and dbUnit would have to keep all of them in"
+                + " memory. Let the database sort the rows, with a query that has an ORDER BY or a"
+                + " table that has a primary key, and use that table without a SortedTable.";
+    }
+
     /**
      * Whether or not the comparable interface should be used of the compared
      * columns instead of the plain strings Default value is <code>false</code>
@@ -386,7 +406,31 @@ public class SortedTable extends AbstractTable
     {
         logger.debug("getRowCount() - start");
 
-        return _table.getRowCount();
+        if (_countedRowCount != null)
+        {
+            return _countedRowCount;
+        }
+
+        try
+        {
+            return _table.getRowCount();
+        } catch (final UnsupportedOperationException e)
+        {
+            _countedRowCount = countRows();
+            return _countedRowCount;
+        }
+    }
+
+    private int countRows()
+    {
+        try
+        {
+            return new UncountedTableReader(_table).countRows(0);
+        } catch (final DataSetException e)
+        {
+            throw new DatabaseUnitRuntimeException("Could not count the rows (table="
+                    + _table.getTableMetaData().getTableName() + ")", e);
+        }
     }
 
     @Override
@@ -400,6 +444,10 @@ public class SortedTable extends AbstractTable
         }
 
         assertValidRowIndex(row);
+        if (_countedRowCount != null)
+        {
+            throw new DataSetException(makeCannotSortMessage());
+        }
 
         return _table.getValue(getOriginalRowIndex(row), columnName);
     }

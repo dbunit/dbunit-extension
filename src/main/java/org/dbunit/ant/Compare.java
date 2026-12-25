@@ -34,6 +34,7 @@ import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.NoSuchTableException;
 import org.dbunit.dataset.SortedTable;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.UncountedTableReader;
 import org.dbunit.dataset.filter.DefaultColumnFilter;
 
 import java.io.File;
@@ -198,11 +199,46 @@ public class Compare extends AbstractStep
             {
                 Column[] sortColumns =
                         findSortColumns(expectedMetaData, actualTable.getTableMetaData());
-                expectedTable = sortByValue(expectedTable, sortColumns);
-                actualTable = sortByValue(actualTable, sortColumns);
+                if (isReadingValues(expectedTable, sortColumns))
+                {
+                    expectedTable = sortByValue(expectedTable, sortColumns);
+                    actualTable = sortActualTable(actualTable, sortColumns,
+                            expectedTable.getRowCount());
+                }
             }
             Assertion.assertEquals(expectedTable, actualTable);
         }
+    }
+
+    /**
+     * Returns false when the comparison ends before it reads a value, as the source has no row, or
+     * as the tables have different columns. It then needs no sort, which keeps rows in memory.
+     */
+    private static boolean isReadingValues(ITable expectedTable, Column[] sortColumns)
+            throws DataSetException
+    {
+        int columnCount = expectedTable.getTableMetaData().getColumns().length;
+        return expectedTable.getRowCount() > 0 && columnCount > 0
+                && sortColumns.length == columnCount;
+    }
+
+    /**
+     * Sorts the database table. Of a table that does not know its row count, such as a forward-only
+     * one, it keeps no more rows in memory than the source has, as another row count ends the
+     * comparison.
+     */
+    private static ITable sortActualTable(ITable actualTable, Column[] sortColumns,
+            int expectedRowCount) throws DataSetException
+    {
+        if (UncountedTableReader.isRowCountKnown(actualTable))
+        {
+            return sortByValue(actualTable, sortColumns);
+        }
+
+        UncountedTableReader reader = new UncountedTableReader(actualTable);
+        ITable rows = reader.readRows(actualTable.getTableMetaData().getColumns(), expectedRowCount);
+        boolean isComplete = rows.getRowCount() <= expectedRowCount;
+        return isComplete ? sortByValue(rows, sortColumns) : rows;
     }
 
     /**

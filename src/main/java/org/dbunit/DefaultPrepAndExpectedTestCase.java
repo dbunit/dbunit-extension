@@ -60,6 +60,7 @@ import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.SortedTable;
+import org.dbunit.dataset.UncountedTableReader;
 import org.dbunit.dataset.filter.DefaultColumnFilter;
 import org.dbunit.operation.DatabaseOperation;
 import org.dbunit.util.TableFormatter;
@@ -1930,9 +1931,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         log.trace("{}: Sorted expected table={}", methodName,
                 expectedSortedTable);
 
-        final SortedTable actualSortedTable =
-                new SortedTable(actualTable, sortColumns);
-        actualSortedTable.setUseComparable(true);
+        final boolean isReadingValues = isReadingValues(expectedTable,
+                actualTableColumns, excludeColumns, includeColumns);
+        final ITable actualSortedTable =
+                sortActualTable(actualTable, sortColumns, expectedTable,
+                        isReadingValues);
         log.trace("{}: Sorted actual table={}", methodName, actualSortedTable);
 
         // Filter out the columns from the expected and actual results
@@ -1965,6 +1968,73 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         compareData(expectedFilteredTable, actualFilteredTable,
                 additionalColumnInfo, defaultValueComparer,
                 caseInsensitiveComparers);
+    }
+
+    /**
+     * Returns false when the comparison ends before it reads a value, as no row
+     * is expected, or as the tables have no column to compare or different
+     * ones.
+     */
+    private boolean isReadingValues(final ITable expectedTable,
+            final Column[] actualColumns, final String[] excludeColumns,
+            final String[] includeColumns) throws DataSetException
+    {
+        if (expectedTable.getRowCount() == 0)
+        {
+            return false;
+        }
+
+        final ITableMetaData expectedMetaData = expectedTable.getTableMetaData();
+        final String tableName = expectedMetaData.getTableName();
+        final Column[] comparedExpectedColumns =
+                filterColumns(expectedMetaData.getColumns(), excludeColumns,
+                        includeColumns, tableName);
+        final Column[] comparedActualColumns = filterColumns(actualColumns,
+                excludeColumns, includeColumns, tableName);
+        final Column[] commonColumns =
+                columnsNamedIn(comparedActualColumns, comparedExpectedColumns);
+        return commonColumns.length > 0
+                && commonColumns.length == comparedActualColumns.length
+                && commonColumns.length == comparedExpectedColumns.length;
+    }
+
+    /**
+     * Sorts the actual table. Of a table that does not know its row count, such
+     * as a forward-only one, it keeps no more rows in memory than expected, as
+     * another row count ends the comparison. When the comparison reads no
+     * value, returns such a table as it is.
+     */
+    private ITable sortActualTable(final ITable actualTable,
+            final Column[] sortColumns, final ITable expectedTable,
+            final boolean isReadingValues) throws DataSetException
+    {
+        if (UncountedTableReader.isRowCountKnown(actualTable))
+        {
+            return sortByValue(actualTable, sortColumns);
+        }
+        if (!isReadingValues)
+        {
+            return actualTable;
+        }
+
+        // The failure message can have a column that the comparison leaves out
+        final Column[] columns =
+                columnsNamedIn(actualTable.getTableMetaData().getColumns(),
+                        expectedTable.getTableMetaData().getColumns());
+        final int expectedRowCount = expectedTable.getRowCount();
+        final UncountedTableReader reader =
+                new UncountedTableReader(actualTable);
+        final ITable rows = reader.readRows(columns, expectedRowCount);
+        final boolean isComplete = rows.getRowCount() <= expectedRowCount;
+        return isComplete ? sortByValue(rows, sortColumns) : rows;
+    }
+
+    private static ITable sortByValue(final ITable table,
+            final Column[] sortColumns) throws DataSetException
+    {
+        final SortedTable sortedTable = new SortedTable(table, sortColumns);
+        sortedTable.setUseComparable(true);
+        return sortedTable;
     }
 
     /**
@@ -2180,12 +2250,20 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     private void logSortedTables(final SortedTable expectedSortedTable,
-            final SortedTable actualSortedTable)
+            final ITable actualSortedTable)
     {
         if (log.isTraceEnabled())
         {
             logSortedTable("expectedSortedTable", expectedSortedTable);
-            logSortedTable("actualSortedTable", actualSortedTable);
+            if (actualSortedTable instanceof SortedTable)
+            {
+                logSortedTable("actualSortedTable",
+                        (SortedTable) actualSortedTable);
+            } else
+            {
+                // dbUnit can read the rows only once, and the comparison needs them
+                log.trace("logSortedTables: actual table is not sorted");
+            }
         }
     }
 

@@ -51,6 +51,8 @@ declares, in the order it declares them, so put the column that identifies a row
 a numbered ID, first. See
 link:../components/verifytabledefinition.html#sortmode[Sort Mode]
 for how to choose the order, and for leaving excluded columns out of the sort.
+Since 3.7.0, this also works with the `ForwardOnlyResultSetTableFactory`: dbUnit then keeps at most as
+many rows of a table in memory as the expected table has.
 
 Column type/case reconciliation:: The expected table sorts with the actual database
 table's data types, whatever the expected dataset declares: `UNKNOWN` data types (common

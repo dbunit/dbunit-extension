@@ -50,8 +50,10 @@ import org.dbunit.dataset.ColumnFilterTable;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.DefaultTable;
+import org.dbunit.dataset.ForwardOnlyTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
+import org.dbunit.dataset.ReadRecordingTable;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.dbunit.operation.DatabaseOperation;
@@ -62,6 +64,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -4429,6 +4432,206 @@ class DefaultPrepAndExpectedTestCaseTest
 
         Mockito.verify(mockRowCountCheck, Mockito.never())
                 .verify(Mockito.any(), Mockito.any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 0, false", "2, 2, false", "2, 2, true"})
+    void testVerifyData_forwardOnlyActualTableHasTheSameRows_passes(final int expectedRows,
+            final int actualRows, final boolean excludeAll) throws Exception
+    {
+        final ITable expected = makeAccounts(expectedRows);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(actualRows));
+        final String[] excludeColumns = excludeAll ? new String[] {"*"} : null;
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        assertThatCode(() -> testCase.verifyData(expected, actual, excludeColumns, null, null, null))
+                .as("dbUnit adds the sort, so the sort must work with such a table.")
+                .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 2, false", "1, 2, false", "2, 1, false", "1, 2, true"})
+    void testVerifyData_forwardOnlyActualTableHasOtherRows_failsWithBothCounts(
+            final int expectedRows, final int actualRows, final boolean excludeAll)
+            throws Exception
+    {
+        final ITable expected = makeAccounts(expectedRows);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(actualRows));
+        final String[] excludeColumns = excludeAll ? new String[] {"*"} : null;
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        assertThatThrownBy(
+                () -> testCase.verifyData(expected, actual, excludeColumns, null, null, null))
+                        .as("The rows count even when the verification compares no column.")
+                        .isInstanceOf(DbComparisonFailure.class)
+                        .hasMessage("row count (table=ACCOUNT) expected:<" + expectedRows
+                                + "> but was:<" + actualRows + ">");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, false", "1, true"})
+    void testVerifyData_forwardOnlyActualTableAndNoValueToCompare_readsOneColumnToCountTheRows(
+            final int expectedRows, final boolean excludeAll) throws Exception
+    {
+        final ITable expected = makeAccounts(expectedRows);
+        final ReadRecordingTable actual = new ReadRecordingTable(makeAccounts(2));
+        final String[] excludeColumns = excludeAll ? new String[] {"*"} : null;
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        assertThatThrownBy(
+                () -> testCase.verifyData(expected, actual, excludeColumns, null, null, null))
+                        .as("The table has more rows.").isInstanceOf(DbComparisonFailure.class);
+        assertThat(actual.getReads())
+                .as("Without a value to compare, dbUnit needs no sort and must not keep the rows.")
+                .containsExactly("ID 0", "ID 1");
+    }
+
+    @Test
+    void testVerifyData_forwardOnlyActualTableHasTheRowsInAnotherOrder_passes() throws Exception
+    {
+        final ITable expected = makeAccounts(2);
+        final DefaultTable rows = new DefaultTable("ACCOUNT", makeColumns("ID", "NAME"));
+        rows.addRow(new Object[] {"2", "Ann 2"});
+        rows.addRow(new Object[] {"1", "Ann 1"});
+        final ITable actual = new ForwardOnlyTable(rows);
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        assertThatCode(() -> testCase.verifyData(expected, actual, null, null, null, null))
+                .as("dbUnit must sort the rows that it compares.").doesNotThrowAnyException();
+    }
+
+    @Test
+    void testVerifyData_forwardOnlyActualTableHasMoreRows_readsOneColumnOfTheRowsNotExpected()
+            throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ReadRecordingTable actual = new ReadRecordingTable(makeAccounts(3));
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        assertThatThrownBy(() -> testCase.verifyData(expected, actual, null, null, null, null))
+                .as("The table has more rows.").isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("row count (table=ACCOUNT) expected:<1> but was:<3>");
+        assertThat(actual.getReads())
+                .as("The rows not expected can be too large for the memory, so dbUnit must only"
+                        + " count them.")
+                .containsExactly("ID 0", "NAME 0", "ID 1", "ID 2");
+    }
+
+    @Test
+    void testVerifyData_forwardOnlyActualTableHasMoreRowsAndTraceIsOn_logsNoError() throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(3));
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+        final Logger logger =
+                (Logger) LoggerFactory.getLogger(DefaultPrepAndExpectedTestCase.class);
+        final Level level = logger.getLevel();
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.TRACE);
+        try
+        {
+            assertThatThrownBy(() -> testCase.verifyData(expected, actual, null, null, null, null))
+                    .as("The table has more rows.").isInstanceOf(DbComparisonFailure.class);
+
+            assertThat(appender.list).as("The test must see what dbUnit logs.")
+                    .isNotEmpty();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.ERROR)
+                    .as("dbUnit only counted the rows, so the trace log must not read them.")
+                    .isEmpty();
+        } finally
+        {
+            logger.setLevel(level);
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void testVerifyData_forwardOnlyActualTableHasAnExcludedColumn_doesNotReadTheColumn()
+            throws Exception
+    {
+        final DefaultTable expected = new DefaultTable("ACCOUNT", makeColumns("ID"));
+        expected.addRow(new Object[] {"1"});
+        final ReadRecordingTable actual = new ReadRecordingTable(makeAccounts(1));
+        final String[] excludeColumns = {"NAME"};
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        testCase.verifyData(expected, actual, excludeColumns, null, null, null);
+
+        assertThat(actual.getReads())
+                .as("The expected table lacks the column, so dbUnit needs none of its values.")
+                .containsOnly("ID 0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testVerifyData_forwardOnlyActualTableDiffersAndAColumnIsNotIncluded_failsAsOtherTables(
+            final boolean sortOnFilteredColumnsOnly) throws Exception
+    {
+        final DefaultTable rows = new DefaultTable("ACCOUNT", makeColumns("ID", "NAME"));
+        rows.addRow(new Object[] {"9", "Eve"});
+        final String[] includeColumns = {"ID"};
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        final Throwable expectedFailure = catchThrowable(() -> testCase.verifyData(makeAccounts(1),
+                rows, null, includeColumns, null, null, sortOnFilteredColumnsOnly));
+        final Throwable actualFailure = catchThrowable(() -> testCase.verifyData(makeAccounts(1),
+                new ForwardOnlyTable(rows), null, includeColumns, null, null,
+                sortOnFilteredColumnsOnly));
+
+        assertThat(expectedFailure).as("The IDs differ, and the message has the name too.")
+                .isInstanceOf(DbComparisonFailure.class).hasMessageContaining("Eve");
+        assertThat(actualFailure).as("The message must have the values of every expected column.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage(expectedFailure.getMessage());
+    }
+
+    @Test
+    void testVerifyData_forwardOnlyActualTableHasAnotherColumn_readsNoValue() throws Exception
+    {
+        final DefaultTable expected = new DefaultTable("ACCOUNT", makeColumns("ID"));
+        expected.addRow(new Object[] {"1"});
+        final ReadRecordingTable actual = new ReadRecordingTable(makeAccounts(2));
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        assertThatThrownBy(() -> testCase.verifyData(expected, actual, null, null, null, null))
+                .as("The expected table lacks a column.").isInstanceOf(DbComparisonFailure.class)
+                .hasMessageStartingWith("column count (table=ACCOUNT, expectedColCount=1,");
+        assertThat(actual.getReads())
+                .as("The comparison ends before the values, so dbUnit needs no sort.").isEmpty();
+    }
+
+    @Test
+    void testVerifyData_forwardOnlyActualTableAndNoExpectedRowAndTraceLog_passes() throws Exception
+    {
+        final ITable expected = makeAccounts(0);
+        final ITable actual = new ForwardOnlyTable(makeAccounts(0));
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+        final Logger logger =
+                (Logger) LoggerFactory.getLogger(DefaultPrepAndExpectedTestCase.class);
+        final Level level = logger.getLevel();
+        logger.setLevel(Level.TRACE);
+        try
+        {
+            assertThatCode(() -> testCase.verifyData(expected, actual, null, null, null, null))
+                    .as("The log must not read a table that dbUnit can read only once.")
+                    .doesNotThrowAnyException();
+        } finally
+        {
+            logger.setLevel(level);
+        }
+    }
+
+    private static DefaultTable makeAccounts(final int rows) throws Exception
+    {
+        final DefaultTable table = new DefaultTable("ACCOUNT", makeColumns("ID", "NAME"));
+        for (int i = 1; i <= rows; i++)
+        {
+            table.addRow(new Object[] {String.valueOf(i), "Ann " + i});
+        }
+        return table;
     }
 
     private static DefaultTable makeAdditionalInfoTable(final String name, final String createdAt)
