@@ -21,6 +21,7 @@
 package org.dbunit.dataset.xml;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
@@ -42,6 +43,8 @@ import org.dbunit.dataset.stream.IDataSetProducer;
 import org.dbunit.dataset.stream.MockDataSetConsumer;
 import org.dbunit.testutil.TestUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xml.sax.EntityResolver;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
@@ -82,6 +85,22 @@ class FlatXmlProducerTest extends AbstractProducerTest
         // Produce and verify consumer
         producer.produce();
         consumer.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data", "Dataset"})
+    void testProduce_rootElementIsNotDataset_failsNamingTheElement(final String rootElement)
+    {
+        final String content =
+                "<" + rootElement + "><ACCOUNT ID='1'/></" + rootElement + ">";
+        final InputSource source = new InputSource(new StringReader(content));
+        final IDataSetProducer producer = new FlatXmlProducer(source);
+
+        assertThatThrownBy(producer::produce)
+                .as("The error must say what is wrong with the file.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessage("The root element of a flat XML dataset must be <dataset>, but is <"
+                        + rootElement + ">.");
     }
 
     @Test

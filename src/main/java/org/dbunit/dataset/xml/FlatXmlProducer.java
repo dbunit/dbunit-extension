@@ -580,6 +580,12 @@ public class FlatXmlProducer extends DefaultHandler implements IDataSetProducer,
                 return;
             }
 
+            if (_orderedTableNameMap == null)
+            {
+                throw new DataSetException("The root element of a flat XML dataset must be <"
+                        + DATASET + ">, but is <" + qName + ">.");
+            }
+
             // New table
             if (isNewTable(qName))
             {
