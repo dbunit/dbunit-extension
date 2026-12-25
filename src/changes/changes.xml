@@ -72,6 +72,9 @@
       <action dev="jeffjensen" type="fix" issue="1117" system="github" due-to="jeffjensen">
           Fix the error of the Ant operation with several source files not naming the file that dbUnit cannot read. The message now names the file.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1118" system="github" due-to="jeffjensen">
+          Fix the Ant export failing with an UnsupportedOperationException when several querysets have the same table and the connection uses ForwardOnlyResultSetTableFactory. dbUnit now reads the querysets into memory in this case.
+      </action>
     </release>
     <release version="3.6.0" date="Dec 23, 2026" description="DefaultPrepAndExpectedTestCase sorts by the expected table's columns, selects only the compared columns, fails on an unknown verify column name, and manages, explains, and warns about its shared connection; Assertion matches comparer keys without regard to case; an opt-in row count check that fails a test that leaves rows behind or removes rows that should remain; PrepAndExpectedTestData and MultiDataSourcePrepAndExpectedTestCase; DbUnitExtension warnings for the row count check, open connections, autocommit, and Spring test transactions; MySQL empty schema, H2 JSON, Julian calendar date, Excel number format, unknown DatabaseConfig property name, repeated Ant dbconfig name, and repeated metadata filter fixes; building dbUnit needs JDK 21 and runs Checkstyle, while the jar still runs on Java 8">
       <action dev="jeffjensen" type="update" issue="1064" system="github" due-to="jeffjensen">
