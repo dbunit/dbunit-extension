@@ -40,7 +40,7 @@ list — the `<release>` element with `date="TBD"`. Don't insert in the middle o
 top; append.
 
 Do not leave a blank line inside the text of an action: the release workflow cannot tell
-where such an action ends, so it does not post the announcement of the release.
+where such an action ends, so it stops before it deploys the release.
 
 [#same-commit-rule]
 == The Same-Commit Rule
