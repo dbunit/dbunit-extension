@@ -27,6 +27,7 @@ import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.DatabaseSequenceFilter;
 import org.dbunit.dataset.CompositeDataSet;
+import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ReplacementDataSet;
 import org.dbunit.dataset.FilteredDataSet;
@@ -299,7 +300,7 @@ public class Operation extends AbstractStep
             if (_sources.size() > 1) {
                 IDataSet[] datasets = new IDataSet[_sources.size()];
                 for (int i = 0; i < _sources.size(); i++) {
-                    datasets[i] = getSrcDataSet(_sources.get(i), getFormat(), useForwardOnly);
+                    datasets[i] = readSource(_sources.get(i), useForwardOnly);
                 }
                 dataset = new CompositeDataSet(datasets, _combine);
             } else {
@@ -319,6 +320,18 @@ public class Operation extends AbstractStep
         catch (SQLException e)
         {
             throw new DatabaseUnitException(e);
+        }
+    }
+
+    private IDataSet readSource(File source, boolean useForwardOnly) throws DatabaseUnitException
+    {
+        try {
+            return getSrcDataSet(source, getFormat(), useForwardOnly);
+        }
+        catch (DatabaseUnitException e)
+        {
+            throw new DataSetException("Could not read the source file "
+                    + source.getAbsolutePath() + ": " + e.getMessage(), e);
         }
     }
 

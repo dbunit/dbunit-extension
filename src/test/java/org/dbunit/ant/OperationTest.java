@@ -22,6 +22,7 @@
 package org.dbunit.ant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -36,6 +37,7 @@ import java.util.List;
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
+import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -134,6 +136,21 @@ class OperationTest
         assertThat(selectNames("ACCOUNT"))
                 .as("An empty element must not make the operation skip the rows of another source.")
                 .containsExactly("Bob");
+    }
+
+    @Test
+    void testExecute_oneOfSeveralSourcesIsBroken_failsNamingTheSource() throws Exception
+    {
+        final File accounts = writeFlatXml("accounts.xml", "<ACCOUNT ID='1' NAME='Ann'/>");
+        final File customers = writeFlatXml("customers.xml", "<CUSTOMER ID='2' NAME='Bob'>");
+        final Operation operation = makeOperation("INSERT", accounts, customers);
+
+        assertThatThrownBy(() -> operation.execute(connection))
+                .as("The error must name the source file that dbUnit could not read.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessageStartingWith("Could not read the source file "
+                        + customers.getAbsolutePath() + ": Line 1: ")
+                .hasCauseInstanceOf(DataSetException.class);
     }
 
     @Test
