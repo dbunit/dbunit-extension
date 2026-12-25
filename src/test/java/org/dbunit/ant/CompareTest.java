@@ -22,13 +22,18 @@
 package org.dbunit.ant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.dbunit.ant.ExcelFileBuilder.row;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Statement;
 import java.util.List;
 
+import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.InMemoryDatabaseConnection;
 import org.junit.jupiter.api.AfterEach;
@@ -86,6 +91,104 @@ class CompareTest
                 .containsExactly("dbUnit will not use the columns [TEXT] of the sheet NOTES in the"
                         + " file " + expected.getAbsolutePath() + ", as the cell B1 before them is"
                         + " blank.");
+    }
+
+    @Test
+    void testExecute_expectedSheetHidesAColumn_failsNamingTheCell() throws Exception
+    {
+        final File expected = new ExcelFileBuilder()
+                .addSheet("ACCOUNT", row("ID", null, "STATUS"), row(1, "Ann", "WRONG"))
+                .write(directory.resolve("expected.xls"));
+        final Compare compare = makeCompare(expected);
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("A compare must not pass on values that it did not look at.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessage("Could not compare the table ACCOUNT: dbUnit will not use the columns"
+                        + " [STATUS] of the sheet ACCOUNT in the file " + expected.getAbsolutePath()
+                        + ", as the cell B1 before them is blank.");
+    }
+
+    @Test
+    void testExecute_expectedSheetHidesTheValuesOfItsLastColumn_failsNamingTheCell()
+            throws Exception
+    {
+        final File expected = new ExcelFileBuilder()
+                .addSheet("ACCOUNT", row("ID", "NAME"), row(1, "Ann", "WRONG"))
+                .write(directory.resolve("expected.xls"));
+        final Compare compare = makeCompare(expected);
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("A compare must not pass on values that it did not look at.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessage("Could not compare the table ACCOUNT: dbUnit will not use the values"
+                        + " below the cell C1 of the sheet ACCOUNT in the file "
+                        + expected.getAbsolutePath() + ", as that cell holds no column name.");
+    }
+
+    @Test
+    void testExecute_noTableNamedAndASheetHidesAColumn_failsNamingTheCell() throws Exception
+    {
+        final File expected = new ExcelFileBuilder()
+                .addSheet("ACCOUNT", row("ID", null, "STATUS"), row(1, "Ann", "WRONG"))
+                .write(directory.resolve("expected.xls"));
+        final Compare compare = new Compare();
+        compare.setFormat("xls");
+        compare.setSrc(expected);
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("Without a nested table, the step compares every sheet of the file.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessageStartingWith("Could not compare the table ACCOUNT: ");
+    }
+
+    @Test
+    void testExecute_tableNameInAnotherCaseThanTheSheet_failsNamingTheCell() throws Exception
+    {
+        final File expected = new ExcelFileBuilder()
+                .addSheet("account", row("ID", null, "STATUS"), row(1, "Ann", "WRONG"))
+                .write(directory.resolve("expected.xls"));
+        final Compare compare = makeCompare(expected);
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("dbUnit matches the name of a sheet without regard to case.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessageStartingWith("Could not compare the table ACCOUNT: ");
+    }
+
+    @Test
+    void testExecute_expectedSheetLeavesAColumnOut_comparesTheOthers() throws Exception
+    {
+        final File expected = new ExcelFileBuilder()
+                .addSheet("ACCOUNT", row("ID", "STATUS"), row(1, "OPEN"))
+                .write(directory.resolve("expected.xls"));
+        final Compare compare = makeCompare(expected);
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("An expected file may leave out a column on purpose.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_secondFileInAnotherFormat_forgetsTheWarningsOfTheFirst() throws Exception
+    {
+        final File hidesAColumn = new ExcelFileBuilder()
+                .addSheet("ACCOUNT", row("ID", null, "STATUS"), row(1, "Ann", "WRONG"))
+                .write(directory.resolve("expected.xls"));
+        final Path complete = directory.resolve("expected.xml");
+        Files.write(complete, "<dataset><ACCOUNT ID='1' STATUS='OPEN'/></dataset>"
+                .getBytes(StandardCharsets.UTF_8));
+        final Compare compare = makeCompare(hidesAColumn);
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The first file must fail, or this test shows nothing.")
+                .isInstanceOf(DatabaseUnitException.class);
+
+        compare.setFormat("flat");
+        compare.setSrc(complete.toFile());
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("A warning is about one file, not about each later one.")
+                .doesNotThrowAnyException();
     }
 
     private static Compare makeCompare(final File expected)

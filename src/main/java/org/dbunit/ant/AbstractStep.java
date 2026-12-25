@@ -26,8 +26,10 @@ import java.net.MalformedURLException;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.tools.ant.Project;
 import org.apache.tools.ant.ProjectComponent;
@@ -87,6 +89,7 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
     public static final String FORMAT_JSON = "json";
 
     private boolean ordered = false;
+    private Map<String, String> sourceWarnings = Collections.emptyMap();
 
     /**
      * Builds a dataset from the given connection, restricted to the given tables and queries.
@@ -236,6 +239,7 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
 					 src, format, forwardonly);
 		}
 
+        sourceWarnings = Collections.emptyMap();
         try
         {
             IDataSetProducer producer = null;
@@ -258,7 +262,8 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
             else if (format.equalsIgnoreCase(FORMAT_XLS))
             {
                 XlsDataSet xlsDataSet = new XlsDataSet(src);
-                logWarnings(xlsDataSet.getWarnings().values());
+                sourceWarnings = xlsDataSet.getWarnings();
+                logWarnings(sourceWarnings.values());
                 return new CachedDataSet(xlsDataSet);
             }
             else if (format.equalsIgnoreCase(FORMAT_YML))
@@ -289,6 +294,17 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
         {
             throw new DatabaseUnitException(e);
         }
+    }
+
+    /**
+     * Returns the warnings about the source file that {@link #getSrcDataSet} read last.
+     *
+     * @return The warning of each table of which dbUnit does not use every value, by the name of the
+     *         table as the file has it.
+     */
+    Map<String, String> getSourceWarnings()
+    {
+        return sourceWarnings;
     }
 
     /**

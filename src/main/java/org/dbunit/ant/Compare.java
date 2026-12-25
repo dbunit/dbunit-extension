@@ -176,6 +176,7 @@ public class Compare extends AbstractStep
 						_src + "' using format '" + getFormat() + "'", e);
 			}
             ITableMetaData expectedMetaData = expectedTable.getTableMetaData();
+            failOnUnusedValues(tableName, expectedMetaData.getTableName());
 
             ITable actualTable;
 			try {
@@ -195,6 +196,18 @@ public class Compare extends AbstractStep
                 actualTable = new SortedTable(actualTable);
             }
             Assertion.assertEquals(expectedTable, actualTable);
+        }
+    }
+
+    /** Fails, as a comparison without the values that dbUnit does not use could pass wrongly. */
+    private void failOnUnusedValues(String tableName, String expectedTableName)
+            throws DatabaseUnitException
+    {
+        String warning = getSourceWarnings().get(expectedTableName);
+        if (warning != null)
+        {
+            throw new DatabaseUnitException("Could not compare the table " + tableName + ": "
+                    + warning);
         }
     }
 
