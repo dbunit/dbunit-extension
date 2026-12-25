@@ -2360,7 +2360,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
         for (int i = 0; i < count; i++)
         {
             dataSets[i] = dataFileLoader.load(files[i]);
-            unusedFileColumnsWarning.check(files[i], dataSets[i]);
+            unusedFileColumnsWarning.check(files[i], dataSets[i]).forEach(log::warn);
         }
 
         return new CompositeDataSet(dataSets, true, isCaseSensitiveTableNames);

@@ -3639,7 +3639,7 @@ class DefaultPrepAndExpectedTestCaseTest
         Mockito.when(loader.load("/more.json")).thenReturn(new DefaultDataSet(later));
         tc.setDataFileLoader(loader);
         final ListAppender<ILoggingEvent> appender =
-                startCapturingLogOf(UnusedFileColumnsWarning.class);
+                startCapturingLogOf(DefaultPrepAndExpectedTestCase.class);
         try
         {
             tc.makeCompositeDataSet(new String[] {"/base.xml", "/more.json"}, "prep");
@@ -3650,7 +3650,7 @@ class DefaultPrepAndExpectedTestCaseTest
                             && message.contains("/more.json") && message.contains("[STATUS]"));
         } finally
         {
-            stopCapturingLogOf(UnusedFileColumnsWarning.class, appender);
+            stopCapturingLogOf(DefaultPrepAndExpectedTestCase.class, appender);
         }
     }
 
@@ -3666,7 +3666,7 @@ class DefaultPrepAndExpectedTestCaseTest
         Mockito.when(loader.load("/more.json")).thenReturn(new DefaultDataSet(later));
         tc.setDataFileLoader(loader);
         final ListAppender<ILoggingEvent> appender =
-                startCapturingLogOf(UnusedFileColumnsWarning.class);
+                startCapturingLogOf(DefaultPrepAndExpectedTestCase.class);
         try
         {
             tc.makeCompositeDataSet(new String[] {"/base.xml", "/more.json"}, "prep", true);
@@ -3676,7 +3676,7 @@ class DefaultPrepAndExpectedTestCaseTest
                     .isEmpty();
         } finally
         {
-            stopCapturingLogOf(UnusedFileColumnsWarning.class, appender);
+            stopCapturingLogOf(DefaultPrepAndExpectedTestCase.class, appender);
         }
     }
 
@@ -3689,7 +3689,7 @@ class DefaultPrepAndExpectedTestCaseTest
         tc.setExpectedDs(new DefaultDataSet(expected));
         // the package logger gets the messages of every dbUnit class
         final ListAppender<ILoggingEvent> appender =
-                startCapturingLogOf(UnusedFileColumnsWarning.class.getPackage().getName());
+                startCapturingLogOf(DefaultPrepAndExpectedTestCase.class.getPackage().getName());
         try
         {
             tc.cleanupData();
@@ -3700,7 +3700,7 @@ class DefaultPrepAndExpectedTestCaseTest
                     .noneMatch(message -> message.contains("STATUS"));
         } finally
         {
-            stopCapturingLogOf(UnusedFileColumnsWarning.class.getPackage().getName(), appender);
+            stopCapturingLogOf(DefaultPrepAndExpectedTestCase.class.getPackage().getName(), appender);
         }
     }
 
