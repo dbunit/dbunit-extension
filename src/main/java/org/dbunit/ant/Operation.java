@@ -291,7 +291,10 @@ public class Operation extends AbstractStep
         try {
             DatabaseOperation operation = (_transaction ? new TransactionOperation(_operation) : _operation);
             // TODO This is not very nice and the design should be reviewed but it works for now (gommma)
-            boolean useForwardOnly = _forwardOperation && ! isOrdered();
+            // The constructor of a composite dataset goes through every table of its sources, which
+            // uses up the rows of a forward only source before the operation reads them.
+            boolean isSingleSource = _sources.size() == 1;
+            boolean useForwardOnly = _forwardOperation && ! isOrdered() && isSingleSource;
             IDataSet dataset;
             if (_sources.size() > 1) {
                 IDataSet[] datasets = new IDataSet[_sources.size()];
