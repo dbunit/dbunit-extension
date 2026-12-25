@@ -38,7 +38,9 @@ loaded and merged into a single dataset for you
 (link:../apidocs/org/dbunit/dataset/CompositeDataSet.html[CompositeDataSet] under
 the hood, combining same-named tables found across multiple files) — no manual
 `CompositeDataSet` construction needed just to split prep data across several files by
-table.
+table. A table that several files have takes its columns from the first of them that has any
+column for it. dbUnit does not use a column that only a later file has, and logs a warning when
+that file has a row of the table, so give every file all the columns of the table.
 
 Row ordering:: Both the actual (database) and expected tables are automatically wrapped
 in a link:../datasets/decorators.html#sortedtable[SortedTable] (sorted using each

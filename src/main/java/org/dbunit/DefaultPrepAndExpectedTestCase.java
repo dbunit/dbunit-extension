@@ -2308,7 +2308,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
-     * Make a <code>IDataSet</code> from the specified files.
+     * Make a <code>IDataSet</code> from the specified files. A table that
+     * several files have takes its columns from the first of them that has any
+     * column for it. dbUnit does not use a column that only a later file has,
+     * and logs a warning when that file has a row of the table.
      *
      * @param dataFiles
      *            Represents the array of dbUnit data files; null is treated as
@@ -2351,10 +2354,13 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
                     dataFilesName);
         }
 
+        final UnusedFileColumnsWarning unusedFileColumnsWarning =
+                new UnusedFileColumnsWarning(isCaseSensitiveTableNames);
         final IDataSet[] dataSets = new IDataSet[count];
         for (int i = 0; i < count; i++)
         {
             dataSets[i] = dataFileLoader.load(files[i]);
+            unusedFileColumnsWarning.check(files[i], dataSets[i]);
         }
 
         return new CompositeDataSet(dataSets, true, isCaseSensitiveTableNames);
