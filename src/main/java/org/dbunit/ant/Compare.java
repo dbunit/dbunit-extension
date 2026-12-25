@@ -176,6 +176,10 @@ public class Compare extends AbstractStep
 						_src + "' using format '" + getFormat() + "'", e);
 			}
             ITableMetaData expectedMetaData = expectedTable.getTableMetaData();
+            if (canHaveValues(expectedTable))
+            {
+                failOnUnusedValues(tableName, expectedMetaData.getTableName());
+            }
 
             ITable actualTable;
 			try {
@@ -196,6 +200,29 @@ public class Compare extends AbstractStep
             }
             Assertion.assertEquals(expectedTable, actualTable);
         }
+    }
+
+    /** Fails, as a comparison without the values that dbUnit does not use could pass wrongly. */
+    private void failOnUnusedValues(String tableName, String expectedTableName)
+            throws DatabaseUnitException
+    {
+        String warning = getSourceWarnings().get(expectedTableName);
+        if (warning != null)
+        {
+            throw new DatabaseUnitException("Could not compare the table " + tableName + ": "
+                    + warning);
+        }
+    }
+
+    /**
+     * Returns false when the source has columns but no row, as dbUnit then compares only the row
+     * counts. A sheet whose first column has no name gives a table without columns and rows, although
+     * the sheet can have values.
+     */
+    private static boolean canHaveValues(ITable expectedTable) throws DatabaseUnitException
+    {
+        int columnCount = expectedTable.getTableMetaData().getColumns().length;
+        return columnCount == 0 || expectedTable.getRowCount() > 0;
     }
 
     public String getLogMessage()

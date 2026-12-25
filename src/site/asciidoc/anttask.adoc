@@ -184,6 +184,12 @@ Use nested `<compare>` elements to validate the content of the database against 
 |sort |Sorts tables prior comparison. Defaults to *"false".* |No
 |===
 
+Since 3.7.0, the step fails for a table whose Excel sheet has a value that dbUnit does not use, as the
+first row has a blank cell in place of its column name (see link:datasets/excel.html[Excel]). Earlier
+versions compared only the other columns, so the step passed whatever the sheet had there. Give each
+column of the table its name, and leave an empty column between the table and any notes to its right,
+with no text of the notes in the first row.
+
 ===== Nested Elements of compare
 
 *table*: Use nested `<table>` elements to compare specific tables.
