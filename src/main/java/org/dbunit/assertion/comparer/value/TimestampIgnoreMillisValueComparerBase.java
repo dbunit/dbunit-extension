@@ -102,8 +102,9 @@ public abstract class TimestampIgnoreMillisValueComparerBase
 
     private long truncateToSecond(final long timeInMilliseconds)
     {
-        return ONE_SECOND_IN_MILLIS
-                * (timeInMilliseconds / ONE_SECOND_IN_MILLIS);
+        // rounds down: a plain division moves a time before 1970 to the next second
+        final long seconds = Math.floorDiv(timeInMilliseconds, ONE_SECOND_IN_MILLIS);
+        return ONE_SECOND_IN_MILLIS * seconds;
     }
 
     /**
