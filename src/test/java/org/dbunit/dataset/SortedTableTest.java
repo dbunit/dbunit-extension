@@ -30,6 +30,7 @@ import java.io.IOException;
 
 import javax.sql.rowset.serial.SerialBlob;
 
+import org.dbunit.DatabaseUnitRuntimeException;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.dbunit.dataset.xml.FlatXmlDataSetBuilder;
@@ -60,6 +61,70 @@ public class SortedTableTest extends AbstractTableTest
             throws DataSetException, IOException
     {
         return new FlatXmlDataSetBuilder().build(sortedTableTestFile);
+    }
+
+    @Test
+    void testGetRowCount_tableDoesNotKnowItsRowCount_countsTheRowsByOneColumn() throws Exception
+    {
+        final ReadRecordingTable table = new ReadRecordingTable(createNumericTable());
+        final SortedTable sortedTable = new SortedTable(table);
+
+        final int firstRowCount = sortedTable.getRowCount();
+        final int secondRowCount = sortedTable.getRowCount();
+
+        assertThat(firstRowCount).as("The sorted table has the rows of its source.").isEqualTo(3);
+        assertThat(secondRowCount).as("The table can read its source only once.").isEqualTo(3);
+        assertThat(table.getReads()).as("The count needs one value of each row.")
+                .containsExactly("COLUMN0 0", "COLUMN0 1", "COLUMN0 2");
+    }
+
+    @Test
+    void testGetRowCount_tableDoesNotKnowItsRowCountAndCannotReadAValue_fails() throws Exception
+    {
+        final ITable brokenTable = new DefaultTable(createNumericTable().getTableMetaData())
+        {
+            @Override
+            public Object getValue(final int row, final String column) throws DataSetException
+            {
+                throw new DataSetException("The connection is closed.");
+            }
+        };
+        final SortedTable sortedTable = new SortedTable(new ForwardOnlyTable(brokenTable));
+
+        assertThatThrownBy(sortedTable::getRowCount)
+                .as("A table that dbUnit cannot read must not look like one without rows.")
+                .isInstanceOf(DatabaseUnitRuntimeException.class)
+                .hasMessageStartingWith("Could not count the rows (table=TEST_TABLE)")
+                .hasRootCauseMessage("The connection is closed.");
+    }
+
+    @Test
+    void testGetValue_tableDoesNotKnowItsRowCount_failsNamingTheFix() throws Exception
+    {
+        final SortedTable sortedTable =
+                new SortedTable(new ForwardOnlyTable(createNumericTable()));
+
+        assertThatThrownBy(() -> sortedTable.getValue(0, "COLUMN0"))
+                .as("The sort would keep every row in memory, so the database has to sort.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessage("Could not sort the rows (table=TEST_TABLE), as the table does not know"
+                        + " its row count, such as a table of ForwardOnlyResultSetTableFactory, and"
+                        + " dbUnit would have to keep all of them in memory. Let the database sort"
+                        + " the rows, with a query that has an ORDER BY or a table that has a"
+                        + " primary key, and use that table without a SortedTable.");
+    }
+
+    @Test
+    void testGetValue_tableDoesNotKnowItsRowCountAndHasNoRow_failsAsATableWithoutRows()
+            throws Exception
+    {
+        final ITable emptyTable =
+                new DefaultTable("TEST_TABLE", createNumericTable().getTableMetaData().getColumns());
+        final SortedTable sortedTable = new SortedTable(new ForwardOnlyTable(emptyTable));
+
+        assertThatThrownBy(() -> sortedTable.getValue(0, "COLUMN0"))
+                .as("A caller can read the rows until there is no other one.")
+                .isInstanceOf(RowOutOfBoundsException.class);
     }
 
     private ITable createNumericTable() throws Exception

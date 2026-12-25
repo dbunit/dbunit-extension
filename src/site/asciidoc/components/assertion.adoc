@@ -64,6 +64,18 @@ link:../datacomparisons/failurehandling.html[Failure Handling] for customizing w
 happens when a comparison finds a difference (collect all differences instead of
 failing fast, throw a custom exception type, etc.).
 
+Every comparison also fails when the two tables have a different number of rows. Since 3.7.0, this
+includes an actual table that does not know its row count, such as a table of
+`ForwardOnlyResultSetTableFactory`, or one that the iterator of a `StreamingDataSet` returns: dbUnit
+reads its rows to the end, without keeping them in memory. When dbUnit cannot do so, as with a table
+that has rows but no column, the comparison fails with a `DatabaseUnitException`. Earlier versions did
+not notice the additional rows of such a table.
+
+A `SortedTable` cannot sort the rows of such a table, as it would have to keep all of them in memory.
+The comparison then fails with a message that says so. Let the database sort the rows, and compare the
+table without a `SortedTable`: use a query with an `ORDER BY`, or a table with a primary key, as dbUnit
+reads its rows in the order of the key. List the expected rows in the same order.
+
 [#when-to-use]
 == When To Use Which
 

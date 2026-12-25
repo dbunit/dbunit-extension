@@ -194,6 +194,12 @@ versions compared only the other columns, so the step passed whatever the sheet 
 column of the table its name, and leave an empty column between the table and any notes to its right,
 with no text of the notes in the first row.
 
+Since 3.7.0, the step also works when `<dbconfig>` sets the `ForwardOnlyResultSetTableFactory`. It then
+reads one row at a time, and only the columns of the source. To `sort` the rows of the database, it keeps
+at most as many of them in memory as the source has.
+Earlier versions passed with that factory when the database had more rows than the source, and failed with
+an `UnsupportedOperationException` when `sort` was on.
+
 ===== Nested Elements of compare
 
 *table*: Use nested `<table>` elements to compare specific tables.

@@ -106,6 +106,12 @@ public class ColumnFilterTable implements ITable
         return this.originalTable.getTableMetaData();
     }
 
+    /** Returns the unfiltered table, which can be a filtered one itself. */
+    ITable getOriginalTable()
+    {
+        return this.originalTable;
+    }
+
     public String toString() 
     {
     	return this.originalTable.toString();
