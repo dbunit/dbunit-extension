@@ -57,9 +57,12 @@ import org.slf4j.LoggerFactory;
  * Each queryset is internally converted to a <code>QueryDataSet</code> and then
  * combined using a <code>CompositeDataSet</code>. This means that you can use
  * more than one <code>query</code> element for any given table provided they
- * are nested within separate <code>queryset</code>s. When the connection uses
- * the {@link org.dbunit.database.ForwardOnlyResultSetTableFactory}, dbUnit then
- * reads the result of every query into memory.
+ * are nested within separate <code>queryset</code>s. dbUnit then reads the result
+ * of every query into memory. To export a DTD, which has no rows, it keeps only
+ * the columns.
+ * Select the same columns in every query of a table:
+ * dbUnit takes the columns of the table from the first <code>queryset</code> that
+ * has it, and logs a warning about a column that only a later one selects.
  * <p>
  * Usage:
  *

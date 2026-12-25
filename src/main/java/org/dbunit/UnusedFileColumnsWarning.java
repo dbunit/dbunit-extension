@@ -45,7 +45,13 @@ import org.dbunit.dataset.OrderedTableNameMap;
  */
 public class UnusedFileColumnsWarning
 {
+    private static final String FILE_MESSAGE = "dbUnit will not use the columns %1$s of the table"
+            + " %2$s in the file %3$s, as it takes the columns of a table from the first file that"
+            + " has any, %4$s. Give every file all the columns of the table.";
+
     private final OrderedTableNameMap firstFiles;
+    private final String messageFormat;
+    private final boolean isRowNeeded;
 
     /**
      * Creates a warning for the files of one combined dataset.
@@ -55,13 +61,36 @@ public class UnusedFileColumnsWarning
      */
     public UnusedFileColumnsWarning(final boolean caseSensitiveTableNames)
     {
+        this(caseSensitiveTableNames, FILE_MESSAGE, true);
+    }
+
+    /**
+     * Creates a warning for the sources of one combined dataset that are not files, such as the
+     * querysets of the Ant export.
+     *
+     * @param caseSensitiveTableNames
+     *            True when the combined dataset matches table names with regard to case.
+     * @param messageFormat
+     *            The message, as {@link String#format(String, Object...)} takes it. Its arguments
+     *            are the columns, the table, the source that has the columns, and the first source,
+     *            in this order.
+     * @param isRowNeeded
+     *            True to warn only about a source that has a row, and so a value to lose. False when
+     *            the caller uses only the columns, as for a DTD.
+     */
+    public UnusedFileColumnsWarning(final boolean caseSensitiveTableNames,
+            final String messageFormat, final boolean isRowNeeded)
+    {
         firstFiles = new OrderedTableNameMap(caseSensitiveTableNames);
+        this.messageFormat = messageFormat;
+        this.isRowNeeded = isRowNeeded;
     }
 
     /**
      * Makes a message for each table of the file that has a row, and a column which the first file
-     * with columns for that table lacks. Without a row, the file has no value to lose. Call it for
-     * each file, in the order in which dbUnit combines them.
+     * with columns for that table lacks. Without a row, the file has no value to lose; a caller that
+     * uses only the columns gets the message for such a table too. Call it for each file, in the
+     * order in which dbUnit combines them.
      *
      * @param fileName
      *            The name of the file, used in the message.
@@ -102,7 +131,7 @@ public class UnusedFileColumnsWarning
         }
     }
 
-    private static void checkColumns(final FirstFile firstFile, final String fileName,
+    private void checkColumns(final FirstFile firstFile, final String fileName,
             final ITableIterator tables, final List<String> messages) throws DataSetException
     {
         final ITableMetaData metaData = tables.getTableMetaData();
@@ -110,13 +139,12 @@ public class UnusedFileColumnsWarning
                 Columns.getColumnDiff(firstFile.metaData, metaData);
         final Column[] unusedColumns = columnDiff.getActual();
         // ask for the rows last, as a table of a custom loader may not support it
-        if (unusedColumns.length > 0 && tables.getTable().getRowCount() > 0)
+        if (unusedColumns.length > 0
+                && (!isRowNeeded || tables.getTable().getRowCount() > 0))
         {
-            messages.add("dbUnit will not use the columns "
-                    + Columns.getColumnNamesAsString(unusedColumns) + " of the table "
-                    + metaData.getTableName() + " in the file " + fileName
-                    + ", as it takes the columns of a table from the first file that has any, "
-                    + firstFile.fileName + ". Give every file all the columns of the table.");
+            final String columnNames = Columns.getColumnNamesAsString(unusedColumns);
+            messages.add(String.format(messageFormat, columnNames, metaData.getTableName(),
+                    fileName, firstFile.fileName));
         }
     }
 
