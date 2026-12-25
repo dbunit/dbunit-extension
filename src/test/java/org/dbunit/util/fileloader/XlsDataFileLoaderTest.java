@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 
+import org.dbunit.DatabaseUnitRuntimeException;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +64,30 @@ class XlsDataFileLoaderTest
         assertThat(ds.getTableNames()).as("No tables found in dataset.")
                 .hasSizeGreaterThan(0);
         // DataSet loading tests verify data accuracy
+    }
+
+    @Test
+    void testLoad_emptyFile_failsNamingTheFile()
+    {
+        final String filename = "/org/dbunit/util/fileloader/empty.xls";
+
+        assertThatThrownBy(() -> loader.load(filename))
+                .as("An empty Excel file must fail naming the file, as every other broken file"
+                        + " does.")
+                .isInstanceOf(DatabaseUnitRuntimeException.class)
+                .hasMessageContaining(filename);
+    }
+
+    @Test
+    void testLoad_numberInTheFirstRow_failsNamingTheFileTheSheetAndTheCell()
+    {
+        final String filename = "/org/dbunit/util/fileloader/no-column-names.xls";
+
+        assertThatThrownBy(() -> loader.load(filename))
+                .as("A sheet without a header row must fail naming the place to correct.")
+                .isInstanceOf(DatabaseUnitRuntimeException.class)
+                .hasMessageContaining(filename)
+                .hasMessageContaining("The cell A1 of the sheet ACCOUNT holds no text.");
     }
 
     @ParameterizedTest

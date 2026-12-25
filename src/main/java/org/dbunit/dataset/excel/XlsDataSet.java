@@ -124,14 +124,20 @@ public class XlsDataSet extends AbstractDataSet
     {
         static List<ITable> readTables(InputStream in) throws IOException, DataSetException
         {
-            Workbook workbook = createWorkbook(in);
-            List<ITable> tables = new ArrayList<>();
-            int sheetCount = workbook.getNumberOfSheets();
-            for (int i = 0; i < sheetCount; i++)
+            try
             {
-                tables.add(new XlsTable(workbook.getSheetName(i), workbook.getSheetAt(i)));
+                Workbook workbook = createWorkbook(in);
+                List<ITable> tables = new ArrayList<>();
+                int sheetCount = workbook.getNumberOfSheets();
+                for (int i = 0; i < sheetCount; i++)
+                {
+                    tables.add(new XlsTable(workbook.getSheetName(i), workbook.getSheetAt(i)));
+                }
+                return tables;
+            } catch (RuntimeException e) {
+                // some exceptions of Apache POI have no message, so name the exception itself
+                throw new DataSetException("Could not read the Excel document: " + e, e);
             }
-            return tables;
         }
 
         private static Workbook createWorkbook(InputStream in) throws IOException
