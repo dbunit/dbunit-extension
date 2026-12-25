@@ -28,20 +28,26 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.apache.tools.ant.Project;
 import org.apache.tools.ant.ProjectComponent;
 import org.dbunit.DatabaseUnitException;
+import org.dbunit.UnusedFileColumnsWarning;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.QueryDataSet;
 import org.dbunit.dataset.CachedDataSet;
 import org.dbunit.dataset.CompositeDataSet;
 import org.dbunit.dataset.DataSetException;
+import org.dbunit.dataset.DefaultDataSet;
+import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.ForwardOnlyDataSet;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.ITableIterator;
+import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.OrderedTableNameMap;
 import org.dbunit.dataset.csv.CsvProducer;
 import org.dbunit.dataset.excel.XlsDataSet;
@@ -88,6 +94,10 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
     /** JSON data format identifier. */
     public static final String FORMAT_JSON = "json";
 
+    private static final String QUERY_SET_MESSAGE = "dbUnit will not export the columns %1$s of the"
+            + " table %2$s from %3$s, as it takes the columns of a table from the first queryset"
+            + " that has it. Select the same columns in every queryset of the table.";
+
     private boolean ordered = false;
     private Map<String, String> sourceWarnings = Collections.emptyMap();
 
@@ -120,18 +130,24 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
                 return connection.createDataSet();
             }
 
-            List queryDataSets = createQueryDataSet(tables, connection);
+            Map<QueryDataSet, String> sourceNames = createQueryDataSets(tables, connection);
+            List<QueryDataSet> queryDataSets = new ArrayList<>(sourceNames.keySet());
 
             IDataSet[] dataSetsArray = null;
-            if (config.getProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY)
-                    .getClass().getName().equals("org.dbunit.database.ForwardOnlyResultSetTableFactory")) {
+            if (hasRepeatedTable(queryDataSets)) {
                 // a table that several datasets have needs the row count of its parts, which a
-                // forward only table does not know
-                dataSetsArray = hasRepeatedTable(queryDataSets)
-                        ? createCachedDataSetArray(queryDataSets)
-                        : createForwardOnlyDataSetArray(queryDataSets);
+                // forward only table does not know, and the check would run each query once more
+                if (isReadingRows()) {
+                    dataSetsArray = createCachedDataSetArray(queryDataSets);
+                } else {
+                    dataSetsArray = createColumnsDataSetArray(queryDataSets);
+                }
+                logUnusedColumns(sourceNames.values(), dataSetsArray);
+            } else if (config.getProperty(DatabaseConfig.PROPERTY_RESULTSET_TABLE_FACTORY)
+                    .getClass().getName().equals("org.dbunit.database.ForwardOnlyResultSetTableFactory")) {
+                dataSetsArray = createForwardOnlyDataSetArray(queryDataSets);
             } else {
-                dataSetsArray = (IDataSet[]) queryDataSets.toArray(new IDataSet[queryDataSets.size()]);
+                dataSetsArray = queryDataSets.toArray(new IDataSet[0]);
             }
             return new CompositeDataSet(dataSetsArray);
         }
@@ -139,6 +155,17 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
         {
             throw new DatabaseUnitException(e);
         }
+    }
+
+    /**
+     * Tells whether this step uses the rows of the database, and not only the columns.
+     *
+     * @return False when {@link #getDatabaseDataSet} may leave out the rows, which can be too large
+     *         for the memory.
+     */
+    boolean isReadingRows()
+    {
+        return true;
     }
 
     private boolean hasRepeatedTable(List<QueryDataSet> dataSets) throws DataSetException
@@ -168,6 +195,40 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
         return cachedDataSets;
     }
 
+    /** Returns datasets that have the tables and their columns, but no row. */
+    private IDataSet[] createColumnsDataSetArray(List<QueryDataSet> dataSets) throws DataSetException
+    {
+        IDataSet[] columnsDataSets = new IDataSet[dataSets.size()];
+        for (int i = 0; i < columnsDataSets.length; i++)
+        {
+            columnsDataSets[i] = createColumnsDataSet(dataSets.get(i));
+        }
+        return columnsDataSets;
+    }
+
+    private IDataSet createColumnsDataSet(QueryDataSet dataSet) throws DataSetException
+    {
+        DefaultDataSet columnsDataSet = new DefaultDataSet(dataSet.isCaseSensitiveTableNames());
+        ITableIterator tables = dataSet.iterator();
+        while (tables.next())
+        {
+            ITableMetaData metaData = tables.getTableMetaData();
+            columnsDataSet.addTable(new DefaultTable(metaData));
+        }
+        return columnsDataSet;
+    }
+
+    private void logUnusedColumns(Collection<String> sourceNames, IDataSet[] dataSets) throws DataSetException
+    {
+        UnusedFileColumnsWarning unusedColumnsWarning =
+                new UnusedFileColumnsWarning(false, QUERY_SET_MESSAGE, isReadingRows());
+        Iterator<String> names = sourceNames.iterator();
+        for (IDataSet dataSet : dataSets)
+        {
+            logWarnings(unusedColumnsWarning.check(names.next(), dataSet));
+        }
+    }
+
     private ForwardOnlyDataSet[] createForwardOnlyDataSetArray(List<QueryDataSet> dataSets) throws DataSetException, SQLException {
         ForwardOnlyDataSet[] forwardOnlyDataSets = new ForwardOnlyDataSet[dataSets.size()];
 
@@ -178,12 +239,15 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
         return forwardOnlyDataSets;
     }
    
-	private List createQueryDataSet(List tables, IDatabaseConnection connection) 
+	/** Returns the datasets of the elements, in their order, each with the name of its source for a message. */
+	private Map<QueryDataSet, String> createQueryDataSets(List tables, IDatabaseConnection connection) 
 	throws DataSetException, SQLException 
 	{
-		logger.debug("createQueryDataSet(tables={}, connection={})", tables, connection);
+		logger.debug("createQueryDataSets(tables={}, connection={})", tables, connection);
 		
-		List queryDataSets = new ArrayList();
+		Map<QueryDataSet, String> queryDataSets = new LinkedHashMap<>();
+		String otherElements = "a <table> or <query> element";
+		int querySetCount = 0;
 		
         QueryDataSet queryDataSet = new QueryDataSet(connection);
         
@@ -193,10 +257,11 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
             
             if(item instanceof QuerySet) {
 				if(queryDataSet.getTableNames().length > 0) 
-            		queryDataSets.add(queryDataSet);
+            		queryDataSets.put(queryDataSet, otherElements);
 				
 				QueryDataSet newQueryDataSet = (((QuerySet)item).getQueryDataSet(connection));
-				queryDataSets.add(newQueryDataSet);
+				querySetCount++;
+				queryDataSets.put(newQueryDataSet, "queryset " + querySetCount);
 				queryDataSet = new QueryDataSet(connection);
             }
             else if (item instanceof Query)
@@ -216,7 +281,7 @@ public abstract class AbstractStep extends ProjectComponent implements DbUnitTas
         }
         
         if(queryDataSet.getTableNames().length > 0) 
-        	queryDataSets.add(queryDataSet);
+        	queryDataSets.put(queryDataSet, otherElements);
         
         return queryDataSets;
 	}

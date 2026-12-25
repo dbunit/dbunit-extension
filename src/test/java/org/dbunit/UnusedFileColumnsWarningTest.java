@@ -149,6 +149,34 @@ class UnusedFileColumnsWarningTest
                 .hasSize(1).allMatch(message -> message.contains("that has any, /clear.xml."));
     }
 
+    @Test
+    void testCheck_messageOfTheCaller_fillsInTheColumnsTheTableAndBothSources() throws Exception
+    {
+        final UnusedFileColumnsWarning ownWarning = new UnusedFileColumnsWarning(false,
+                "columns %1$s, table %2$s, later source %3$s, first source %4$s", true);
+
+        messages.addAll(ownWarning.check("one", makeDataSet("ACCOUNT", "ID")));
+        messages.addAll(ownWarning.check("two", makeDataSet("ACCOUNT", "ID", "STATUS")));
+
+        assertThat(messages).as("A caller whose sources are no files needs its own words.")
+                .containsExactly(
+                        "columns [STATUS], table ACCOUNT, later source two, first source one");
+    }
+
+    @Test
+    void testCheck_callerUsesOnlyTheColumns_warnsAboutATableWithoutRows() throws Exception
+    {
+        final UnusedFileColumnsWarning columnsWarning =
+                new UnusedFileColumnsWarning(false, "columns %1$s", false);
+
+        messages.addAll(columnsWarning.check("one", makeDataSetWithoutRows("ACCOUNT", "ID")));
+        messages.addAll(columnsWarning.check("two",
+                makeDataSetWithoutRows("ACCOUNT", "ID", "STATUS")));
+
+        assertThat(messages).as("Such a caller loses the column with or without a row.")
+                .containsExactly("columns [STATUS]");
+    }
+
     private static IDataSet makeDataSet(final String tableName, final String... columnNames)
             throws Exception
     {
