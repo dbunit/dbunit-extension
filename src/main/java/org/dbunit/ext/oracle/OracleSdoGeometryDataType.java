@@ -26,6 +26,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -403,6 +407,89 @@ public class OracleSdoGeometryDataType extends AbstractDataType
         catch (ClassCastException e)
         {
             throw new TypeCastException(e);
+        }
+    }
+
+    /**
+     * Orders two geometries by their numbers, one after the other, as OracleSdoGeometry is not a
+     * Comparable. The order has no spatial meaning, but it lets dbUnit sort rows by a geometry and
+     * tell that two geometries differ.
+     */
+    @Override
+    protected int compareNonNulls(Object value1, Object value2) throws TypeCastException
+    {
+        List<BigDecimal> numbers1 = numbersOf((OracleSdoGeometry) value1);
+        List<BigDecimal> numbers2 = numbersOf((OracleSdoGeometry) value2);
+        Comparator<BigDecimal> order = Comparator.nullsFirst(Comparator.naturalOrder());
+        int count = Math.min(numbers1.size(), numbers2.size());
+        for (int i = 0; i < count; i++)
+        {
+            int result = order.compare(numbers1.get(i), numbers2.get(i));
+            if (result != 0)
+            {
+                return result;
+            }
+        }
+
+        // Zero would tell the caller that they are equal
+        String message = "Could not order the geometries " + value1 + " and " + value2
+                + ", as they are not equal but have the same numbers.";
+        throw new TypeCastException(message, (Throwable) null);
+    }
+
+    /**
+     * Returns every number of the geometry. The length of each array comes before its numbers, so
+     * that the numbers of two arrays do not mix. A field without a value is a null.
+     */
+    private static List<BigDecimal> numbersOf(OracleSdoGeometry geometry) throws TypeCastException
+    {
+        try
+        {
+            OracleSdoPointType point = geometry.getSdoPoint();
+            OracleSdoElemInfoArray elemInfo = geometry.getSdoElemInfo();
+            OracleSdoOrdinateArray ordinates = geometry.getSdoOrdinates();
+
+            List<BigDecimal> numbers = new ArrayList<>();
+            numbers.add(geometry.getSdoGtype());
+            numbers.add(geometry.getSdoSrid());
+            addField(numbers, point == null ? null
+                    : new BigDecimal[] {point.getX(), point.getY(), point.getZ()});
+            addArray(numbers, elemInfo != null, elemInfo == null ? null : elemInfo.getArray());
+            addArray(numbers, ordinates != null, ordinates == null ? null : ordinates.getArray());
+            return numbers;
+        }
+        catch (SQLException e)
+        {
+            throw new TypeCastException(e);
+        }
+    }
+
+    /**
+     * Adds an array of the geometry. The array that typeCast makes for an empty one of a file has no
+     * content, and equals neither a missing array nor one of length zero, so it comes between them.
+     */
+    private static void addArray(List<BigDecimal> numbers, boolean isPresent, BigDecimal[] array)
+    {
+        if (isPresent && array == null)
+        {
+            numbers.add(BigDecimal.ONE.negate());
+        }
+        else
+        {
+            addField(numbers, array);
+        }
+    }
+
+    private static void addField(List<BigDecimal> numbers, BigDecimal[] field)
+    {
+        if (field == null)
+        {
+            numbers.add(null);
+        }
+        else
+        {
+            numbers.add(BigDecimal.valueOf(field.length));
+            numbers.addAll(Arrays.asList(field));
         }
     }
 
