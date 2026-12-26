@@ -225,7 +225,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - Prefer to add ".as()" with a fail message ending with a period.
 
 - GitHub
-  - When creating a github issue, set the applicable labels, assignee, and issue type, and milestone as best can determine.  ask if needed.
+  - When creating a github issue, set the applicable labels, assignee, and issue type, and milestone as best can determine.  When no milestone is open, ask whether to create one.  ask if needed.
   - Do not create GitHub issues for verification-type tasks, only create them for features, bugs, and file changing actions.
   - A documentation-only change gets no new issue and no changes.xml action, even when a release has the text: a change to only site pages, the README, JavaDoc, or code comments.  When an issue already exists, the commit refers to it.  When the text is right and the code is wrong, it is a code fix and gets both.
   - In issues, do not refer to files that are not committed.
