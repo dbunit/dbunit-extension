@@ -381,6 +381,59 @@ class DbUnitAssertBaseTest
                 .isInstanceOf(RowOutOfBoundsException.class);
     }
 
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void testAssertWithValueComparer_comparerReadsALeftOutColumn_failsNamingTheColumn(
+            final boolean isRowCountKnown, final boolean isExpectedTableRead) throws Exception
+    {
+        final String[] leftOutColumns = {"NAME"};
+        final ITable rows =
+                isRowCountKnown ? makeAccounts(1) : new ForwardOnlyTable(makeAccounts(1));
+        final ITable expected =
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns);
+        final ITable actual = DefaultColumnFilter.excludedColumnsTable(rows, leftOutColumns);
+        final ValueComparer nameReader = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            final ITable table = isExpectedTableRead ? expectedTable : actualTable;
+            table.getValue(rowNum, "NAME");
+            return null;
+        };
+
+        assertThatThrownBy(() -> assertBase.assertWithValueComparer(expected, actual, null,
+                nameReader, null))
+                        .as("The test leaves the column out, so no comparer may depend on it.")
+                        .isInstanceOf(DataSetException.class)
+                        .hasMessage("Could not compare the values (table=ACCOUNT, row=0, col=ID):"
+                                + " The value comparer reads the column NAME, which the comparison"
+                                + " leaves out. Compare the column too, or use a comparer that does"
+                                + " not need it.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testAssertWithValueComparer_comparerReadsAColumnLeftOutBelowASortedTable_failsNamingTheColumn(
+            final boolean isExpectedTableRead) throws Exception
+    {
+        final String[] leftOutColumns = {"NAME"};
+        final ITable expected = new SortedTable(
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns));
+        final ITable actual = new SortedTable(
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns));
+        final ValueComparer nameReader = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            final ITable table = isExpectedTableRead ? expectedTable : actualTable;
+            table.getValue(rowNum, "NAME");
+            return null;
+        };
+
+        assertThatThrownBy(() -> assertBase.assertWithValueComparer(expected, actual, null,
+                nameReader, null))
+                        .as("A table that wraps the filtered one leaves out the same columns.")
+                        .isInstanceOf(DataSetException.class)
+                        .hasMessageContaining("The value comparer reads the column NAME, which the"
+                                + " comparison leaves out.");
+    }
+
     private ThrowingCallable comparison(final ITable expected, final ITable actual,
             final FailureHandler failureHandler)
     {

@@ -876,7 +876,8 @@ public class DbUnitAssertBase
             final String failMessage;
             try
             {
-                failMessage = valueComparer.compare(expectedTable, actualTable,
+                failMessage = valueComparer.compare(new ComparedColumnsTable(expectedTable),
+                        new ComparedColumnsTable(actualTable),
                         rowNum, columnName, dataType, expectedValue,
                         actualValue);
             } catch (final TypeCastException e)

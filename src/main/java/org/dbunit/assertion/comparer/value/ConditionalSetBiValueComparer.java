@@ -43,7 +43,10 @@ public class ConditionalSetBiValueComparer<T> extends ValueComparerBase
      * value derived from the actual row is present in a set of values.
      *
      * @param actualValueFactory
-     *            Factory to make the value to lookup in the values list.
+     *            Factory to make the value to lookup in the values list. It can
+     *            read only the columns that dbUnit compares: since 3.7.0, the
+     *            comparison fails when it reads a column that a filter leaves
+     *            out.
      * @param values
      *            List of values that mean to use the inValuesValueComparer.
      * @param inValuesValueComparer

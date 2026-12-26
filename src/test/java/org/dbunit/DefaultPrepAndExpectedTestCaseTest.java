@@ -24,6 +24,7 @@ import javax.sql.DataSource;
 
 import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
+import org.dbunit.assertion.comparer.value.ConditionalSetBiValueComparer;
 import org.dbunit.assertion.comparer.value.ValueComparer;
 import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.dbunit.database.CachingConnectionProvider;
@@ -4563,6 +4564,37 @@ class DefaultPrepAndExpectedTestCaseTest
         assertThat(actual.getReads())
                 .as("The expected table lacks the column, so dbUnit needs none of its values.")
                 .containsOnly("ID 0");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false, false", "false, false, true", "false, true, false",
+            "false, true, true", "true, false, false", "true, false, true", "true, true, false",
+            "true, true, true"})
+    void testVerifyData_comparerReadsAnExcludedColumn_failsNamingTheColumn(
+            final boolean isForwardOnly, final boolean hasExpectedColumn,
+            final boolean sortOnFilteredColumnsOnly) throws Exception
+    {
+        final DefaultTable ids = new DefaultTable("ACCOUNT", makeColumns("ID"));
+        ids.addRow(new Object[] {"1"});
+        final ITable expected = hasExpectedColumn ? makeAccounts(1) : ids;
+        final ITable actual =
+                isForwardOnly ? new ForwardOnlyTable(makeAccounts(1)) : makeAccounts(1);
+        final String[] excludeColumns = {"NAME"};
+        final ValueComparer byName = new ConditionalSetBiValueComparer<>(
+                (table, rowNum) -> table.getValue(rowNum, "NAME"), Collections.singleton("Ann 1"),
+                ValueComparers.isActualEqualToExpected, ValueComparers.isActualNotEqualToExpected);
+        final Map<String, ValueComparer> columnValueComparers =
+                Collections.singletonMap("ID", byName);
+        final DefaultPrepAndExpectedTestCase testCase = new DefaultPrepAndExpectedTestCase();
+
+        assertThatThrownBy(() -> testCase.verifyData(expected, actual, excludeColumns, null, null,
+                columnValueComparers, sortOnFilteredColumnsOnly))
+                        .as("The test excludes the column, so no comparer may depend on it.")
+                        .isInstanceOf(DataSetException.class)
+                        .hasMessage("Could not compare the values (table=ACCOUNT, row=0, col=ID):"
+                                + " The value comparer reads the column NAME, which the comparison"
+                                + " leaves out. Compare the column too, or use a comparer that does"
+                                + " not need it.");
     }
 
     @ParameterizedTest

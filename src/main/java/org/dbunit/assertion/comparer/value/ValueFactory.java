@@ -20,7 +20,8 @@ public interface ValueFactory<T>
      * Make the instance from the row in the table.
      *
      * @param table
-     *            The table containing the data.
+     *            The table containing the data. From a value comparer, it has
+     *            only the columns that dbUnit compares.
      * @param rowNum
      *            The row number to make the value for.
      * @return The type.
