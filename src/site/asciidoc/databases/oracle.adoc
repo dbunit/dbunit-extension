@@ -71,6 +71,10 @@ dataset field values, e.g.:
     shape="SDO_GEOMETRY(2003, NULL, NULL, SDO_ELEM_INFO_ARRAY(1,1003,1), SDO_ORDINATE_ARRAY(5,1, 8,1, 8,6, 5,7, 5,1))"/>
 ----
 
+Since 3.7.0, dbUnit orders two geometries by their numbers, one after the other. The order has no spatial
+meaning, but a sort can use such a column, and an assertion of two different geometries shows both of them.
+Earlier versions failed with a `TypeCastException`.
+
 It's backed by four supporting classes, generated with Oracle's `jpub` tool
 and lightly customized for dbUnit (`equals()`/`hashCode()` added for test
 comparisons):

@@ -22,6 +22,7 @@
 package org.dbunit.ext.oracle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -29,18 +30,27 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.sql.Types;
+import java.util.stream.Stream;
 
 import oracle.jdbc.OracleResultSet;
 import oracle.sql.ORAData;
 import oracle.sql.ORADataFactory;
 
+import org.dbunit.Assertion;
 import org.dbunit.TurkishDefaultLocale;
+import org.dbunit.assertion.DbComparisonFailure;
+import org.dbunit.dataset.Column;
+import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.ITable;
+import org.dbunit.dataset.SortedTable;
 import org.dbunit.dataset.datatype.AbstractDataTypeTest;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -460,15 +470,131 @@ public class OracleSdoGeometryDataTypeTest extends AbstractDataTypeTest
 
         for (int i = 0; i < less.length; i++)
         {
-            try
-            {
-                THIS_TYPE.compare(less[i], greater[i]);
-                // OracleSdoGeometry objects are not Comparable
-                fail("Should throw TypeCastException");
-            } catch (final TypeCastException e)
-            {
-            }
+            assertThat(THIS_TYPE.compare(less[i], greater[i])).as("less " + i).isNegative();
+            assertThat(THIS_TYPE.compare(greater[i], less[i])).as("greater " + i).isPositive();
         }
+    }
+
+    static Stream<String> geometriesWithOneOtherField()
+    {
+        return Stream.of(
+                "SDO_GEOMETRY(2002, 1, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 2, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, NULL, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(9, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 9, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 9), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, NULL), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, NULL, SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 9), SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 3), NULL, SDO_ORDINATE_ARRAY(5, 6))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 9))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, NULL))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6, 7))",
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1), SDO_ORDINATE_ARRAY(2, 5, 6))");
+    }
+
+    @ParameterizedTest
+    @MethodSource("geometriesWithOneOtherField")
+    void testCompare_oneFieldDiffers_ordersThemTheSameBothWays(final String other) throws Exception
+    {
+        final String geometry =
+                "SDO_GEOMETRY(2003, 1, SDO_POINT_TYPE(1, 2, 3), SDO_ELEM_INFO_ARRAY(1, 2), SDO_ORDINATE_ARRAY(5, 6))";
+
+        final int order = Integer.signum(THIS_TYPE.compare(geometry, other));
+        final int reverseOrder = Integer.signum(THIS_TYPE.compare(other, geometry));
+
+        assertThat(order).as("Two geometries that are not equal must not compare as equal.")
+                .isNotZero();
+        assertThat(reverseOrder).as("A sort needs the opposite order for the swapped geometries.")
+                .isEqualTo(-order);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SDO_GEOMETRY(2003, NULL, NULL, SDO_ELEM_INFO_ARRAY(), NULL)",
+            "SDO_GEOMETRY(2003, NULL, NULL, NULL, SDO_ORDINATE_ARRAY())"})
+    void testCompare_emptyArrayAndNoArray_ordersThemTheSameBothWays(final String emptyArray)
+            throws Exception
+    {
+        final String noArray = "SDO_GEOMETRY(2003, NULL, NULL, NULL, NULL)";
+
+        final int order = THIS_TYPE.compare(noArray, emptyArray);
+        final int reverseOrder = THIS_TYPE.compare(emptyArray, noArray);
+
+        assertThat(order).as("Two geometries that are not equal must not compare as equal.")
+                .isNegative();
+        assertThat(reverseOrder).as("A sort needs the opposite order for the swapped geometries.")
+                .isPositive();
+    }
+
+    @Test
+    void testCompare_emptyArrayOfAFileAndArrayOfLengthZero_ordersThemTheSameBothWays()
+            throws Exception
+    {
+        final String emptyArray = "SDO_GEOMETRY(2003, NULL, NULL, NULL, SDO_ORDINATE_ARRAY())";
+        final OracleSdoOrdinateArray ordinates = new OracleSdoOrdinateArray(new BigDecimal[0]);
+        final OracleSdoGeometry arrayOfLengthZero =
+                new OracleSdoGeometry(new BigDecimal(2003), null, null, null, ordinates);
+
+        final int order = THIS_TYPE.compare(emptyArray, arrayOfLengthZero);
+        final int reverseOrder = THIS_TYPE.compare(arrayOfLengthZero, emptyArray);
+
+        assertThat(order).as("Two geometries that are not equal must not compare as equal.")
+                .isNegative();
+        assertThat(reverseOrder).as("A sort needs the opposite order for the swapped geometries.")
+                .isPositive();
+    }
+
+    @Test
+    void testCompare_anotherScaleOfANumber_ordersAsTheSameNumber() throws Exception
+    {
+        final String lowPoint = "SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(1.0, 2, NULL), NULL, NULL)";
+        final String highPoint = "SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(1, 9, NULL), NULL, NULL)";
+
+        final int order = THIS_TYPE.compare(lowPoint, highPoint);
+
+        assertThat(order).as("A file can write 1.0 where the database has 1.").isNegative();
+    }
+
+    @Test
+    void testCompare_geometriesInASortedTable_ordersTheRowsByTheirNumbers() throws Exception
+    {
+        final String lowPoint = "SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(9, 2, NULL), NULL, NULL)";
+        final String highPoint = "SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(10, 2, NULL), NULL, NULL)";
+        final SortedTable table = new SortedTable(makeTable(THIS_TYPE, highPoint, lowPoint));
+        table.setUseComparable(true);
+
+        final Object first = table.getValue(0, "SHAPE");
+
+        assertThat(first).as("9 is less than 10, although its text is not.").isEqualTo(lowPoint);
+    }
+
+    @Test
+    void testCompare_assertionOfDifferentGeometries_failsWithBothGeometries() throws Exception
+    {
+        final String expected = "SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(1, 2, NULL), NULL, NULL)";
+        final String actual = "SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(3, 2, NULL), NULL, NULL)";
+        final ITable expectedTable = makeTable(DataType.UNKNOWN, expected);
+        final ITable actualTable = makeTable(THIS_TYPE, actual);
+
+        assertThatThrownBy(() -> Assertion.assertEquals(expectedTable, actualTable))
+                .as("The user needs to see which value differs.")
+                .isInstanceOf(DbComparisonFailure.class).hasMessage(
+                        "value (table=MARKET, row=0, col=SHAPE) expected:<" + expected
+                                + "> but was:<" + actual + ">");
+    }
+
+    private static ITable makeTable(final DataType type, final String... geometries)
+            throws Exception
+    {
+        final Column[] columns = {new Column("SHAPE", type)};
+        final DefaultTable table = new DefaultTable("MARKET", columns);
+        for (final String geometry : geometries)
+        {
+            table.addRow(new Object[] {geometry});
+        }
+        return table;
     }
 
     @Override
