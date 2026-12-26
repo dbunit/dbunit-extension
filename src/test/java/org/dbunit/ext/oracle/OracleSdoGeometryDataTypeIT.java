@@ -24,6 +24,7 @@ package org.dbunit.ext.oracle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.StringReader;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -36,7 +37,9 @@ import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.SortedTable;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.xml.FlatXmlDataSetBuilder;
 import org.dbunit.operation.DatabaseOperation;
@@ -191,5 +194,29 @@ public class OracleSdoGeometryDataTypeIT
                 assertThat(parsed).as("result string is parseable to OracleSdoGeometry.").isNotNull();
             }
         }
+    }
+
+    /**
+     * Verifies that dbUnit can sort the rows of a table by a geometry that it reads.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void testCompare_rowsOfTheDatabase_sortsThemByTheNumbersOfTheGeometry() throws Exception
+    {
+        final String rows = "<dataset>"
+                + "<SDO_GEOMETRY_TABLE PK='1' VAL='SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(10.5, 2, NULL), NULL, NULL)'/>"
+                + "<SDO_GEOMETRY_TABLE PK='2' VAL='SDO_GEOMETRY(2001, NULL, SDO_POINT_TYPE(9, 2, NULL), NULL, NULL)'/>"
+                + "</dataset>";
+        final IDataSet dataSet = new FlatXmlDataSetBuilder().build(new StringReader(rows));
+        DatabaseOperation.CLEAN_INSERT.execute(connection, dataSet);
+        final ITable table =
+                connection.createDataSet(new String[] {TABLE_NAME}).getTable(TABLE_NAME);
+        final SortedTable sortedTable = new SortedTable(table, new String[] {"VAL"});
+        sortedTable.setUseComparable(true);
+
+        final Object firstKey = sortedTable.getValue(0, "PK");
+
+        assertThat(firstKey).as("The point at 9 comes before the one at 10.5.").hasToString("2");
     }
 }
