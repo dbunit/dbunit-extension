@@ -25,6 +25,9 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.TurkishDefaultLocale;
@@ -36,6 +39,7 @@ import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.ForwardOnlyTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
+import org.dbunit.dataset.NoSuchColumnException;
 import org.dbunit.dataset.ReadRecordingTable;
 import org.dbunit.dataset.RowOutOfBoundsException;
 import org.dbunit.dataset.SortedTable;
@@ -408,6 +412,160 @@ class DbUnitAssertBaseTest
                 .isInstanceOf(RowOutOfBoundsException.class);
     }
 
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void testAssertWithValueComparer_comparerReadsALeftOutColumn_failsNamingTheColumn(
+            final boolean isRowCountKnown, final boolean isExpectedTableRead) throws Exception
+    {
+        final String[] leftOutColumns = {"NAME"};
+        final ITable rows =
+                isRowCountKnown ? makeAccounts(1) : new ForwardOnlyTable(makeAccounts(1));
+        final ITable expected =
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns);
+        final ITable actual = DefaultColumnFilter.excludedColumnsTable(rows, leftOutColumns);
+        final ValueComparer nameReader = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            final ITable table = isExpectedTableRead ? expectedTable : actualTable;
+            table.getValue(rowNum, "NAME");
+            return null;
+        };
+
+        assertThatThrownBy(() -> assertBase.assertWithValueComparer(expected, actual, null,
+                nameReader, null))
+                        .as("The test leaves the column out, so no comparer may depend on it.")
+                        .isInstanceOf(DataSetException.class)
+                        .hasMessage("Could not compare the values (table=ACCOUNT, row=0, col=ID):"
+                                + " The value comparer reads the column NAME, but the comparison"
+                                + " has only the columns [ID]. Correct the name, compare the column"
+                                + " too, or use a comparer that does not need it.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testAssertWithValueComparer_comparerReadsAColumnLeftOutBelowASortedTable_failsNamingTheColumn(
+            final boolean isExpectedTableRead) throws Exception
+    {
+        final String[] leftOutColumns = {"NAME"};
+        final ITable expected = new SortedTable(
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns));
+        final ITable actual = new SortedTable(
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns));
+        final ValueComparer nameReader = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            final ITable table = isExpectedTableRead ? expectedTable : actualTable;
+            table.getValue(rowNum, "NAME");
+            return null;
+        };
+
+        assertThatThrownBy(() -> assertBase.assertWithValueComparer(expected, actual, null,
+                nameReader, null))
+                        .as("A table that wraps the filtered one leaves out the same columns.")
+                        .isInstanceOf(DataSetException.class)
+                        .hasMessageContaining("The value comparer reads the column NAME, but the"
+                                + " comparison has only the columns [ID].");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testAssertWithValueComparer_comparerCatchesTheReadOfALeftOutColumn_getsNoValue(
+            final boolean isSorted) throws Exception
+    {
+        final String[] leftOutColumns = {"NAME"};
+        final ITable expected =
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns);
+        final ITable actual =
+                DefaultColumnFilter.excludedColumnsTable(makeAccounts(1), leftOutColumns);
+        final List<Object> values = new ArrayList<>();
+        final ValueComparer nameReader = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            values.add(readValueOrDefault(expectedTable, rowNum, "NAME", "no column"));
+            values.add(readValueOrDefault(actualTable, rowNum, "NAME", "no column"));
+            return null;
+        };
+
+        assertBase.assertWithValueComparer(isSorted ? new SortedTable(expected) : expected,
+                isSorted ? new SortedTable(actual) : actual, null, nameReader, null);
+
+        assertThat(values).as("For the comparer, the column does not exist.")
+                .containsExactly("no column", "no column");
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerLooksForAColumnThatNoTableHas_canCatchTheException()
+            throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ITable actual = makeAccounts(1);
+        final ValueComparer currencyReader = (expectedTable, actualTable, rowNum, columnName,
+                dataType, expectedValue, actualValue) -> {
+            final Object currency = readValueOrDefault(actualTable, rowNum, "CURRENCY", "USD");
+            return "USD".equals(currency) ? null : "The currency is " + currency;
+        };
+
+        assertThatCode(() -> assertBase.assertWithValueComparer(expected, actual, null,
+                currencyReader, null))
+                        .as("ITable.getValue() reports a missing column with this exception.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerReadsAMisspelledColumn_failsNamingTheColumns()
+            throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ITable actual = makeAccounts(1);
+        final ValueComparer nameReader = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            actualTable.getValue(rowNum, "NMAE");
+            return null;
+        };
+
+        assertThatThrownBy(() -> assertBase.assertWithValueComparer(expected, actual, null,
+                nameReader, null)).as("The list of the columns must show the misspelling.")
+                        .isInstanceOf(DataSetException.class)
+                        .hasMessage("Could not compare the values (table=ACCOUNT, row=0, col=ID):"
+                                + " The value comparer reads the column NMAE, but the comparison"
+                                + " has only the columns [ID, NAME]. Correct the name, compare the"
+                                + " column too, or use a comparer that does not need it.");
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerPrintsATable_getsTheTextOfTheTable() throws Exception
+    {
+        final ITable expected = makeAccounts(1);
+        final ITable actual = new SortedTable(makeAccounts(1));
+        final List<String> texts = new ArrayList<>();
+        final ValueComparer printer = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            texts.add(expectedTable.toString());
+            texts.add(actualTable.toString());
+            return null;
+        };
+
+        assertBase.assertWithValueComparer(expected, actual, null, printer, null);
+
+        assertThat(texts).as("The text of the view must describe the table.")
+                .containsOnly(expected.toString(), actual.toString());
+    }
+
+    @Test
+    void testAssertWithValueComparer_comparerReadsTheRowCount_getsThatOfEachTable()
+            throws Exception
+    {
+        final List<Integer> rowCounts = new ArrayList<>();
+        final ValueComparer rowCounter = (expectedTable, actualTable, rowNum, columnName, dataType,
+                expectedValue, actualValue) -> {
+            rowCounts.add(expectedTable.getRowCount());
+            rowCounts.add(actualTable.getRowCount());
+            return null;
+        };
+
+        assertBase.assertWithValueComparer(makeAccounts(2), makeAccounts(2), null, rowCounter,
+                null);
+
+        assertThat(rowCounts).as("The view has the rows of its table.").containsOnly(2);
+    }
+
     private ThrowingCallable comparison(final ITable expected, final ITable actual,
             final FailureHandler failureHandler)
     {
@@ -427,6 +585,18 @@ class DbUnitAssertBaseTest
     private static ITable withoutColumns(final ITable table) throws Exception
     {
         return DefaultColumnFilter.excludedColumnsTable(table, new String[] {"*"});
+    }
+
+    private static Object readValueOrDefault(final ITable table, final int rowNum,
+            final String columnName, final Object defaultValue) throws DataSetException
+    {
+        try
+        {
+            return table.getValue(rowNum, columnName);
+        } catch (final NoSuchColumnException e)
+        {
+            return defaultValue;
+        }
     }
 
     private static DefaultTable makeAccounts(final int rows) throws Exception

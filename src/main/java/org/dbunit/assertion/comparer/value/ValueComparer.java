@@ -14,7 +14,12 @@ import org.dbunit.dataset.datatype.DataType;
 public interface ValueComparer
 {
     /**
-     * Compare expected and actual values.
+     * Compare expected and actual values. Since 3.7.0, dbUnit gives the
+     * comparer a view of each table, not the table itself. The view has only
+     * the columns that dbUnit compares, so the comparison fails when the
+     * comparer reads a column that a filter leaves out, unless the comparer
+     * catches the {@link org.dbunit.dataset.NoSuchColumnException}. Then the
+     * column does not exist for it.
      *
      * @param expectedTable
      *            Table containing all expected results.

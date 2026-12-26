@@ -85,6 +85,13 @@ link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparerBase.html[Value
 and
 link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparerTemplateBase.html[ValueComparerTemplateBase].
 
+Since 3.7.0, a comparer gets a view of the two tables that has only the columns that dbUnit compares.
+The comparison fails when the comparer reads a column that the test leaves out, unless the comparer
+catches the `NoSuchColumnException`: for it, the column does not exist. When a comparer decides
+by a column whose value the test does not know, compare that column too: declare it in the expected file
+with any value that its type accepts, after the columns that identify a row, and give it the comparer
+`ValueComparers.neverFails`.
+
 Please let us know of comparison needs not handled by the
 link:../apidocs/org/dbunit/assertion/comparer/value/ValueComparer.html[ValueComparer]
 implementations and

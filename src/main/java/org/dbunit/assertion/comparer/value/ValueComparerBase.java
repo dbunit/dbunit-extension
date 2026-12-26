@@ -55,8 +55,10 @@ public abstract class ValueComparerBase implements ValueComparer
     /**
      * Do the comparison and return a fail message or null if comparison passes.
      *
-     * @param expectedTable Table containing all expected results.
-     * @param actualTable Table containing all actual results.
+     * @param expectedTable Table containing all expected results, with only the columns that
+     *            dbUnit compares.
+     * @param actualTable Table containing all actual results, with only the columns that dbUnit
+     *            compares.
      * @param rowNum The current row number comparing.
      * @param columnName The name of the current column comparing.
      * @param dataType The {@link DataType} for the current column comparing.
