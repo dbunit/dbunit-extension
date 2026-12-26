@@ -52,7 +52,7 @@
     <assertj.version>3.25.1</assertj.version>
     <assertjCoreVersion>3.27.7</assertjCoreVersion>
     <!-- A Checkstyle release that requires a newer Java needs enforcerJavaVersion raised too. -->
-    <checkstyleVersion>14.3.0</checkstyleVersion>
+    <checkstyleVersion>14.5.0</checkstyleVersion>
     <gsbaseVersion>2.0.1</gsbaseVersion>
     <jacksonDatabindVersion>2.22.3</jacksonDatabindVersion>
     <jclOverSlf4jVersion>2.0.20</jclOverSlf4jVersion>
