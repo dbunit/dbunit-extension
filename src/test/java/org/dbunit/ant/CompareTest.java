@@ -46,6 +46,7 @@ import org.dbunit.database.IResultSetTable;
 import org.dbunit.database.InMemoryDatabaseConnection;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.NoSuchTableException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -476,6 +477,59 @@ class CompareTest
                 .hasMessageStartingWith("column count (table=ACCOUNT, expectedColCount=2,");
         assertThat(reads).as("The comparison ends before the values, so the step needs no sort.")
                 .isEmpty();
+    }
+
+    @Test
+    void testExecute_fullXmlFileLacksAColumn_failsInPlaceOfComparingTheOthers() throws Exception
+    {
+        final Compare compare = makeFullXmlCompare("<table name='ACCOUNT'><column>ID</column>"
+                + "<row><value>1</value><value>WRONG</value></row></table>");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("A compare must not pass on a value that it did not look at.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessage("Line 1: The row has more values than the table ACCOUNT has columns:"
+                        + " [ID].");
+    }
+
+    @Test
+    void testExecute_flatXmlFileWithTheFormatXml_failsInPlaceOfComparingNothing() throws Exception
+    {
+        final Compare compare = makeFullXmlCompare("<ACCOUNT ID='1' NAME='WRONG'/>");
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("Read as full XML, a flat XML file has no table to compare.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessageStartingWith("Line 1: <ACCOUNT> is not an element of full XML. The file"
+                        + " seems to be flat XML");
+    }
+
+    @Test
+    void testExecute_fileLacksTheNamedTable_failsNamingTheFileAndTheFormat() throws Exception
+    {
+        final Compare compare =
+                makeFullXmlCompare("<table name='ORDERS'><column>ID</column></table>");
+        final Table table = new Table();
+        table.setName("ACCOUNT");
+        compare.addTable(table);
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The step cannot compare a table that the file lacks.")
+                .isInstanceOf(DatabaseUnitException.class)
+                .hasMessage("Did not find table in source file '" + compare.getSrc()
+                        + "' using format 'xml'")
+                .cause().isInstanceOf(NoSuchTableException.class).hasMessage("ACCOUNT");
+    }
+
+    private Compare makeFullXmlCompare(final String tables) throws Exception
+    {
+        final Path file = directory.resolve("expected.xml");
+        final String xml = "<dataset>" + tables + "</dataset>";
+        Files.write(file, xml.getBytes(StandardCharsets.UTF_8));
+        final Compare compare = new Compare();
+        compare.setFormat("xml");
+        compare.setSrc(file.toFile());
+        return compare;
     }
 
     private List<String> recordReadsOfForwardOnlyTables()

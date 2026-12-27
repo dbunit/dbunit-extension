@@ -10,6 +10,7 @@
   <property name="dbunit.profile.password" value="unknown"/>
 
   <property name="testDataSet" value="src/test/resources/xml/flatXmlDataSetTest.xml"/>
+  <property name="testFullXmlDataSet" value="src/test/resources/xml/transactionOperationTest.xml"/>
   <property name="compositeDataSetFolder" value="src/test/resources/xml"/>
   <property name="compositeDataSet1" value="flatXmlCompositeDataSetTestPart1.xml"/>
   <property name="compositeDataSet2" value="flatXmlCompositeDataSetTestPart2.xml"/>
@@ -71,7 +72,7 @@
             url="${dbunit.profile.url}"
             userid="${dbunit.profile.user}"
             password="${dbunit.profile.password}">
-      <operation type="INSERT" src="${testDataSet}" format="xml"/>
+      <operation type="INSERT" src="${testFullXmlDataSet}" format="xml"/>
     </dbunit>
   </target>
 
@@ -476,7 +477,7 @@
             url="jdbc:mysql://localhost:3306/dbunit"
             userid="root"
             password="">
-      <operation type="INSERT" src="${testDataSet}" format="xml"/>
+      <operation type="INSERT" src="${testFullXmlDataSet}" format="xml"/>
       <classpath>
         <pathelement location="./lib/mm.mysql-2.0.11-bin.jar"/>
       </classpath>
@@ -488,7 +489,7 @@
             url="jdbc:mysql://localhost:3306/dbunit"
             userid="root"
             password="">
-      <operation type="INSERT" src="${testDataSet}" format="xml"/>
+      <operation type="INSERT" src="${testFullXmlDataSet}" format="xml"/>
       <classpath>
         <pathelement location="./lib/unknown.jar"/>
       </classpath>

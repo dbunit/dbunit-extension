@@ -50,7 +50,6 @@ import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.dataset.FilteredDataSet;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
-import org.dbunit.dataset.NoSuchTableException;
 import org.dbunit.dataset.datatype.IDataTypeFactory;
 import org.dbunit.ext.mssql.InsertIdentityOperation;
 import org.dbunit.ext.oracle.OracleDataTypeFactory;
@@ -504,23 +503,14 @@ public class DbUnitTaskIT
         try
         {
             getFirstTargetTask(targetName);
-            fail("Should not be able to invoke ant task where the expected table was not found because it was tried to read in the wrong format.");
+            fail("The compare must not read a flat XML file in the format xml.");
         } catch (final BuildException expected)
         {
             final Throwable cause = expected.getCause();
-            assertThat(cause).isInstanceOf(DatabaseUnitException.class);
-            final DatabaseUnitException dbUnitException =
-                    (DatabaseUnitException) cause;
-            final String filename =
-                    outputDir.toPath().resolve("antExportDataSet.xml").toString();
-            final String expectedMsg = "Did not find table in source file '"
-                    + filename + "' using format 'xml'";
-            assertThat(dbUnitException.getMessage()).isEqualTo(expectedMsg);
-            assertThat(dbUnitException.getCause())
-            .isInstanceOf(NoSuchTableException.class);
-            final NoSuchTableException nstException =
-                    (NoSuchTableException) dbUnitException.getCause();
-            assertThat(nstException.getMessage()).isEqualTo("TEST_TABLE");
+            assertThat(cause).as("The message must name the format of the file.")
+                    .isInstanceOf(DatabaseUnitException.class)
+                    .hasMessageContaining("is not an element of full XML. The file seems to be flat"
+                            + " XML: read it with the format flat");
         }
     }
 
