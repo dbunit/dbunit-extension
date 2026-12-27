@@ -15,6 +15,12 @@ IDataSetProducer producer = new FlatXmlProducer(new InputSource("dataset.xml"));
 IDataSet dataSet = new StreamingDataSet(producer);
 ----
 
+The operation runs while dbUnit reads the source. When the source has an error, such as a missing end
+tag, the operation fails, since 3.7.0 with the message of that error. The rows before the error can
+already be in the database. To keep none of them, run the operation in a transaction, as in
+`DatabaseOperation.TRANSACTION(DatabaseOperation.INSERT)`. A dataset that dbUnit reads into memory
+first, such as a `FlatXmlDataSet`, fails before the operation writes a row.
+
 == Supporting Classes
 
 `org.dbunit.dataset.stream` also has the plumbing behind producer/consumer
