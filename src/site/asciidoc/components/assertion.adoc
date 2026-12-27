@@ -76,6 +76,12 @@ The comparison then fails with a message that says so. Let the database sort the
 table without a `SortedTable`: use a query with an `ORDER BY`, or a table with a primary key, as dbUnit
 reads its rows in the order of the key. List the expected rows in the same order.
 
+Since 3.7.0, a comparison also fails when the expected table has a column twice, such as the `ID` of
+two joined tables. dbUnit reads only the last of two columns with the same name, whatever the case of
+the letters, so it cannot compare the first one. Give such a column an alias in the query, and use the
+alias as its name in the expected table. When only the actual table has the column twice, dbUnit
+compares only the last one, and does not mention the first.
+
 [#when-to-use]
 == When To Use Which
 
