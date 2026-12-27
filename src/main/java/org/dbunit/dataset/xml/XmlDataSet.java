@@ -50,7 +50,10 @@ import org.xml.sax.InputSource;
 &lt;!ELEMENT null EMPTY&gt;
 &lt;!ELEMENT none EMPTY&gt;
 </pre>
-
+ *
+ * Reading a document with another structure, such as a flat XML document, fails with a
+ * {@link DataSetException} that names the line. A row must not have more values than its table has
+ * columns. It can have fewer: the last columns then have no value.
  *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$

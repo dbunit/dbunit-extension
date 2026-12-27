@@ -56,8 +56,9 @@ XML dataset document sample:
 </dataset>
 ----
 
-DbUnit always validates against its own bundled copy of the DTD, so the
-`SYSTEM` value above is just a placeholder. To have an external tool, such
+DbUnit always reads its own bundled copy of the DTD, so the
+`SYSTEM` value above is just a placeholder. It validates the document against
+the DTD only after `XmlProducer.setValidating(true)`. To have an external tool, such
 as an IDE or `xmllint`, validate a document against the real DTD, reference
 it directly from the GitHub repository instead:
 
@@ -99,3 +100,31 @@ such text does not read back as it was. Keep text with a form feed or an escape 
 link:json.html[JSON] or link:yaml.html[YAML] dataset. An unpaired surrogate is not text that UTF-8
 can hold, and it may not read back from those either: JSON written to a stream holds `?` in its
 place.
+
+[#faulty]
+== Faulty Files
+
+Since 3.7.0, reading a file fails with a `DataSetException` that names the line, with or without the
+DTD, when:
+
+* The root element is not `<dataset>`.
+* The file has an element that this format does not have, such as a misspelled `<colum>`, or a
+custom element, such as `<description>`. Use an XML comment for a note.
+* An element is in the wrong place, such as a `<value>` outside a `<row>`.
+* A `<table>` has no `name`.
+* A `<column>` comes after a `<row>` of its table.
+* A row has more values than the table has columns, as when a `<column>` is missing.
+* A `<row>` has an attribute, as a row of flat XML has.
+* An element other than `<column>` and `<value>` has text.
+* The file uses an entity that it does not declare itself, such as `\&eacute;`. This includes an entity
+of another DTD, as dbUnit always reads its own copy of the DTD. Write the character itself, or its
+number, such as `\&#233;`. The reader cannot notice such an entity in the `name` of a `<table>`: the
+parser leaves it out of the name without an error.
+
+Earlier releases ignored some of these errors, so an insert lost data, and a comparison could pass
+on wrong data. The others failed with a `NullPointerException`, or, with another root element, kept an
+Ant `INSERT`, `UPDATE`, or `REFRESH` waiting forever.
+
+link:flatxml.html[Flat XML] has the same file extension and the same root element. When a file
+seems to be flat XML, the message says so. Read such a file with the format `flat` in Ant and Maven,
+with `FlatXmlDataSetBuilder`, or with `FlatXmlDataFileLoader`.

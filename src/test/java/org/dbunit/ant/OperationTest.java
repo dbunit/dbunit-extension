@@ -44,6 +44,7 @@ import org.dbunit.dataset.IDataSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -287,6 +288,23 @@ class OperationTest
                 .containsExactly(true);
         assertThat(selectNames("ACCOUNT")).as("The operation must write the source.")
                 .containsExactly("Ann");
+    }
+
+    @Test
+    @Timeout(10)
+    void testExecute_oneFullXmlSourceWithAnotherRootElement_failsInPlaceOfWaitingForever()
+            throws Exception
+    {
+        final Path file = directory.resolve("accounts.xml");
+        final String xml = "<data><table name='ACCOUNT'><column>ID</column></table></data>";
+        Files.write(file, xml.getBytes(StandardCharsets.UTF_8));
+        final Operation operation = makeOperation("INSERT", file.toFile());
+        operation.setFormat("xml");
+
+        assertThatThrownBy(() -> operation.execute(connection))
+                .as("The operation reads the source in a thread that must report its end.")
+                .rootCause().hasMessage("The root element of a full XML dataset must be <dataset>,"
+                        + " but is <data>.");
     }
 
     private static Operation makeOperation(final String type, final File... sources)
