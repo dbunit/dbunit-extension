@@ -493,6 +493,51 @@ class CompareTest
     }
 
     @Test
+    void testExecute_queryAndFileHaveAColumnTwice_failsNamingTheColumn() throws Exception
+    {
+        final Compare compare = makeFullXmlCompare("<table name='ACCOUNT'><column>ID</column>"
+                + "<column>NAME</column><column>ID</column>"
+                + "<row><value>99</value><value>Ann</value><value>7</value></row></table>");
+        compare.addQuery(makeQuery("SELECT ID, NAME, 7 AS ID FROM ACCOUNT"));
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The first ID of the file is wrong, and dbUnit does not read it.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessageStartingWith(
+                        "column ID more than once in the expected table (table=ACCOUNT)");
+    }
+
+    @Test
+    void testExecute_queryGivesTheRepeatedColumnAnAlias_comparesBothColumns() throws Exception
+    {
+        final Compare compare = makeFullXmlCompare("<table name='ACCOUNT'><column>ID</column>"
+                + "<column>NAME</column><column>ORDER_ID</column>"
+                + "<row><value>99</value><value>Ann</value><value>7</value></row></table>");
+        compare.addQuery(makeQuery("SELECT ID, NAME, 7 AS ORDER_ID FROM ACCOUNT"));
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("With two names, dbUnit reads both columns.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("value (table=ACCOUNT, row=0, col=ID) expected:<99> but was:<1>");
+    }
+
+    @Test
+    void testExecute_sortAndQueryHasAColumnTwiceWithTwoTypes_sortsByTheTypeOfTheLast()
+            throws Exception
+    {
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Abe', 'OPEN')");
+        final Compare compare = makeFullXmlCompare("<table name='ACCOUNT'><column>ID</column>"
+                + "<column>NAME</column><row><value>A2</value><value>Abe</value></row>"
+                + "<row><value>A1</value><value>Ann</value></row></table>");
+        compare.addQuery(makeQuery("SELECT ID, NAME, 'A' || ID AS ID FROM ACCOUNT"));
+        compare.setSort(true);
+
+        assertThatCode(() -> compare.execute(connection))
+                .as("dbUnit reads the value of the last ID, so its type must decide the order.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void testExecute_flatXmlFileWithTheFormatXml_failsInPlaceOfComparingNothing() throws Exception
     {
         final Compare compare = makeFullXmlCompare("<ACCOUNT ID='1' NAME='WRONG'/>");
@@ -519,6 +564,14 @@ class CompareTest
                 .hasMessage("Did not find table in source file '" + compare.getSrc()
                         + "' using format 'xml'")
                 .cause().isInstanceOf(NoSuchTableException.class).hasMessage("ACCOUNT");
+    }
+
+    private static Query makeQuery(final String sql)
+    {
+        final Query query = new Query();
+        query.setName("ACCOUNT");
+        query.setSql(sql);
+        return query;
     }
 
     private Compare makeFullXmlCompare(final String tables) throws Exception

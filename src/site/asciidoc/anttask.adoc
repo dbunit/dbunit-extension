@@ -223,6 +223,12 @@ versions ignored this, so the step could pass on wrong data.
 |sql |The sql to execute. You can use either SELECT * from Mytable or SELECT col1, col4 from MyTable |Yes
 |===
 
+Since 3.7.0, the step fails when the source has a column twice, such as the `ID` of two joined tables.
+dbUnit reads only the last of two columns with the same name, so earlier versions did not compare the
+first one. Give such a column an alias in the query, as in `SELECT A.ID, O.ID AS ORDER_ID`, and use the
+alias as its name in the source. When only the query has the column twice, the step compares only the
+last one, and does not mention the first.
+
 == Examples
 
 === Update operation with specified JDBC driver jar

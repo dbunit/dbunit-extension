@@ -246,18 +246,26 @@ public class Compare extends AbstractStep
 
     /**
      * Returns the columns of the actual table in the order of the expected table. Leaves out a
-     * column that the actual table lacks, so that the comparison reports it, and not the sort.
+     * column that the actual table lacks, so that the comparison reports it, and not the sort. Of a
+     * column that the actual table has twice, it takes the last one, as a table gives the value of
+     * that one.
      */
     private static Column[] findSortColumns(ITableMetaData expectedMetaData,
             ITableMetaData actualMetaData) throws DataSetException
     {
-        Column[] expectedColumns = expectedMetaData.getColumns();
-        String[] columnNames = new String[expectedColumns.length];
-        for (int i = 0; i < expectedColumns.length; i++)
+        Column[] actualColumns = actualMetaData.getColumns();
+        List<Column> sortColumns = new ArrayList<>();
+        for (Column expectedColumn : expectedMetaData.getColumns())
         {
-            columnNames[i] = expectedColumns[i].getColumnName();
+            String columnName = expectedColumn.getColumnName();
+            boolean isInActualTable = Columns.getColumn(columnName, actualColumns) != null;
+            if (isInActualTable)
+            {
+                int columnIndex = actualMetaData.getColumnIndex(columnName);
+                sortColumns.add(actualColumns[columnIndex]);
+            }
         }
-        return Columns.getColumns(columnNames, actualMetaData.getColumns());
+        return sortColumns.toArray(new Column[0]);
     }
 
     /** Sorts by the data types of the columns, as the two tables can write a value differently. */

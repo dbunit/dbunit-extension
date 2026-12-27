@@ -2,9 +2,12 @@ package org.dbunit.assertion;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.assertion.DbUnitAssert.ComparisonColumn;
@@ -93,36 +96,77 @@ public class DbUnitAssertBase
 
     /**
      * Builds the comparison columns to use for the assertion, pairing each expected column with
-     * its actual counterpart and resolving the correct datatype.
+     * the actual column of the same name and resolving the correct datatype.
+     * <p>
+     * The case of a column name does not matter. When the actual table has a column more than once,
+     * the last one counts, as a table gives the value of that one.
      *
      * @param expectedTableName
      *            the name of the table being compared, used for failure reporting.
      * @param expectedColumns
      *            the expected columns, providing the comparison order.
      * @param actualColumns
-     *            the actual columns, matched positionally to expectedColumns.
+     *            the actual columns, in any order.
      * @param failureHandler
      *            The {@link FailureHandler} to be used when no datatype can be
      *            determined
      * @return The columns to be used for the assertion, including the correct
      *         datatype
+     * @throws IllegalArgumentException if the actual columns lack an expected one.
      * @since 2.4
      */
     protected ComparisonColumn[] getComparisonColumns(
             final String expectedTableName, final Column[] expectedColumns,
             final Column[] actualColumns, final FailureHandler failureHandler)
     {
+        final Map<String, Column> actualColumnsByName = new HashMap<>();
+        for (final Column actualColumn : actualColumns)
+        {
+            actualColumnsByName.put(toCaseInsensitiveName(actualColumn), actualColumn);
+        }
+
         final ComparisonColumn[] result =
                 new ComparisonColumn[expectedColumns.length];
 
         for (int j = 0; j < expectedColumns.length; j++)
         {
             final Column expectedColumn = expectedColumns[j];
-            final Column actualColumn = actualColumns[j];
+            final Column actualColumn =
+                    actualColumnsByName.get(toCaseInsensitiveName(expectedColumn));
+            if (actualColumn == null)
+            {
+                throw new IllegalArgumentException("The actual columns "
+                        + Columns.getColumnNamesAsString(actualColumns) + " of the table "
+                        + expectedTableName + " lack the expected column "
+                        + expectedColumn.getColumnName() + ".");
+            }
             result[j] = new ComparisonColumn(expectedTableName, expectedColumn,
                     actualColumn, failureHandler);
         }
         return result;
+    }
+
+    private static String toCaseInsensitiveName(final Column column)
+    {
+        return column.getColumnName().toUpperCase(Locale.ENGLISH);
+    }
+
+    /**
+     * Replaces each column with the one that a table reads for its name. The sort can put that one
+     * before another column of the same name: a sharp s sorts after ss, but is equal to it in upper
+     * case.
+     */
+    private static Column[] findReadColumns(final Column[] sortedColumns,
+            final ITableMetaData metaData) throws DataSetException
+    {
+        final Column[] columns = metaData.getColumns();
+        final Column[] readColumns = new Column[sortedColumns.length];
+        for (int i = 0; i < sortedColumns.length; i++)
+        {
+            final int columnIndex = metaData.getColumnIndex(sortedColumns[i].getColumnName());
+            readColumns[i] = columns[columnIndex];
+        }
+        return readColumns;
     }
 
     /**
@@ -235,6 +279,10 @@ public class DbUnitAssertBase
 
     /**
      * Compares the columns of the two given tables, failing via the given failure handler on mismatch.
+     * <p>
+     * Since 3.7.0, this also fails when the expected table has a column more than once, without
+     * regard to case. A table gives only the value of the last column of a name, so the comparison
+     * would not look at the others.
      *
      * @param expectedColumns the expected columns.
      * @param actualColumns the actual columns.
@@ -259,6 +307,39 @@ public class DbUnitAssertBase
             log.error(error.toString());
             throw error;
         }
+
+        final Column repeatedColumn = findRepeatedColumn(expectedColumns);
+        if (repeatedColumn != null)
+        {
+            final String message = "column " + repeatedColumn.getColumnName()
+                    + " more than once in the expected table (table="
+                    + expectedMetaData.getTableName() + "): dbUnit reads only the last one."
+                    + " Remove the repeated column, or give it another name, such as an alias in"
+                    + " the query.";
+            final Error error = failureHandler.createFailure(message,
+                    Columns.getColumnNamesAsString(expectedColumns),
+                    Columns.getColumnNamesAsString(actualColumns));
+            log.error(error.toString());
+            throw error;
+        }
+    }
+
+    /**
+     * Returns the first column whose name an earlier column has too, or null when each column has a
+     * name of its own.
+     */
+    private static Column findRepeatedColumn(final Column[] columns)
+    {
+        final Set<String> names = new HashSet<>();
+        for (final Column column : columns)
+        {
+            final boolean isNewName = names.add(toCaseInsensitiveName(column));
+            if (!isNewName)
+            {
+                return column;
+            }
+        }
+        return null;
     }
 
     /**
@@ -547,9 +628,10 @@ public class DbUnitAssertBase
                 actualMetaData, validFailureHandler);
 
         // Get the datatypes to be used for comparing the sorted columns
+        final Column[] readColumns = findReadColumns(actualColumns, actualMetaData);
         final ComparisonColumn[] comparisonCols =
                 getComparisonColumns(expectedTableName, expectedColumns,
-                        actualColumns, validFailureHandler);
+                        readColumns, validFailureHandler);
 
         if (isOnlyCountingRows)
         {
