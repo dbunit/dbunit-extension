@@ -40,6 +40,10 @@ import org.slf4j.LoggerFactory;
  * bounded channel. If this iterator is abandoned before the producer reaches the end of
  * the dataset, the producer thread stays parked waiting to put its next element onto the
  * channel until the JVM exits; there is no method to cancel it early.
+ * <p>
+ * When the producer fails, this iterator still gives all rows that the producer put onto the
+ * channel before. The next read then throws a {@link DataSetException} that has the message of the
+ * error, and the error as its cause, and so does each later read.
  *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$
@@ -55,6 +59,7 @@ public class StreamingIterator implements ITableIterator
     private static final Logger logger = LoggerFactory.getLogger(StreamingIterator.class);
 
     private static final Object EOD = new Object(); // end of dataset marker
+    private static final Object FAILURE = new Object(); // the producer failed
 
     private final Takable _channel;
     private StreamingTable _activeTable;
@@ -63,7 +68,7 @@ public class StreamingIterator implements ITableIterator
     /**
      * Variable to store an exception that might occur in the asynchronous consumer
      */
-    private volatile Exception _asyncException;
+    private volatile Throwable _asyncException;
 
 	
     /**
@@ -71,8 +76,8 @@ public class StreamingIterator implements ITableIterator
      * the given source in an asynchronous way. Therefore a Thread is
      * created.
      * @param source The source of the data
-     * @throws DataSetException if the asynchronous producer thread is interrupted before
-     *         producing its first element.
+     * @throws DataSetException if the producer fails before it produces its first element, or if
+     *         other code interrupts the current thread while it waits for that element.
      */
     public StreamingIterator(IDataSetProducer source) throws DataSetException
     {
@@ -85,29 +90,38 @@ public class StreamingIterator implements ITableIterator
         thread.start();
 
         // Take first element from asynchronous handler
-        try
+        takeNext();
+    }
+
+    /** Takes the next element of the producer from the channel, and fails when the producer did. */
+    private void takeNext() throws DataSetException
+    {
+        // The producer puts nothing after a failure, so a later read must not wait for it
+        if (_taken != FAILURE)
         {
-            _taken = _channel.take();
+            _taken = takeFromChannel();
         }
-        catch (InterruptedException e)
+        if (_taken == FAILURE)
         {
-        	logger.debug("Thread '" + Thread.currentThread() + "' was interrupted");
-        	throw resolveException(e);
+            boolean isOfDataSet = _asyncException instanceof DataSetException;
+            String message = isOfDataSet ? _asyncException.getMessage() : _asyncException.toString();
+            throw new DataSetException(message, _asyncException);
         }
     }
 
-    private DataSetException resolveException(InterruptedException cause) throws DataSetException 
+    private Object takeFromChannel() throws DataSetException
     {
-    	String msg = "Current thread was interrupted (Thread=" + Thread.currentThread() + ")";
-    	if(this._asyncException != null)
-    	{
-            return new DataSetException(msg, this._asyncException);
-    	}
-    	else 
-    	{
-    		return new DataSetException(msg, cause);
-    	}
-	}
+        try
+        {
+            return _channel.take();
+        }
+        catch (InterruptedException e)
+        {
+            String message = "Current thread was interrupted (Thread=" + Thread.currentThread() + ")";
+            logger.debug(message);
+            throw new DataSetException(message, e);
+        }
+    }
 
 	////////////////////////////////////////////////////////////////////////////
     // ITableIterator interface
@@ -161,7 +175,7 @@ public class StreamingIterator implements ITableIterator
         return _activeTable;
     }
 
-	private void handleException(Exception e)
+	private void handleException(Throwable e)
 	{
 		// Is invoked when the asynchronous thread reports an exception
 		this._asyncException = e;
@@ -198,23 +212,16 @@ public class StreamingIterator implements ITableIterator
                 return false;
             }
 
-            try
+            takeNext();
+            if (!(_taken instanceof Object[]))
             {
-                _taken = _channel.take();
-                if (!(_taken instanceof Object[]))
-                {
-                    _eot = true;
-                    return false;
-                }
+                _eot = true;
+                return false;
+            }
 
-                _lastRow++;
-                _rowValues = (Object[])_taken;
-                return true;
-            }
-            catch (InterruptedException e)
-            {
-            	throw resolveException(e);
-            }
+            _lastRow++;
+            _rowValues = (Object[])_taken;
+            return true;
         }
 
         ////////////////////////////////////////////////////////////////////////
@@ -289,14 +296,12 @@ public class StreamingIterator implements ITableIterator
         private final IDataSetProducer _producer;
         private final Puttable _channel;
         private final StreamingIterator _exceptionHandler;
-        private final Thread _invokerThread;
 
         public AsynchronousConsumer(IDataSetProducer source, Puttable channel, StreamingIterator exceptionHandler)
         {
             _producer = source;
             _channel = channel;
             _exceptionHandler = exceptionHandler;
-            _invokerThread = Thread.currentThread();
         }
 
         ////////////////////////////////////////////////////////////////////////
@@ -310,15 +315,37 @@ public class StreamingIterator implements ITableIterator
             {
                 _producer.setConsumer(this);
                 _producer.produce();
+                _channel.put(EOD);
             }
-            catch (Exception e)
+            catch (Throwable e)
             {
-            	_exceptionHandler.handleException(e);
-            	// Since the invoker thread probably waits tell it that we have finished here
-            	_invokerThread.interrupt();
+                _exceptionHandler.handleException(e);
+                putFailure();
             }
             
             logger.debug("End of thread " + Thread.currentThread());
+        }
+
+        /**
+         * Tells the reader that the producer failed. Does not interrupt the thread of the reader: a
+         * JDBC driver can clear the interrupt, and the reader would then wait forever.
+         */
+        private void putFailure()
+        {
+            boolean isPut = false;
+            while (!isPut)
+            {
+                try
+                {
+                    _channel.put(FAILURE);
+                    isPut = true;
+                }
+                catch (InterruptedException e)
+                {
+                    // Try again, as the reader waits for it. This thread ends afterwards.
+                    logger.debug("Could not put the failure of the producer onto the channel", e);
+                }
+            }
         }
 
         ////////////////////////////////////////////////////////////////////////
@@ -328,18 +355,13 @@ public class StreamingIterator implements ITableIterator
         {
         }
 
+        /**
+         * Does nothing, as the producer can still fail after this event, such as for text after the
+         * end tag of an XML dataset. {@link #run()} tells the reader of the end afterwards.
+         */
         public void endDataSet() throws DataSetException
         {
             logger.debug("endDataSet() - start");
-
-            try
-            {
-                _channel.put(EOD);
-            }
-            catch (InterruptedException e)
-            {
-                throw new DataSetException("Operation was interrupted");
-            }
         }
 
         public void startTable(ITableMetaData metaData) throws DataSetException

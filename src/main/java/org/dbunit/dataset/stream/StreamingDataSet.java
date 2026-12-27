@@ -30,6 +30,13 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Dataset that consumes producer asynchronously.
+ * <p>
+ * When the producer fails, a reader first gets the rows that the producer delivered before the
+ * error, and then a {@link DataSetException} with the message of the error. An operation such as
+ * INSERT can thus leave rows in the database, unless it runs in a transaction that rolls back, as
+ * <code>DatabaseOperation.TRANSACTION</code> does after an error. Some producers read a whole
+ * table, or the whole source, before they deliver a row. A reader then gets no row of the faulty
+ * table, or none at all.
  *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$

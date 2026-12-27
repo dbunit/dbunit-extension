@@ -47,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -303,8 +304,28 @@ class OperationTest
 
         assertThatThrownBy(() -> operation.execute(connection))
                 .as("The operation reads the source in a thread that must report its end.")
-                .rootCause().hasMessage("The root element of a full XML dataset must be <dataset>,"
+                .isInstanceOf(DataSetException.class)
+                .hasMessage("Line 1: The root element of a full XML dataset must be <dataset>,"
                         + " but is <data>.");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "xml | <table name='ACCOUNT'><column>ID</column><row><value>5</value></row></table>",
+            "flat | <ACCOUNT ID='5'/>"})
+    @Timeout(10)
+    void testExecute_oneXmlSourceHasTextAfterItsEndTag_failsNamingTheLine(final String format,
+            final String table) throws Exception
+    {
+        final Path file = directory.resolve("accounts.xml");
+        final String xml = "<dataset>" + table + "</dataset>\n>>>>>>> main";
+        Files.write(file, xml.getBytes(StandardCharsets.UTF_8));
+        final Operation operation = makeOperation("INSERT", file.toFile());
+        operation.setFormat(format);
+
+        assertThatThrownBy(() -> operation.execute(connection))
+                .as("The rows after a leftover merge marker are missing, so the step must fail.")
+                .isInstanceOf(DataSetException.class).hasMessageStartingWith("Line 2: ");
     }
 
     private static Operation makeOperation(final String type, final File... sources)
