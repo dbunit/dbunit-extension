@@ -40,6 +40,11 @@ import org.slf4j.LoggerFactory;
  * {@code true} or {@code false} over as a {@link Boolean}, and an Excel dataset hands a
  * boolean cell over as one, where a flat XML dataset hands over the text.
  *
+ * <p>A number with a fraction other than zero is a {@link TypeCastException}, as dbUnit would
+ * otherwise store and compare another number than the dataset holds. A number out of the range of
+ * a {@code long} is not, as an unsigned BIGINT column of MySQL can hold it: dbUnit leaves the
+ * range of the column to the database.
+ *
  * @author gommma (gommma AT users.sourceforge.net)
  * @author Last changed by: $Author$
  * @version $Revision$ $Date$
@@ -74,13 +79,6 @@ public class BigIntegerDataType extends AbstractDataType
         if (value instanceof BigInteger)
         {
             return value;
-        } else if (value instanceof BigDecimal)
-        {
-            return ((BigDecimal) value).toBigInteger();
-        } else if (value instanceof Number)
-        {
-            final long l = ((Number) value).longValue();
-            return new BigInteger(String.valueOf(l));
         } else if (value instanceof Boolean)
         {
             final boolean flag = ((Boolean) value).booleanValue();
@@ -103,14 +101,8 @@ public class BigIntegerDataType extends AbstractDataType
             }
         }
 
-        try
-        {
-            final BigDecimal bd = new BigDecimal(value.toString());
-            return bd.toBigInteger();
-        } catch (final java.lang.NumberFormatException e)
-        {
-            throw new TypeCastException(value, this, e);
-        }
+        final WholeNumber number = WholeNumber.of(value, value.toString(), this);
+        return number.toBigInteger();
     }
 
     @Override

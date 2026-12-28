@@ -21,13 +21,24 @@
 
 package org.dbunit.operation;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.MockDatabaseConnection;
 import org.dbunit.database.statement.MockBatchStatement;
 import org.dbunit.database.statement.MockStatementFactory;
+import org.dbunit.database.statement.PreparedStatementFactory;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.CompositeTable;
 import org.dbunit.dataset.DefaultDataSet;
@@ -37,6 +48,7 @@ import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.NoSuchColumnException;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -90,6 +102,33 @@ class InsertOperationTest
         statement.verify();
         factory.verify();
         connection.verify();
+    }
+
+    @Test
+    void testExecute_withIntegerOutOfRange_throwsBeforeItInserts() throws Exception
+    {
+        final Column[] columns = {new Column("QUANTITY", DataType.INTEGER)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {"4930123456"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+
+        final PreparedStatement jdbcStatement = mock(PreparedStatement.class);
+        final Connection jdbcConnection = mock(Connection.class);
+        when(jdbcConnection.prepareStatement(anyString())).thenReturn(jdbcStatement);
+        final MockDatabaseConnection connection = new MockDatabaseConnection();
+        connection.setupDataSet(dataSet);
+        connection.setupSchema("schema");
+        connection.setupConnection(jdbcConnection);
+        connection.setupStatementFactory(new PreparedStatementFactory());
+
+        assertThatThrownBy(() -> new InsertOperation().execute(connection, dataSet))
+                .as("The insert must not store another number.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Error casting value for table 'ACCOUNT' and column 'QUANTITY'")
+                .cause().hasMessage("Unable to typecast value <4930123456> of type"
+                        + " <java.lang.String> to INTEGER: the value is out of the range of a"
+                        + " Java int, -2147483648 to 2147483647");
+        verify(jdbcStatement, never()).setInt(anyInt(), anyInt());
     }
 
     @Test

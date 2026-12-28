@@ -21,7 +21,6 @@
 
 package org.dbunit.dataset.datatype;
 
-import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -38,6 +37,10 @@ import org.slf4j.LoggerFactory;
  * or 0, as it does for the other integer types. A JSON or YAML dataset hands an unquoted
  * {@code true} or {@code false} over as a {@link Boolean}, and an Excel dataset hands a
  * boolean cell over as one, where a flat XML dataset hands over the text.
+ *
+ * <p>A number with a fraction other than zero, or one out of the range of a {@code long}, is a
+ * {@link TypeCastException}, as dbUnit would otherwise store and compare another number than
+ * the dataset holds.
  *
  * @author Manuel Laflamme
  * @version $Revision$
@@ -65,9 +68,9 @@ public class LongDataType extends AbstractDataType
             return null;
         }
 
-        if (value instanceof Number)
+        if (value instanceof Long)
         {
-            return ((Number) value).longValue();
+            return value;
         }
 
         if (value instanceof Boolean)
@@ -92,13 +95,8 @@ public class LongDataType extends AbstractDataType
             }
         }
 
-        try
-        {
-            return typeCast(new BigDecimal(value.toString()));
-        } catch (final java.lang.NumberFormatException e)
-        {
-            throw new TypeCastException(value, this, e);
-        }
+        final WholeNumber number = WholeNumber.of(value, value.toString(), this);
+        return number.toLong();
     }
 
     @Override

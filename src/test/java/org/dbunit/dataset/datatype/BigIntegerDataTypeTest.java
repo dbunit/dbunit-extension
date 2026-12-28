@@ -21,6 +21,7 @@
 package org.dbunit.dataset.datatype;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -35,10 +36,13 @@ import java.sql.Types;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -53,6 +57,9 @@ class BigIntegerDataTypeTest extends AbstractDataTypeTest
 {
     private static final String NUMBER_LARGER_THAN_LONG =
             "17446744073709551630";
+    /** The value of the double and the float that are next to Long.MAX_VALUE. */
+    private static final BigInteger TWO_TO_THE_POWER_OF_63 =
+            new BigInteger("9223372036854775808");
     private final static DataType THIS_TYPE = DataType.BIGINT;
 
     @Mock
@@ -97,18 +104,18 @@ class BigIntegerDataTypeTest extends AbstractDataTypeTest
         final Object[] values = {null, "5", Long.valueOf(1234),
                 Float.valueOf(Long.MAX_VALUE), Float.valueOf(Long.MIN_VALUE),
                 "-7500", Double.valueOf(Long.MAX_VALUE),
-                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0.666"),
-                Double.valueOf(0.666), Double.valueOf(5.49), "-99.9",
+                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0"),
+                Double.valueOf(3), "3.0", "-99.00",
                 Double.valueOf(1.5E6), new BigDecimal((double) 1234),
                 NUMBER_LARGER_THAN_LONG,
                 new BigDecimal(NUMBER_LARGER_THAN_LONG),};
 
         final BigInteger[] expected = {null, new BigInteger("5"),
-                new BigInteger("1234"), new BigInteger("" + Long.MAX_VALUE),
+                new BigInteger("1234"), TWO_TO_THE_POWER_OF_63,
                 new BigInteger("" + Long.MIN_VALUE), new BigInteger("-7500"),
-                new BigInteger("" + Long.MAX_VALUE),
+                TWO_TO_THE_POWER_OF_63,
                 new BigInteger("" + Long.MIN_VALUE), new BigInteger("0"),
-                new BigInteger("0"), new BigInteger("5"), new BigInteger("-99"),
+                new BigInteger("3"), new BigInteger("3"), new BigInteger("-99"),
                 new BigInteger("1500000"), new BigInteger("1234"),
                 new BigInteger(NUMBER_LARGER_THAN_LONG),
                 new BigInteger(NUMBER_LARGER_THAN_LONG),};
@@ -151,6 +158,44 @@ class BigIntegerDataTypeTest extends AbstractDataTypeTest
                 .as("A Boolean true is typecast to 1.").isEqualTo(BigInteger.ONE);
     }
 
+    static Stream<Object> valuesWithAFraction()
+    {
+        return Stream.of("1.9", "-99.9", "0.5", Float.valueOf("0.666"),
+                Double.valueOf(5.49), Double.valueOf(28.999999999999996),
+                new BigDecimal("1.50"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesWithAFraction")
+    void testTypeCast_withFraction_throwsTypeCastExceptionWithTheReason(final Object value)
+    {
+        assertThatThrownBy(() -> THIS_TYPE.typeCast(value))
+                .as("The cast must not drop the fraction.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <" + value + "> of type <"
+                        + value.getClass().getName() + "> to " + THIS_TYPE
+                        + ": the value has a fraction");
+    }
+
+    static Stream<Object> valuesThatAreNoNumbers()
+    {
+        return Stream.of(Double.NaN, Double.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, "NaN");
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesThatAreNoNumbers")
+    void testTypeCast_withNoNumber_throwsTypeCastException(final Object value)
+    {
+        assertThatThrownBy(() -> THIS_TYPE.typeCast(value))
+                .as("The cast must not turn a value that is no number into 0.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <" + value + "> of type <"
+                        + value.getClass().getName() + "> to " + THIS_TYPE
+                        + ": the value is not a number")
+                .hasCauseInstanceOf(NumberFormatException.class);
+    }
+
     @Override
     @Test
     public void testTypeCastInvalid_withIncompatibleInput_throwsTypeCastException() throws Exception
@@ -172,13 +217,13 @@ class BigIntegerDataTypeTest extends AbstractDataTypeTest
         final Object[] values1 = {null, "5", Long.valueOf(1234),
                 Float.valueOf(Long.MAX_VALUE), Float.valueOf(Long.MIN_VALUE),
                 "-7500", Double.valueOf(Long.MAX_VALUE),
-                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0.666"),
-                Double.valueOf(0.666), Double.valueOf(5.49), "-99.9",
+                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0"),
+                Double.valueOf(0), Double.valueOf(5), "-99.0",
                 Double.valueOf(1.5E6), new BigDecimal((double) 1234),};
 
         final Object[] values2 = {null, Long.valueOf(5), Long.valueOf(1234),
-                Long.valueOf(Long.MAX_VALUE), Long.valueOf(Long.MIN_VALUE),
-                Long.valueOf(-7500), Long.valueOf(Long.MAX_VALUE),
+                TWO_TO_THE_POWER_OF_63, Long.valueOf(Long.MIN_VALUE),
+                Long.valueOf(-7500), TWO_TO_THE_POWER_OF_63,
                 Long.valueOf(Long.MIN_VALUE), Long.valueOf(0), Long.valueOf(0),
                 Long.valueOf(5), Long.valueOf(-99), Long.valueOf(1500000),
                 Long.valueOf(1234),};

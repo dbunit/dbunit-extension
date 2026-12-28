@@ -32,6 +32,12 @@ separator, such as `+#,##0.00+`, a number is read rounded when it is too small t
 separator, so `12.3456` is read as `12.35`, and else as the value that the cell holds, so
 `1234.5678` is read as `1234.5678`.
 
+A cell can hold more digits than it shows: after a paste of a calculated value, a cell with the
+format `General` that shows `29` can hold `28.999999999999996`. The same goes for the other formats
+with which dbUnit reads the value that the cell holds. In an integer column, such a value is a
+`TypeCastException`, as link:values.html#boolean[Dataset Values] says. Round the value in the cell,
+or give the cell the format `0`.
+
 An Excel cell holds a number as a `double`, and dbUnit writes a date or a timestamp as a
 number of milliseconds, so an Excel dataset keeps 15 to 17 significant digits of a number and a
 timestamp to the millisecond. A `NUMERIC` or `DECIMAL` value of more than 15 digits, a `BIGINT`

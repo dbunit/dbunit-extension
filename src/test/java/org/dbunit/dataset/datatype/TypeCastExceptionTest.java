@@ -22,6 +22,8 @@ package org.dbunit.dataset.datatype;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ObjectStreamClass;
+
 import org.junit.jupiter.api.Test;
 
 /**
@@ -31,6 +33,16 @@ import org.junit.jupiter.api.Test;
  */
 class TypeCastExceptionTest
 {
+
+    @Test
+    void testSerialVersionUid_ofTheClass_isThatOfEarlierReleases()
+    {
+        final ObjectStreamClass serializedForm = ObjectStreamClass.lookup(TypeCastException.class);
+
+        assertThat(serializedForm.getSerialVersionUID())
+                .as("An exception that an earlier release serialized must stay readable.")
+                .isEqualTo(2096268817294602950L);
+    }
 
     @Test
     void testCreationWithNullValue_withNullValue_setsNullInMessage()

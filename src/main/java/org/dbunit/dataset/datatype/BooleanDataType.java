@@ -32,6 +32,9 @@ import org.slf4j.LoggerFactory;
 /**
  * {@link DataType} mapping the SQL BOOLEAN type to {@link Boolean}.
  *
+ * <p>The number 0, or its text, becomes {@code false}, and any other whole number {@code true}. A
+ * number with a fraction other than zero is a {@link TypeCastException}.
+ *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$
  * @version $Revision$ $Date$
@@ -74,14 +77,7 @@ public class BooleanDataType extends AbstractDataType
 
         if (value instanceof Number)
         {
-            final Number number = (Number) value;
-            if (number.intValue() == 0)
-            {
-                return Boolean.FALSE;
-            } else
-            {
-                return Boolean.TRUE;
-            }
+            return toBoolean(value, value.toString());
         }
 
         if (value instanceof String)
@@ -92,13 +88,19 @@ public class BooleanDataType extends AbstractDataType
                     || "false".equalsIgnoreCase(string))
             {
                 return Boolean.valueOf(string);
-            } else
-            {
-                return typeCast(DataType.INTEGER.typeCast(string));
             }
+
+            final String number = string.trim();
+            return number.isEmpty() ? null : toBoolean(value, number);
         }
 
         throw new TypeCastException(value, this);
+    }
+
+    private Boolean toBoolean(final Object value, final String text) throws TypeCastException
+    {
+        final WholeNumber number = WholeNumber.of(value, text, this);
+        return !number.isZero();
     }
 
     @Override

@@ -30,6 +30,7 @@ import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.dbunit.dataset.DataSetBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -156,6 +157,25 @@ class DbUnitAssertTest
                 .build();
 
         assertion.assertEquals(expected.getTable("T"), actual.getTable("T"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"4930123456, 635156160", "1.9, 1"})
+    void testAssertEquals_expectedValueDoesNotFitTheIntegerColumn_failsNamingTheValue(
+            final String expectedValue, final int actualValue) throws Exception
+    {
+        final Column[] expectedColumns = {new Column("QUANTITY", DataType.UNKNOWN)};
+        final DefaultTable expected = new DefaultTable("ACCOUNT", expectedColumns);
+        expected.addRow(new Object[] {expectedValue});
+        final Column[] actualColumns = {new Column("QUANTITY", DataType.INTEGER)};
+        final DefaultTable actual = new DefaultTable("ACCOUNT", actualColumns);
+        actual.addRow(new Object[] {actualValue});
+
+        assertThatThrownBy(() -> new DbUnitAssert().assertEquals(expected, actual))
+                .as("The table does not hold the expected number.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessageStartingWith("Could not compare the values (table=ACCOUNT, row=0,"
+                        + " col=QUANTITY): Unable to typecast value <" + expectedValue + ">");
     }
 
     @Test

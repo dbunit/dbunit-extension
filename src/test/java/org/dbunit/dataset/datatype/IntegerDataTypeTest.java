@@ -21,18 +21,24 @@
 package org.dbunit.dataset.datatype;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.lenient;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -105,15 +111,17 @@ class IntegerDataTypeTest extends AbstractDataTypeTest
         final Object[] values = {null, "5", Long.valueOf(Integer.MAX_VALUE - 1),
                 Double.valueOf(Integer.MIN_VALUE + 1), "-7500",
                 Long.valueOf(Integer.MAX_VALUE),
-                Double.valueOf(Integer.MIN_VALUE), Float.valueOf("0.666"),
-                Double.valueOf(0.666), Double.valueOf(5.49), "-99.9",
-                Double.valueOf(1.5E2), new BigDecimal((double) 1234),};
+                Double.valueOf(Integer.MIN_VALUE), Float.valueOf("0"),
+                Double.valueOf(3), "3.0", "1e3", "-99.00",
+                Double.valueOf(1.5E2), new BigDecimal((double) 1234),
+                "2147483647", "-2147483648", new BigDecimal("2147483647.0"),
+                BigInteger.TEN, new AtomicLong(7), " 5 ",};
 
         final Integer[] expected = {null, 5, Integer.MAX_VALUE - 1,
                 Integer.MIN_VALUE + 1, -7500, Integer.MAX_VALUE,
-                Integer.MIN_VALUE, 0, 0, 5, -99, 150, 1234,
-
-        };
+                Integer.MIN_VALUE, 0, 3, 3, 1000, -99, 150, 1234,
+                Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, 10, 7,
+                5,};
 
         assertThat(expected).as("actual vs expected count")
                 .hasSameSizeAs(values);
@@ -186,6 +194,72 @@ class IntegerDataTypeTest extends AbstractDataTypeTest
         }
     }
 
+    static Stream<Object> valuesWithAFraction()
+    {
+        return Stream.of("1.9", "-99.9", "0.5", Float.valueOf("0.666"),
+                Double.valueOf(5.49), Double.valueOf(28.999999999999996),
+                new BigDecimal("1.50"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesWithAFraction")
+    void testTypeCast_withFraction_throwsTypeCastExceptionWithTheReason(final Object value)
+    {
+        for (final DataType type : TYPES)
+        {
+            assertThatThrownBy(() -> type.typeCast(value))
+                    .as("The cast must not drop the fraction.")
+                    .isInstanceOf(TypeCastException.class)
+                    .hasMessage("Unable to typecast value <" + value + "> of type <"
+                            + value.getClass().getName() + "> to " + type
+                            + ": the value has a fraction");
+        }
+    }
+
+    static Stream<Object> valuesOutOfRange()
+    {
+        return Stream.of("4930123456", Long.valueOf(4930123456L), "2147483648",
+                "-2147483649", Double.valueOf(1E10),
+                new BigInteger("18446744073709551616"), "1e1000000000");
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesOutOfRange")
+    void testTypeCast_withValueOutOfRange_throwsTypeCastExceptionWithTheReason(final Object value)
+    {
+        for (final DataType type : TYPES)
+        {
+            assertThatThrownBy(() -> type.typeCast(value))
+                    .as("The cast must not turn the value into another number.")
+                    .isInstanceOf(TypeCastException.class)
+                    .hasMessage("Unable to typecast value <" + value + "> of type <"
+                            + value.getClass().getName() + "> to " + type
+                            + ": the value is out of the range of a Java int, -2147483648 to 2147483647");
+        }
+    }
+
+    static Stream<Object> valuesThatAreNoNumbers()
+    {
+        return Stream.of(Double.NaN, Double.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, "NaN");
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesThatAreNoNumbers")
+    void testTypeCast_withNoNumber_throwsTypeCastException(final Object value)
+    {
+        for (final DataType type : TYPES)
+        {
+            assertThatThrownBy(() -> type.typeCast(value))
+                    .as("The cast must not turn a value that is no number into 0.")
+                    .isInstanceOf(TypeCastException.class)
+                    .hasMessage("Unable to typecast value <" + value + "> of type <"
+                            + value.getClass().getName() + "> to " + type
+                            + ": the value is not a number")
+                    .hasCauseInstanceOf(NumberFormatException.class);
+        }
+    }
+
     @Override
     @Test
     public void testTypeCastInvalid_withIncompatibleInput_throwsTypeCastException() throws Exception
@@ -215,8 +289,8 @@ class IntegerDataTypeTest extends AbstractDataTypeTest
                 Long.valueOf(Integer.MAX_VALUE - 1),
                 Double.valueOf(Integer.MIN_VALUE + 1), "-7500",
                 Long.valueOf(Integer.MAX_VALUE),
-                Double.valueOf(Integer.MIN_VALUE), Float.valueOf("0.666"),
-                Double.valueOf(0.666), Double.valueOf(5.49), "-99.9",
+                Double.valueOf(Integer.MIN_VALUE), Float.valueOf("0"),
+                Double.valueOf(0), Double.valueOf(5), "-99.0",
                 Double.valueOf(1.5E2), new BigDecimal((double) 1234),};
 
         final Object[] values2 = {null, Integer.valueOf(5),
@@ -271,10 +345,9 @@ class IntegerDataTypeTest extends AbstractDataTypeTest
     @Test
     public void testCompareDifferent_withDifferentValues_returnsNonZero() throws Exception
     {
-        final Object[] less = {null, "-7500", Double.valueOf(Float.MIN_VALUE),};
+        final Object[] less = {null, "-7500", Double.valueOf(0),};
 
-        final Object[] greater =
-                {"0", "5.555", Float.valueOf(Float.MAX_VALUE),};
+        final Object[] greater = {"0", "5", Float.valueOf(5),};
 
         assertThat(greater).as("values count").hasSameSizeAs(less);
 

@@ -22,16 +22,20 @@
 package org.dbunit.dataset.datatype;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.lenient;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.stream.Stream;
 
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -82,15 +86,16 @@ public class LongDataTypeTest extends AbstractDataTypeTest
     public void testTypeCast_withCompatibleInput_returnsExpectedValue() throws Exception
     {
         final Object[] values = {null, "5", Long.valueOf(1234),
-                Float.valueOf(Long.MAX_VALUE), Float.valueOf(Long.MIN_VALUE),
-                "-7500", Double.valueOf(Long.MAX_VALUE),
-                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0.666"),
-                Double.valueOf(0.666), Double.valueOf(5.49), "-99.9",
-                Double.valueOf(1.5E6), new BigDecimal((double) 1234),};
+                "9223372036854775807", Float.valueOf(Long.MIN_VALUE),
+                "-7500", new BigDecimal("9223372036854775807.0"),
+                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0"),
+                Double.valueOf(3), "3.0", "-99.00",
+                Double.valueOf(1.5E6), new BigDecimal((double) 1234),
+                Integer.valueOf(8),};
 
         final Long[] expected = {null, 5L, 1234L, Long.MAX_VALUE,
-                Long.MIN_VALUE, -7500L, Long.MAX_VALUE, Long.MIN_VALUE, 0L, 0L,
-                5L, -99L, 1500000L, 1234L,};
+                Long.MIN_VALUE, -7500L, Long.MAX_VALUE, Long.MIN_VALUE, 0L, 3L,
+                3L, -99L, 1500000L, 1234L, 8L,};
 
         assertThat(expected).as("actual vs expected count")
                 .hasSameSizeAs(values);
@@ -131,6 +136,63 @@ public class LongDataTypeTest extends AbstractDataTypeTest
                 .as("A Boolean true is typecast to 1.").isEqualTo(1L);
     }
 
+    static Stream<Object> valuesWithAFraction()
+    {
+        return Stream.of("1.9", "-99.9", "0.5", Float.valueOf("0.666"),
+                Double.valueOf(5.49), Double.valueOf(28.999999999999996),
+                new BigDecimal("1.50"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesWithAFraction")
+    void testTypeCast_withFraction_throwsTypeCastExceptionWithTheReason(final Object value)
+    {
+        assertThatThrownBy(() -> THIS_TYPE.typeCast(value))
+                .as("The cast must not drop the fraction.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <" + value + "> of type <"
+                        + value.getClass().getName() + "> to " + THIS_TYPE
+                        + ": the value has a fraction");
+    }
+
+    static Stream<Object> valuesOutOfRange()
+    {
+        return Stream.of("9223372036854775808", "-9223372036854775809",
+                Float.valueOf(Long.MAX_VALUE), Double.valueOf(Long.MAX_VALUE),
+                Double.valueOf(1E30), new BigDecimal("1e30"), "1e1000000000");
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesOutOfRange")
+    void testTypeCast_withValueOutOfRange_throwsTypeCastExceptionWithTheReason(final Object value)
+    {
+        assertThatThrownBy(() -> THIS_TYPE.typeCast(value))
+                .as("The cast must not turn the value into another number.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <" + value + "> of type <"
+                        + value.getClass().getName() + "> to " + THIS_TYPE
+                        + ": the value is out of the range of a Java long, -9223372036854775808 to 9223372036854775807");
+    }
+
+    static Stream<Object> valuesThatAreNoNumbers()
+    {
+        return Stream.of(Double.NaN, Double.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, "NaN");
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesThatAreNoNumbers")
+    void testTypeCast_withNoNumber_throwsTypeCastException(final Object value)
+    {
+        assertThatThrownBy(() -> THIS_TYPE.typeCast(value))
+                .as("The cast must not turn a value that is no number into 0.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <" + value + "> of type <"
+                        + value.getClass().getName() + "> to " + THIS_TYPE
+                        + ": the value is not a number")
+                .hasCauseInstanceOf(NumberFormatException.class);
+    }
+
     @Override
     @Test
     public void testTypeCastInvalid_withIncompatibleInput_throwsTypeCastException() throws Exception
@@ -151,10 +213,10 @@ public class LongDataTypeTest extends AbstractDataTypeTest
     public void testCompareEquals_withEqualValues_returnsZero() throws Exception
     {
         final Object[] values1 = {null, "5", Long.valueOf(1234),
-                Float.valueOf(Long.MAX_VALUE), Float.valueOf(Long.MIN_VALUE),
-                "-7500", Double.valueOf(Long.MAX_VALUE),
-                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0.666"),
-                Double.valueOf(0.666), Double.valueOf(5.49), "-99.9",
+                "9223372036854775807", Float.valueOf(Long.MIN_VALUE),
+                "-7500", new BigDecimal(Long.MAX_VALUE),
+                Double.valueOf(Long.MIN_VALUE), Float.valueOf("0"),
+                Double.valueOf(0), Double.valueOf(5), "-99.0",
                 Double.valueOf(1.5E6), new BigDecimal((double) 1234),};
 
         final Object[] values2 = {null, Long.valueOf(5), Long.valueOf(1234),
