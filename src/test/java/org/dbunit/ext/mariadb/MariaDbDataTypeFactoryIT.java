@@ -178,4 +178,24 @@ class MariaDbDataTypeFactoryIT
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("expected:<5> but was:<3>");
     }
+
+    @Test
+    void testTinyInt1_withBlankText_storesNull() throws Exception
+    {
+        final String xml = "<dataset><" + tinyInt1Table + " ID=\"1\" STARS=\"\"/><"
+                + tinyInt1Table + " ID=\"2\" STARS=\" \"/></dataset>";
+        final IDataSet dataSet = new FlatXmlDataSetBuilder().build(new StringReader(xml));
+
+        DatabaseOperation.REFRESH.execute(_connection, dataSet);
+
+        try (Statement statement = _connection.getConnection().createStatement();
+                ResultSet resultSet = statement.executeQuery(
+                        "SELECT COUNT(*) FROM " + tinyInt1Table + " WHERE STARS IS NULL"))
+        {
+            resultSet.next();
+            assertThat(resultSet.getInt(1))
+                    .as("The column must hold a null for an empty text and for a blank one.")
+                    .isEqualTo(2);
+        }
+    }
 }

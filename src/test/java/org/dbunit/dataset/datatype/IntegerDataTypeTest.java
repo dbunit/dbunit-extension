@@ -28,6 +28,7 @@ import static org.mockito.Mockito.lenient;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -191,6 +193,21 @@ class IntegerDataTypeTest extends AbstractDataTypeTest
             assertThat(type.typeCast(Boolean.TRUE))
                     .as("A Boolean true is typecast to 1 by " + type + ".")
                     .isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    void testSetSqlValue_withBlankText_setsNull(final String value) throws Exception
+    {
+        for (final DataType type : TYPES)
+        {
+            final PreparedStatement statement = Mockito.mock(PreparedStatement.class);
+
+            type.setSqlValue(value, 1, statement);
+
+            Mockito.verify(statement).setNull(1, type.getSqlType());
+            Mockito.verifyNoMoreInteractions(statement);
         }
     }
 

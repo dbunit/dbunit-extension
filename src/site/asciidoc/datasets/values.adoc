@@ -100,8 +100,10 @@ In a link:yaml.html[YAML] dataset, write the placeholder in quotes, as
 A missing value is null (previous section). An explicitly empty string —
 `COL=""` in Flat XML — is different: by default dbUnit rejects it on
 `INSERT`, `UPDATE`, and `CLEAN_INSERT`, and in a key column on `DELETE`, which binds only the
-key columns, rather than treating it as null or as an empty string. `REFRESH` does not check
-and stores the empty string.
+key columns, rather than treating it as null or as an empty string. `REFRESH` does not check:
+it stores the empty string in a text column, zero bytes in a binary column, and a null in a
+`TINYINT`, `SMALLINT`, `INTEGER`, or boolean column, and it fails for the other number columns and
+for a date or time column.
 
 ----
 table.column=TEST_TABLE.COL0 value is empty but must contain a value (to disable this feature check, set DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS to true)
@@ -110,12 +112,15 @@ table.column=TEST_TABLE.COL0 value is empty but must contain a value (to disable
 The check (`AbstractBatchOperation`) fires only for a genuinely empty string
 (`""`), not for null or a missing attribute. Set the
 link:../properties.html#allowemptyfields[`FEATURE_ALLOW_EMPTY_FIELDS`] feature
-to `true` to let empty strings through to the database:
+to `true` to turn the check off:
 
 [source,java]
 ----
 config.setProperty(DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS, true);
 ----
+
+With the default `PreparedStatementFactory`, the other operations then treat an
+empty string as `REFRESH` does.
 
 [#binary]
 == Binary, BLOB, and CLOB
@@ -344,7 +349,7 @@ link:excel.html[Excel] dataset arrive as. Otherwise they parse the value as a wh
 `3.0` and `1e3` are one, and `1.9` is a `TypeCastException`. So is a number that a Java `int`
 cannot hold, such as `4930123456`, in a `TINYINT`, `SMALLINT`, or `INTEGER` column. dbUnit leaves
 the smaller range of a `TINYINT` or `SMALLINT` column, and the range of a `BIGINT` column, to the
-database.
+database. In a `TINYINT`, `SMALLINT`, `INTEGER`, or boolean column, a blank text is a null.
 
 Before 3.7.0, dbUnit changed such a number into another one without an error: in an `INTEGER`
 column, `1.9` became `1`, and `4930123456` became `635156160`. In a boolean column, `0.5` became
