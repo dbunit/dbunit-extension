@@ -33,7 +33,8 @@ import org.slf4j.LoggerFactory;
  * {@link DataType} mapping the SQL BOOLEAN type to {@link Boolean}.
  *
  * <p>The number 0, or its text, becomes {@code false}, and any other whole number {@code true}. A
- * number with a fraction other than zero is a {@link TypeCastException}.
+ * number with a fraction other than zero is a {@link TypeCastException}. An empty or blank text
+ * becomes null.
  *
  * @author Manuel Laflamme
  * @author Last changed by: $Author$

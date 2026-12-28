@@ -35,7 +35,7 @@ import org.slf4j.LoggerFactory;
  * <p>A {@link Boolean}, or the text {@code true} or {@code false} in any case, becomes 1
  * or 0. A JSON or YAML dataset hands an unquoted {@code true} or {@code false} over as a
  * {@link Boolean}, and an Excel dataset hands a boolean cell over as one, where a flat XML
- * dataset hands over the text.
+ * dataset hands over the text. An empty or blank text becomes null.
  *
  * <p>A number with a fraction other than zero, or one out of the range of an {@code int}, is a
  * {@link TypeCastException}, as dbUnit would otherwise store and compare another number than
@@ -130,6 +130,13 @@ public class IntegerDataType extends AbstractDataType
                     value, column, statement);
         }
 
-        statement.setInt(column, (Integer) typeCast(value));
+        final Integer castValue = (Integer) typeCast(value);
+        if (castValue == null)
+        {
+            statement.setNull(column, getSqlType());
+        } else
+        {
+            statement.setInt(column, castValue);
+        }
     }
 }
