@@ -89,6 +89,11 @@ public class MySqlDataTypeFactory extends DefaultDataTypeFactory
         {
             return DataType.TINYINT;
         }
+        // BOOLEAN is another name for TINYINT(1), which can hold more than 0 and 1
+        else if (sqlType == Types.BOOLEAN)
+        {
+            return DataType.TINYINT;
+        }
 
         // Special handling for "TINYINT UNSIGNED"
         if(SQL_TYPE_NAME_TINYINT_UNSIGNED.equalsIgnoreCase(sqlTypeName)){

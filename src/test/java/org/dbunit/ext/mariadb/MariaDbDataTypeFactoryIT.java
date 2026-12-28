@@ -21,11 +21,14 @@
 package org.dbunit.ext.mariadb;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.StringReader;
+import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Objects;
 
+import org.dbunit.Assertion;
 import org.dbunit.DatabaseEnvironment;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
@@ -45,8 +48,9 @@ import org.xml.sax.InputSource;
 
 /**
  * Proves {@link MariaDbDataTypeFactory} handles MariaDB's native
- * {@code UUID}/{@code INET4}/{@code INET6} column types end-to-end through a
- * live connection, not just in isolated {@code createDataType()} unit tests.
+ * {@code UUID}/{@code INET4}/{@code INET6} column types and its
+ * {@code TINYINT(1)} columns end-to-end through a live connection, not just in
+ * isolated {@code createDataType()} unit tests.
  *
  * @author Jeff Jensen
  * @since 3.5.0
@@ -56,6 +60,7 @@ class MariaDbDataTypeFactoryIT
 {
     private IDatabaseConnection _connection;
     private final String testTable = "MARIADB_TYPE_DIVERGENCE_TABLE";
+    private final String tinyInt1Table = "MARIADB_TINYINT1_TABLE";
     // @formatter:off
     private static final String xmlData = "<?xml version=\"1.0\"?>" +
             "<dataset>" +
@@ -75,6 +80,9 @@ class MariaDbDataTypeFactoryIT
         stat.execute("CREATE TABLE " + testTable
                 + "(ID INT NOT NULL PRIMARY KEY, "
                 + "UUID_COL UUID, INET4_COL INET4, INET6_COL INET6);");
+        stat.execute("DROP TABLE IF EXISTS " + tinyInt1Table + ";");
+        stat.execute("CREATE TABLE " + tinyInt1Table
+                + "(ID INT NOT NULL PRIMARY KEY, STARS TINYINT(1));");
         stat.close();
         _connection.close();
         _connection = DatabaseEnvironment.getInstance().getConnection();
@@ -94,6 +102,7 @@ class MariaDbDataTypeFactoryIT
             final Statement stat =
                     _connection.getConnection().createStatement();
             stat.execute("DROP TABLE IF EXISTS " + testTable + ";");
+            stat.execute("DROP TABLE IF EXISTS " + tinyInt1Table + ";");
             _connection.close();
 
             _connection = null;
@@ -138,5 +147,35 @@ class MariaDbDataTypeFactoryIT
                 .isEqualTo("192.168.1.1");
         assertThat(actualTable.getValue(0, "INET6_COL")).as("inet6 column value.")
                 .isEqualTo("::1");
+    }
+
+    @Test
+    void testTinyInt1_withNumberOtherThanZeroAndOne_storesAndComparesTheNumber()
+            throws Exception
+    {
+        final String xml = "<dataset><" + tinyInt1Table + " ID=\"1\" STARS=\"5\"/></dataset>";
+        final IDataSet dataSet = new FlatXmlDataSetBuilder().build(new StringReader(xml));
+        final ITable expectedTable = dataSet.getTable(tinyInt1Table);
+
+        DatabaseOperation.CLEAN_INSERT.execute(_connection, dataSet);
+
+        try (Statement statement = _connection.getConnection().createStatement())
+        {
+            // the sum is a number for every setting of the driver
+            try (ResultSet resultSet = statement
+                    .executeQuery("SELECT SUM(STARS) FROM " + tinyInt1Table))
+            {
+                resultSet.next();
+                assertThat(resultSet.getInt(1))
+                        .as("The column must hold the number of the dataset.").isEqualTo(5);
+            }
+            statement.executeUpdate("UPDATE " + tinyInt1Table + " SET STARS = 3");
+        }
+
+        final ITable actualTable = _connection.createTable(tinyInt1Table);
+        assertThatThrownBy(() -> Assertion.assertEquals(expectedTable, actualTable))
+                .as("The comparison must fail, as the column holds another number.")
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("expected:<5> but was:<3>");
     }
 }

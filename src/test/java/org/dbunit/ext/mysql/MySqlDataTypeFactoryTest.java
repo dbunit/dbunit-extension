@@ -43,6 +43,21 @@ public class MySqlDataTypeFactoryTest extends AbstractDataTypeFactoryTest
         return new MySqlDataTypeFactory();
     }
 
+    @Override
+    protected DataType getExpectedDataType(final DataType standardType)
+    {
+        return standardType == DataType.BOOLEAN ? DataType.TINYINT : standardType;
+    }
+
+    @Test
+    void testCreateDataType_withBooleanSqlType_returnsTinyintDataType() throws Exception
+    {
+        final DataType actual = createFactory().createDataType(Types.BOOLEAN, "BOOLEAN");
+
+        assertThat(actual).as("A TINYINT(1) column holds more than 0 and 1.")
+                .isSameAs(DataType.TINYINT);
+    }
+
     @Test
     void testCreateLongtextDataType_withLongtextTypeName_returnsClobDataType() throws Exception
     {

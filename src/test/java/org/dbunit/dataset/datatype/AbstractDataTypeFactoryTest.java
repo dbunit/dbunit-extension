@@ -39,10 +39,21 @@ public abstract class AbstractDataTypeFactoryTest
         return new DefaultDataTypeFactory();
     }
 
+    /**
+     * Returns the data type that the factory gives for a standard type.
+     *
+     * @param standardType The standard type.
+     * @return The standard type, unless a factory has another one for it.
+     */
+    protected DataType getExpectedDataType(final DataType standardType)
+    {
+        return standardType;
+    }
+
     @Test
     void testCreateDataType_withStandardTypes_returnsExpectedDataTypes() throws Exception
     {
-        final DataType[] expectedTypes = new DataType[] {DataType.UNKNOWN,
+        final DataType[] standardTypes = new DataType[] {DataType.UNKNOWN,
                 DataType.CHAR, DataType.VARCHAR, DataType.LONGVARCHAR,
                 // DataType.CLOB,
                 DataType.NUMERIC, DataType.DECIMAL, DataType.BOOLEAN,
@@ -55,12 +66,14 @@ public abstract class AbstractDataTypeFactoryTest
         };
 
         final IDataTypeFactory factory = createFactory();
-        for (int i = 0; i < expectedTypes.length; i++)
+        for (int i = 0; i < standardTypes.length; i++)
         {
-            final DataType expected = expectedTypes[i];
-            final DataType actual = factory
-                    .createDataType(expected.getSqlType(), expected.toString());
-            assertThat(actual).as("type").isSameAs(expected);
+            final DataType standardType = standardTypes[i];
+            final DataType expected = getExpectedDataType(standardType);
+            final DataType actual = factory.createDataType(
+                    standardType.getSqlType(), standardType.toString());
+            assertThat(actual).as("The data type for " + standardType + ".")
+                    .isSameAs(expected);
         }
     }
 

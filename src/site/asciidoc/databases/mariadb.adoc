@@ -29,6 +29,17 @@ Register it via `DatabaseConfig.PROPERTY_DATATYPE_FACTORY` — see
 link:../properties.html#typefactory[Properties] and
 link:../connections.html[Connections & Configuration].
 
+In MariaDB, `BOOLEAN` is another name for `TINYINT(1)`, and such a column can hold
+more than 0 and 1. MariaDB Connector/J reports it as `BOOLEAN`, and the factory maps
+it to `TINYINT`: a `5` in the dataset is a `5` in the table, and a verification of
+`5` against `3` fails. A dataset can still have `true` and `false` in such a column,
+for `1` and `0`. An export writes the number.
+
+Before 3.7.0, the factory mapped the column to a boolean, so dbUnit stored `1` for
+`5`, and a verification of `5` against `3` passed. An export wrote `true` and `false`.
+When a test declares such a column in code, give it `DataType.TINYINT`, as
+`DataType.BOOLEAN` no longer matches the column of the table.
+
 == IMetadataHandler
 
 There is no MariaDB-specific `IMetadataHandler` — register MySQL's
