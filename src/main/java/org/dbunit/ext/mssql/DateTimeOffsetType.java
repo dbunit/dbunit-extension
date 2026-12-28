@@ -26,7 +26,9 @@ import java.sql.SQLException;
 import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAccessor;
 
 import org.dbunit.dataset.ITable;
@@ -46,7 +48,9 @@ public class DateTimeOffsetType extends AbstractDataType
 
     /** @see <a href="https://docs.microsoft.com/en-us/sql/t-sql/data-types/datetimeoffset-transact-sql?view=sql-server-2017">datetimeoffset-transact-sql</a> */
     private static final DateTimeFormatter SQL_SERVER_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss[.n] xxx");
+            new DateTimeFormatterBuilder().appendPattern("yyyy-MM-dd HH:mm:ss")
+                    .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true).appendPattern(" xxx")
+                    .toFormatter();
 
     /**
      * Default constructor.

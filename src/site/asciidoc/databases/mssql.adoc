@@ -39,8 +39,10 @@ maps SQL Server's `uniqueidentifier` column type to `java.util.UUID`.
 === DateTimeOffsetType
 
 link:../apidocs/org/dbunit/ext/mssql/DateTimeOffsetType.html[DateTimeOffsetType]
-(since 2.7.0) maps `datetimeoffset` to `java.time.OffsetDateTime`, parsing
-SQL Server's `yyyy-MM-dd HH:mm:ss[.n] xxx` wire format.
+(since 2.7.0) maps `datetimeoffset` to `java.time.OffsetDateTime`, and reads a
+text in the format that SQL Server prints, such as
+`2026-01-02 03:04:05.5000000 +01:00`, or in the ISO 8601 format, such as
+`2026-01-02T03:04:05.5+01:00`.
 
 === InsertIdentityOperation
 
