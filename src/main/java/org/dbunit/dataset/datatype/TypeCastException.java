@@ -29,6 +29,9 @@ package org.dbunit.dataset.datatype;
  */
 public class TypeCastException extends DataTypeException
 {
+    /** The value that Java computed for the releases before 3.7.0. */
+    private static final long serialVersionUID = 2096268817294602950L;
+
     // public TypeCastException()
     // {
     // super();
@@ -81,6 +84,33 @@ public class TypeCastException extends DataTypeException
     public TypeCastException(Object value, DataType dataType, Throwable e)
     {
         super(buildMessage(value, dataType), e);
+    }
+
+    /**
+     * Constructs a <code>TypeCastException</code> for the given value and target data type, with
+     * the reason for the refusal.
+     *
+     * @param value The value that dbUnit could not cast.
+     * @param dataType The target data type.
+     * @param reason Why the data type refuses the value.
+     */
+    TypeCastException(Object value, DataType dataType, String reason)
+    {
+        super(buildMessage(value, dataType) + ": " + reason);
+    }
+
+    /**
+     * Constructs a <code>TypeCastException</code> for the given value and target data type, with
+     * the reason for the refusal and its cause.
+     *
+     * @param value The value that dbUnit could not cast.
+     * @param dataType The target data type.
+     * @param reason Why the data type refuses the value.
+     * @param e The cause.
+     */
+    TypeCastException(Object value, DataType dataType, String reason, Throwable e)
+    {
+        super(buildMessage(value, dataType) + ": " + reason, e);
     }
 
     private static String buildMessage(Object value, DataType dataType)

@@ -373,7 +373,8 @@ public class SortedTableTest extends AbstractTableTest
                         + " order.")
                 .isExactlyInstanceOf(TypeCastException.class)
                 .hasMessage("Could not sort the rows (table=ACCOUNT, col=ID): Unable to typecast"
-                        + " value <1O> of type <java.lang.String> to BIGINT")
+                        + " value <1O> of type <java.lang.String> to BIGINT:"
+                        + " the value is not a number")
                 .hasCauseInstanceOf(TypeCastException.class);
     }
 
@@ -412,7 +413,8 @@ public class SortedTableTest extends AbstractTableTest
                         + " column holds the value that it cannot compare.")
                 .isExactlyInstanceOf(TypeCastException.class)
                 .hasMessage("Could not sort the rows (table=ACCOUNT, col=ID): Unable to typecast"
-                        + " value <1O> of type <java.lang.String> to BIGINT")
+                        + " value <1O> of type <java.lang.String> to BIGINT:"
+                        + " the value is not a number")
                 .hasCauseInstanceOf(TypeCastException.class);
     }
 

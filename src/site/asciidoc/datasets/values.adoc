@@ -332,15 +332,24 @@ characters of `uuid'...'` as text bytes.
 == Booleans and numbers from strings
 
 *Boolean columns* (`BOOLEAN`, `BIT`): `true` and `false` are recognized
-case-insensitively. Any other value is parsed as an integer, then `0` is
-`false` and any non-zero is `true`. A value that is neither (`yes`, `y`, ...)
+case-insensitively. Any other value is parsed as a whole number, then `0` is
+`false` and any non-zero is `true`. A value that is neither (`yes`, `y`, `0.5`, ...)
 is a `TypeCastException`.
 
 *Integer columns* (`TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`): also accept `true` /
 `false` (case-insensitive) as `1` / `0`, and so does a `Boolean`, which is what an
 unquoted `true` or `false` of a link:json.html[JSON] or link:yaml.html[YAML] dataset
 (also a YAML `yes`, `no`, `on`, or `off`) and a boolean cell of an
-link:excel.html[Excel] dataset arrive as. Otherwise they parse the value as a number.
+link:excel.html[Excel] dataset arrive as. Otherwise they parse the value as a whole number:
+`3.0` and `1e3` are one, and `1.9` is a `TypeCastException`. So is a number that a Java `int`
+cannot hold, such as `4930123456`, in a `TINYINT`, `SMALLINT`, or `INTEGER` column. dbUnit leaves
+the smaller range of a `TINYINT` or `SMALLINT` column, and the range of a `BIGINT` column, to the
+database.
+
+Before 3.7.0, dbUnit changed such a number into another one without an error: in an `INTEGER`
+column, `1.9` became `1`, and `4930123456` became `635156160`. In a boolean column, `0.5` became
+`false`. As dbUnit changed an expected value the same way, a verification could pass on wrong data.
+When a dataset fails since the upgrade, correct the number in it.
 
 *Decimal columns* (`NUMERIC`, `DECIMAL`): accept `true` / `false` (case-insensitive) as
 `1` / `0` too, and so does a `Boolean`, as the integer columns do. That lets a flat XML,

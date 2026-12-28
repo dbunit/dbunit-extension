@@ -556,7 +556,7 @@ class DbUnitValueComparerAssertTest
                         .isExactlyInstanceOf(TypeCastException.class)
                         .hasMessage("Could not compare the values (table=ACCOUNT, row=1, col=ID):"
                                 + " Unable to typecast value <1O> of type <java.lang.String> to"
-                                + " BIGINT")
+                                + " BIGINT: the value is not a number")
                         .hasCauseInstanceOf(TypeCastException.class);
     }
 

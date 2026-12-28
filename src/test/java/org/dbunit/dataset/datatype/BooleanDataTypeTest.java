@@ -22,6 +22,7 @@
 package org.dbunit.dataset.datatype;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.lenient;
 
@@ -29,10 +30,13 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.stream.Stream;
 
 import org.dbunit.dataset.ITable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -93,14 +97,16 @@ public class BooleanDataTypeTest extends AbstractDataTypeTest
                                                           // possible to cast
                                                           // this into a
                                                           // Boolean?
-                new BigDecimal("20.53"), // TODO should it be possible to cast
-                                         // this into a Boolean?
-        };
+                new BigDecimal("20"), "0.0", "4294967296",
+                Long.valueOf(4294967296L), Double.valueOf(1E30), " 1 ", " ", "-1",
+                Integer.valueOf(-1),};
         final Boolean[] expected = {null, Boolean.TRUE, // Strings
                 Boolean.FALSE, Boolean.TRUE, Boolean.FALSE, Boolean.TRUE,
                 Boolean.TRUE, // Booleans
                 Boolean.FALSE, Boolean.TRUE, // Numbers
-                Boolean.FALSE, Boolean.TRUE, Boolean.TRUE,};
+                Boolean.FALSE, Boolean.TRUE, Boolean.TRUE, Boolean.FALSE,
+                Boolean.TRUE, Boolean.TRUE, Boolean.TRUE, Boolean.TRUE, null, Boolean.TRUE,
+                Boolean.TRUE,};
 
         assertThat(expected).as("actual vs expected count")
                 .hasSize(values.length);
@@ -117,6 +123,44 @@ public class BooleanDataTypeTest extends AbstractDataTypeTest
     public void testTypeCastNone_withNullInput_returnsNull() throws Exception
     {
         assertThat(THIS_TYPE.typeCast(ITable.NO_VALUE)).as("typecast").isNull();
+    }
+
+    static Stream<Object> valuesWithAFraction()
+    {
+        return Stream.of("1.9", "-99.9", "0.5", Float.valueOf("0.666"),
+                Double.valueOf(5.49), Double.valueOf(28.999999999999996),
+                new BigDecimal("1.50"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesWithAFraction")
+    void testTypeCast_withFraction_throwsTypeCastExceptionWithTheReason(final Object value)
+    {
+        assertThatThrownBy(() -> THIS_TYPE.typeCast(value))
+                .as("The cast must not drop the fraction.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <" + value + "> of type <"
+                        + value.getClass().getName() + "> to " + THIS_TYPE
+                        + ": the value has a fraction");
+    }
+
+    static Stream<Object> valuesThatAreNoNumbers()
+    {
+        return Stream.of(Double.NaN, Double.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, "NaN", "yes");
+    }
+
+    @ParameterizedTest
+    @MethodSource("valuesThatAreNoNumbers")
+    void testTypeCast_withNoNumber_throwsTypeCastException(final Object value)
+    {
+        assertThatThrownBy(() -> THIS_TYPE.typeCast(value))
+                .as("The cast must not turn a value that is no number into 0.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <" + value + "> of type <"
+                        + value.getClass().getName() + "> to " + THIS_TYPE
+                        + ": the value is not true, false, or a number")
+                .hasCauseInstanceOf(NumberFormatException.class);
     }
 
     @Override
