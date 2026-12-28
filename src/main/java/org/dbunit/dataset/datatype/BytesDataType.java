@@ -277,11 +277,10 @@ public class BytesDataType extends AbstractDataType
                             return loadFile(stringValue);
                         } catch (final IOException e)
                         {
-                            final String errMsg =
-                                    "Could not load file following instruction >>"
-                                            + value + "<<";
-                            logger.error(errMsg);
-                            throw new TypeCastException(errMsg, e);
+                            final TypeCastException loadError = new TypeCastException(
+                                    value, this, "dbUnit could not load the file", e);
+                            logger.error(loadError.getMessage());
+                            throw loadError;
                         }
                     } else if ("URL".equals(command))
                     {
@@ -292,21 +291,20 @@ public class BytesDataType extends AbstractDataType
                             return loadURL(stringValue);
                         } catch (final IOException e)
                         {
-                            final String errMsg =
-                                    "Could not load URL following instruction >>"
-                                            + value + "<<";
-                            logger.error(errMsg);
-                            throw new TypeCastException(errMsg, e);
+                            final TypeCastException loadError = new TypeCastException(
+                                    value, this, "dbUnit could not load the URL", e);
+                            logger.error(loadError.getMessage());
+                            throw loadError;
                         }
                     } else
                     {
-                        final String errMsg = "Unable to typecast value <" + value
-                                + "> of type <" + value.getClass().getName() + "> to " + this
-                                + ": unrecognized command <" + writtenCommand + ">, expected [TEXT],"
+                        final String shownCommand = TypeCastException.shorten(writtenCommand);
+                        final String reason = "unrecognized command <" + shownCommand
+                                + ">, expected [TEXT],"
                                 + " [BASE64], [FILE] or [URL]. To store the value as text, prefix"
                                 + " it with [TEXT]; a placeholder such as [NULL] has to be"
                                 + " replaced before it reaches the column.";
-                        throw new TypeCastException(errMsg, (Throwable) null);
+                        throw new TypeCastException(value, this, reason);
                     }
                 }
             }

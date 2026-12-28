@@ -24,10 +24,9 @@ package org.dbunit.operation;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -105,10 +104,11 @@ class InsertOperationTest
     }
 
     @Test
-    void testExecute_withIntegerOutOfRange_throwsBeforeItInserts() throws Exception
+    void testExecute_withIntegerOutOfRangeInALaterRow_throwsAndNamesTheRow() throws Exception
     {
         final Column[] columns = {new Column("QUANTITY", DataType.INTEGER)};
         final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {"1"});
         table.addRow(new Object[] {"4930123456"});
         final IDataSet dataSet = new DefaultDataSet(table);
 
@@ -120,15 +120,17 @@ class InsertOperationTest
         connection.setupSchema("schema");
         connection.setupConnection(jdbcConnection);
         connection.setupStatementFactory(new PreparedStatementFactory());
+        final String reason = "Unable to typecast value <4930123456> of type"
+                + " <java.lang.String> to INTEGER: the value is out of the range of a"
+                + " Java int, -2147483648 to 2147483647";
 
         assertThatThrownBy(() -> new InsertOperation().execute(connection, dataSet))
                 .as("The insert must not store another number.")
                 .isInstanceOf(TypeCastException.class)
-                .hasMessage("Error casting value for table 'ACCOUNT' and column 'QUANTITY'")
-                .cause().hasMessage("Unable to typecast value <4930123456> of type"
-                        + " <java.lang.String> to INTEGER: the value is out of the range of a"
-                        + " Java int, -2147483648 to 2147483647");
-        verify(jdbcStatement, never()).setInt(anyInt(), anyInt());
+                .hasMessage("Error casting value for table 'ACCOUNT' and column 'QUANTITY'"
+                        + " (row=1): " + reason)
+                .cause().hasMessage(reason);
+        verify(jdbcStatement, times(1)).execute();
     }
 
     @Test

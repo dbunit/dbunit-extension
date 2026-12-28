@@ -22,11 +22,18 @@
 package org.dbunit.operation;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.MockDatabaseConnection;
 import org.dbunit.database.statement.MockBatchStatement;
 import org.dbunit.database.statement.MockStatementFactory;
+import org.dbunit.database.statement.PreparedStatementFactory;
 import org.dbunit.dataset.Column;
 import org.dbunit.dataset.CompositeTable;
 import org.dbunit.dataset.DefaultDataSet;
@@ -36,6 +43,7 @@ import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.NoSuchColumnException;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -47,6 +55,33 @@ import org.junit.jupiter.api.Test;
  */
 class DeleteOperationTest
 {
+    @Test
+    void testExecute_withKeyThatTheColumnRefusesInTheFirstRow_namesTheRowOfTheDataset() throws Exception
+    {
+        final Column[] columns = {new Column("ID", DataType.INTEGER)};
+        final String[] primaryKeys = {"ID"};
+        final DefaultTable table =
+                new DefaultTable(new DefaultTableMetaData("ACCOUNT", columns, primaryKeys));
+        table.addRow(new Object[] {"1.9"});
+        table.addRow(new Object[] {"2"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+
+        final Connection jdbcConnection = mock(Connection.class);
+        when(jdbcConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
+        final MockDatabaseConnection connection = new MockDatabaseConnection();
+        connection.setupDataSet(dataSet);
+        connection.setupSchema("schema");
+        connection.setupConnection(jdbcConnection);
+        connection.setupStatementFactory(new PreparedStatementFactory());
+
+        assertThatThrownBy(() -> new DeleteOperation().execute(connection, dataSet))
+                .as("The error must count the row from the start of the table, although the delete"
+                        + " starts with the last row.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessageStartingWith(
+                        "Error casting value for table 'ACCOUNT' and column 'ID' (row=0): ");
+    }
+
     @Test
     void testExecute_withMockObjects_deletesRowsWithPrimaryKeyInWhereClause() throws Exception
     {

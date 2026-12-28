@@ -229,10 +229,7 @@ public abstract class AbstractBatchOperation extends AbstractOperation
                                 } catch (TypeCastException e)
                                 {
                                     final String msg =
-                                            "Error casting value for table '"
-                                                    + tableName
-                                                    + "' and column '"
-                                                    + columnName + "'";
+                                            makeCastErrorMessage(tableName, columnName, row, e);
                                     logger.error("execute: {}", msg);
                                     throw new TypeCastException(msg, e);
                                 }

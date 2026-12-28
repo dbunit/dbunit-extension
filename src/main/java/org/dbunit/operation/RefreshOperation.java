@@ -37,6 +37,7 @@ import org.dbunit.dataset.ITableMetaData;
 import org.dbunit.dataset.NoPrimaryKeyException;
 import org.dbunit.dataset.RowOutOfBoundsException;
 import org.dbunit.dataset.datatype.DataType;
+import org.dbunit.dataset.datatype.TypeCastException;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -202,6 +203,15 @@ public class RefreshOperation extends AbstractOperation
         return new RowExistOperation(connection,  metaData);
     }
 
+    private static TypeCastException createCastException(final ITable table,
+            final Column column, final int row, final TypeCastException castError)
+    {
+        final String tableName = table.getTableMetaData().getTableName();
+        final String message =
+                makeCastErrorMessage(tableName, column.getColumnName(), row, castError);
+        return new TypeCastException(message, castError);
+    }
+
     /**
      * This class represents a operation executed on a single table row.
      */
@@ -233,7 +243,13 @@ public class RefreshOperation extends AbstractOperation
                 if (_ignoreMapping == null || !_ignoreMapping.get(i))
                 {
                     Object value = table.getValue(row, columns[i].getColumnName());
-                    _statement.addValue(value, columns[i].getDataType());
+                    try
+                    {
+                        _statement.addValue(value, columns[i].getDataType());
+                    } catch (TypeCastException e)
+                    {
+                        throw createCastException(table, columns[i], row, e);
+                    }
                 }
             }
             _statement.addBatch();
@@ -399,7 +415,13 @@ public class RefreshOperation extends AbstractOperation
             {
                 Object value = table.getValue(row, columns[i].getColumnName());
                 DataType dataType = columns[i].getDataType();
-                dataType.setSqlValue(value, i + 1, _countStatement);
+                try
+                {
+                    dataType.setSqlValue(value, i + 1, _countStatement);
+                } catch (TypeCastException e)
+                {
+                    throw createCastException(table, columns[i], row, e);
+                }
             }
 
             ResultSet resultSet = _countStatement.executeQuery();
