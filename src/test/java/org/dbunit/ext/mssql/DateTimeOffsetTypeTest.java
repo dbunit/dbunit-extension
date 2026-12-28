@@ -97,7 +97,7 @@ class DateTimeOffsetTypeTest
         final Object result =
                 type.typeCast("2000-01-01 01:00:00.123000 +00:00");
         assertThat(result).isEqualTo(
-                OffsetDateTime.of(2000, 1, 1, 1, 0, 0, 123000, ZoneOffset.UTC));
+                OffsetDateTime.of(2000, 1, 1, 1, 0, 0, 123000000, ZoneOffset.UTC));
     }
 
     @Test
@@ -121,6 +121,20 @@ class DateTimeOffsetTypeTest
                 .isInstanceOf(TypeCastException.class)
                 .hasMessage("Unable to typecast value <2026-01-02T03:04:05> of type"
                         + " <java.time.LocalDateTime> to datetimeoffset");
+    }
+
+    @Test
+    void testTypeCast_withFractionInTheSqlServerFormat_equalsTheIsoFormat() throws Exception
+    {
+        for (final String fraction : new String[] {"", ".5", ".5000000", ".1234567", ".123456789"})
+        {
+            final Object iso = type.typeCast("2026-01-02T03:04:05" + fraction + "+01:00");
+
+            final Object actual = type.typeCast("2026-01-02 03:04:05" + fraction + " +01:00");
+
+            assertThat(actual).as("Both formats must give the same time for " + fraction + ".")
+                    .isEqualTo(iso);
+        }
     }
 
     @Test
