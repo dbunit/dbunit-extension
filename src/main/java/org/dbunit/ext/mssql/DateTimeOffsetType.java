@@ -78,7 +78,7 @@ public class DateTimeOffsetType extends AbstractDataType
                 return OffsetDateTime.from((TemporalAccessor) value);
             } catch (final DateTimeException e)
             {
-                throw new TypeCastException(e);
+                throw new TypeCastException(value, this, e);
             }
         }
 
@@ -100,9 +100,8 @@ public class DateTimeOffsetType extends AbstractDataType
             return OffsetDateTime.parse(valueAsString, SQL_SERVER_FORMAT);
         } catch (final DateTimeParseException e)
         {
-            final TypeCastException toThrow = new TypeCastException(
-                    "Could not parse value using ISO 8601 or SQL Server's format",
-                    e);
+            final TypeCastException toThrow = new TypeCastException(value, this,
+                    "the value has neither the ISO 8601 format nor the one of SQL Server", e);
             toThrow.addSuppressed(isoParseException);
             throw toThrow;
         }

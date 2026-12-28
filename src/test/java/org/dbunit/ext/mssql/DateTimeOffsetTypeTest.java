@@ -21,6 +21,7 @@
 package org.dbunit.ext.mssql;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.LocalDateTime;
@@ -97,6 +98,29 @@ class DateTimeOffsetTypeTest
                 type.typeCast("2000-01-01 01:00:00.123000 +00:00");
         assertThat(result).isEqualTo(
                 OffsetDateTime.of(2000, 1, 1, 1, 0, 0, 123000, ZoneOffset.UTC));
+    }
+
+    @Test
+    void testTypeCast_withTextInAnotherFormat_namesTheValueTheTypeAndTheReason()
+    {
+        assertThatThrownBy(() -> type.typeCast("2026-13-45"))
+                .as("The error must name the value, the data type, and the formats.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <2026-13-45> of type <java.lang.String> to"
+                        + " datetimeoffset: the value has neither the ISO 8601 format nor the one"
+                        + " of SQL Server");
+    }
+
+    @Test
+    void testTypeCast_withValueWithoutAnOffset_namesTheValueAndTheType()
+    {
+        final LocalDateTime value = LocalDateTime.of(2026, 1, 2, 3, 4, 5);
+
+        assertThatThrownBy(() -> type.typeCast(value))
+                .as("The error must name the value and the data type.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessage("Unable to typecast value <2026-01-02T03:04:05> of type"
+                        + " <java.time.LocalDateTime> to datetimeoffset");
     }
 
     @Test

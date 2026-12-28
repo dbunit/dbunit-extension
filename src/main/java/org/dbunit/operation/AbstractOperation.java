@@ -31,6 +31,7 @@ import org.dbunit.dataset.Column;
 import org.dbunit.dataset.DefaultTableMetaData;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.datatype.TypeCastException;
 import org.dbunit.util.QualifiedTableName;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -107,5 +108,21 @@ public abstract class AbstractOperation extends DatabaseOperation
         return new DefaultTableMetaData(tableMetaData.getTableName(),
                 (Column[])columnList.toArray(new Column[0]),
                 tableMetaData.getPrimaryKeys());
+    }
+
+    /**
+     * Returns the message for a value that the data type of its column refuses.
+     *
+     * @param tableName The table of the value.
+     * @param columnName The column of the value.
+     * @param row The row of the value in the table of the dataset, counted from 0.
+     * @param castError The error of the data type, which names the value.
+     * @return The message, which names the table, the column, the row, and the value.
+     */
+    static String makeCastErrorMessage(final String tableName, final String columnName,
+            final int row, final TypeCastException castError)
+    {
+        return "Error casting value for table '" + tableName + "' and column '" + columnName
+                + "' (row=" + row + "): " + castError.getMessage();
     }
 }

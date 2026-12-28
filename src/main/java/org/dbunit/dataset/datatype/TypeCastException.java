@@ -32,6 +32,8 @@ public class TypeCastException extends DataTypeException
     /** The value that Java computed for the releases before 3.7.0. */
     private static final long serialVersionUID = 2096268817294602950L;
 
+    private static final int MAX_VALUE_LENGTH = 200;
+
     // public TypeCastException()
     // {
     // super();
@@ -107,8 +109,9 @@ public class TypeCastException extends DataTypeException
      * @param dataType The target data type.
      * @param reason Why the data type refuses the value.
      * @param e The cause.
+     * @since 3.7.0
      */
-    TypeCastException(Object value, DataType dataType, String reason, Throwable e)
+    public TypeCastException(Object value, DataType dataType, String reason, Throwable e)
     {
         super(buildMessage(value, dataType) + ": " + reason, e);
     }
@@ -117,9 +120,26 @@ public class TypeCastException extends DataTypeException
     {
         String valueClass =
                 (value == null ? "null" : value.getClass().getName());
-        String message = "Unable to typecast value <" + value + "> of type <"
+        String valueText = shorten(String.valueOf(value));
+        String message = "Unable to typecast value <" + valueText + "> of type <"
                 + valueClass + "> to " + dataType;
         return message;
+    }
+
+    /**
+     * Returns the start of a long text, such as that of an image, with its length: a message with
+     * the whole text hides the reason that follows it.
+     */
+    static String shorten(final String text)
+    {
+        final int length = text.length();
+        if (length <= MAX_VALUE_LENGTH)
+        {
+            return text;
+        }
+
+        final String start = text.substring(0, MAX_VALUE_LENGTH);
+        return start + "... (" + length + " characters)";
     }
 
 }

@@ -23,6 +23,7 @@ package org.dbunit.dataset.datatype;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ObjectStreamClass;
+import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
 
@@ -62,6 +63,31 @@ class TypeCastExceptionTest
         assertThat(exception.getMessage())
                 .isEqualTo("Unable to typecast value <" + value
                         + "> of type <java.lang.String> to null");
+    }
+
+    @Test
+    void testGetMessage_withLongValue_showsItsStartAndItsLength()
+    {
+        final String value = "B" + String.join("", Collections.nCopies(200, "A"));
+        final String start = "B" + String.join("", Collections.nCopies(199, "A"));
+
+        final String message = new TypeCastException(value, DataType.BLOB).getMessage();
+
+        assertThat(message).as("The message must not hold the whole value.")
+                .isEqualTo("Unable to typecast value <" + start
+                        + "... (201 characters)> of type <java.lang.String> to BLOB");
+    }
+
+    @Test
+    void testGetMessage_withValueOfTheMaximumLength_showsTheWholeValue()
+    {
+        final String value = String.join("", Collections.nCopies(200, "A"));
+
+        final String message = new TypeCastException(value, DataType.BLOB).getMessage();
+
+        assertThat(message).as("The message must hold the whole value.")
+                .isEqualTo("Unable to typecast value <" + value
+                        + "> of type <java.lang.String> to BLOB");
     }
 
 }

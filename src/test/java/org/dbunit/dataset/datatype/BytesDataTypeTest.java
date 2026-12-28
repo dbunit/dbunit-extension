@@ -44,12 +44,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Arrays;
+import java.util.Collections;
 
 import org.dbunit.TurkishDefaultLocale;
 import org.dbunit.dataset.ITable;
 import org.dbunit.testutil.FileAsserts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -299,6 +302,22 @@ class BytesDataTypeTest extends AbstractDataTypeTest
                 .withMessageContaining("unrecognized command <BOGUS>")
                 .withMessageContaining("expected [TEXT], [BASE64], [FILE] or [URL]")
                 .withMessageContaining("prefix it with [TEXT]");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[Note] %s", "[%s]", "[FILE]%s", "[URL]%s"})
+    void testTypeCast_withLongRefusedText_shortensTheTextInTheMessage(final String format)
+    {
+        final String text = String.join("", Collections.nCopies(5000, "A"));
+        final String value = String.format(format, text);
+        final BytesDataType dataType = new BytesDataType("BLOB", Types.BLOB);
+
+        assertThatExceptionOfType(TypeCastException.class)
+                .as("The message must not hold the whole text.")
+                .isThrownBy(() -> dataType.typeCast(value))
+                .satisfies(e -> assertThat(e.getMessage())
+                        .contains(" characters)> of type <java.lang.String> to BLOB: ")
+                        .hasSizeLessThan(1000));
     }
 
     @Test
