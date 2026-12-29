@@ -28,9 +28,9 @@ reviews:
       instructions: >-
         The published library: treat the public API and Serializable form as compatibility
         contracts and call out breaking changes. Follow CLAUDE.md: "==" not "!=" in an if
-        paired with an else; no "final" on value, data, or helper classes; no "utils" or
-        "helper" package or class names; favor immutability and constructor injection; the
-        Logger field comes first unless @Slf4j. Public classes and methods need
+        paired with an else; no "final" on value, data, or helper classes; no "utils",
+        "helper", or "support" package or class names; favor immutability and constructor
+        injection; the Logger field comes first unless @Slf4j. Public classes and methods need
         complete-sentence Javadoc ending with a period, including @param, @return, and
         @throws. IDataSet decorators, DatabaseOperation composites, and the vendor overrides
         under ext/ follow established patterns. Lombok and JSpecify are not dependencies here.
