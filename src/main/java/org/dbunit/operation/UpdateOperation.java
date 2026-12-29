@@ -37,6 +37,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Updates the database from the dataset contents. This operation assumes that
  * table data already exists in the database and fails if this is not the case.
+ * This operation finds each row by its primary key, and fails for a row
+ * without one.
 
  * @author Manuel Laflamme
  * @version $Revision$
@@ -56,6 +58,12 @@ public class UpdateOperation extends AbstractBatchOperation
 
     ////////////////////////////////////////////////////////////////////////////
     // AbstractBatchOperation class
+
+    @Override
+    boolean isFindingRowsByPrimaryKey()
+    {
+        return true;
+    }
 
     public OperationData getOperationData(ITableMetaData metaData, BitSet ignoreMapping, IDatabaseConnection connection) throws DataSetException
     {
