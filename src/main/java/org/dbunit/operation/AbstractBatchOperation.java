@@ -59,6 +59,9 @@ public abstract class AbstractBatchOperation extends AbstractOperation
 
     private static final BitSet EMPTY_BITSET = new BitSet();
 
+    /** The end of a table for both row orders, as no table has this row. */
+    static final int END_OF_TABLE = -1;
+
     /**
      * Whether the tables of the dataset are processed in reverse order, as
      * needed by operations (for example deletes) that must respect
@@ -159,20 +162,11 @@ public abstract class AbstractBatchOperation extends AbstractOperation
         logger.debug("execute(connection={}, dataSet={}) - start", connection,
                 dataSet);
 
-        DatabaseConfig databaseConfig = connection.getConfig();
-        IStatementFactory factory = (IStatementFactory) databaseConfig
-                .getProperty(DatabaseConfig.PROPERTY_STATEMENT_FACTORY);
-        boolean allowEmptyFields = connection.getConfig()
-                .getFeature(DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS);
-
         // for each table
         ITableIterator iterator = iterator(dataSet);
         while (iterator.next())
         {
             ITable table = iterator.getTable();
-
-            String tableName = table.getTableMetaData().getTableName();
-            logger.trace("execute: processing table='{}'", tableName);
 
             // Do not process empty table
             if (isEmpty(table))
@@ -182,103 +176,123 @@ public abstract class AbstractBatchOperation extends AbstractOperation
 
             ITableMetaData metaData =
                     getOperationMetaData(connection, table.getTableMetaData());
-            BitSet ignoreMapping = null;
-            OperationData operationData = null;
-            IPreparedBatchStatement statement = null;
+            int firstRow = _reverseRowOrder ? table.getRowCount() - 1 : 0;
+            executeRows(connection, table, metaData, firstRow, END_OF_TABLE);
+        }
+    }
+
+    /**
+     * Executes this operation on some rows of one table, in the row order of the operation.
+     *
+     * @param firstRow The first row.
+     * @param endRow The row after the last one, or {@link #END_OF_TABLE} for all other rows.
+     */
+    void executeRows(final IDatabaseConnection connection, final ITable table,
+            final ITableMetaData metaData, final int firstRow, final int endRow)
+            throws DatabaseUnitException, SQLException
+    {
+        String tableName = table.getTableMetaData().getTableName();
+        logger.trace("execute: processing table='{}'", tableName);
+
+        DatabaseConfig databaseConfig = connection.getConfig();
+        IStatementFactory factory = (IStatementFactory) databaseConfig
+                .getProperty(DatabaseConfig.PROPERTY_STATEMENT_FACTORY);
+        boolean allowEmptyFields =
+                databaseConfig.getFeature(DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS);
+
+        BitSet ignoreMapping = null;
+        OperationData operationData = null;
+        IPreparedBatchStatement statement = null;
+
+        try
+        {
+            // For each row
+            int increment = _reverseRowOrder ? -1 : 1;
 
             try
             {
-                // For each row
-                int start = _reverseRowOrder ? table.getRowCount() - 1 : 0;
-                int increment = _reverseRowOrder ? -1 : 1;
-
-                try
+                for (int row = firstRow; row != endRow; row = row + increment)
                 {
-                    for (int i = start;; i = i + increment)
+                    // If current row have a different ignore value mapping
+                    // than
+                    // previous one, we generate a new statement
+                    if (ignoreMapping == null
+                            || !equalsIgnoreMapping(ignoreMapping, table,
+                                    row))
                     {
-                        int row = i;
-
-                        // If current row have a different ignore value mapping
-                        // than
-                        // previous one, we generate a new statement
-                        if (ignoreMapping == null
-                                || !equalsIgnoreMapping(ignoreMapping, table,
-                                        row))
+                        // Execute and close previous statement
+                        if (statement != null)
                         {
-                            // Execute and close previous statement
-                            if (statement != null)
-                            {
-                                statement.executeBatch();
-                                statement.clearBatch();
-                                statement.close();
-                            }
-
-                            ignoreMapping = getIgnoreMapping(table, row);
-                            operationData = getOperationData(metaData,
-                                    ignoreMapping, connection);
-                            statement = factory.createPreparedBatchStatement(
-                                    operationData.getSql(), connection);
+                            statement.executeBatch();
+                            statement.clearBatch();
+                            statement.close();
                         }
 
-                        if (isFindingRowsByPrimaryKey())
-                        {
-                            checkRowHasKey(metaData, table, row, getAdviceForRowWithoutKey());
-                        }
-
-                        // for each column
-                        Column[] columns = operationData.getColumns();
-                        for (int j = 0; j < columns.length; j++)
-                        {
-                            // Bind value only if not in ignore mapping
-                            if (!ignoreMapping.get(j))
-                            {
-                                Column column = columns[j];
-                                String columnName = column.getColumnName();
-                                try
-                                {
-                                    DataType dataType = column.getDataType();
-                                    Object value =
-                                            table.getValue(row, columnName);
-
-                                    if ("".equals(value) && !allowEmptyFields)
-                                    {
-                                        handleColumnHasNoValue(tableName,
-                                                columnName);
-                                    }
-
-                                    statement.addValue(value, dataType);
-                                } catch (TypeCastException e)
-                                {
-                                    final String msg =
-                                            makeCastErrorMessage(tableName, columnName, row, e);
-                                    logger.error("execute: {}", msg);
-                                    throw new TypeCastException(msg, e);
-                                }
-                            }
-                        }
-                        statement.addBatch();
+                        ignoreMapping = getIgnoreMapping(table, row);
+                        operationData = getOperationData(metaData,
+                                ignoreMapping, connection);
+                        statement = factory.createPreparedBatchStatement(
+                                operationData.getSql(), connection);
                     }
-                } catch (RowOutOfBoundsException e)
-                {
-                    // This exception occurs when records are exhausted
-                    // and we reach the end of the table. Ignore this error
 
-                    // end of table
-                }
+                    if (isFindingRowsByPrimaryKey())
+                    {
+                        checkRowHasKey(metaData, table, row, getAdviceForRowWithoutKey());
+                    }
 
-                statement.executeBatch();
-                statement.clearBatch();
-            } catch (SQLException e)
-            {
-                final String msg =
-                        "Exception processing table name='" + tableName + "'";
-                throw new DatabaseUnitException(msg, e);
-            } finally
-            {
-                if (statement != null)
-                {
-                    statement.close();
+                    // for each column
+                    Column[] columns = operationData.getColumns();
+                    for (int j = 0; j < columns.length; j++)
+                    {
+                        // Bind value only if not in ignore mapping
+                        if (!ignoreMapping.get(j))
+                        {
+                            Column column = columns[j];
+                            String columnName = column.getColumnName();
+                            try
+                            {
+                                DataType dataType = column.getDataType();
+                                Object value =
+                                        table.getValue(row, columnName);
+
+                                if ("".equals(value) && !allowEmptyFields)
+                                {
+                                    handleColumnHasNoValue(tableName,
+                                            columnName);
+                                }
+
+                                statement.addValue(value, dataType);
+                            } catch (TypeCastException e)
+                            {
+                                final String msg =
+                                        makeCastErrorMessage(tableName, columnName, row, e);
+                                logger.error("execute: {}", msg);
+                                throw new TypeCastException(msg, e);
+                            }
+                        }
+                    }
+                    statement.addBatch();
                 }
+            } catch (RowOutOfBoundsException e)
+            {
+                // This exception occurs when records are exhausted
+                // and we reach the end of the table. Ignore this error
+
+                // end of table
+            }
+
+            statement.executeBatch();
+            statement.clearBatch();
+        } catch (SQLException e)
+        {
+            final String msg =
+                    "Exception processing table name='" + tableName + "'";
+            throw new DatabaseUnitException(msg, e);
+        } finally
+        {
+            if (statement != null)
+            {
+                statement.close();
             }
         }
     }

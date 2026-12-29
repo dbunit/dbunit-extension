@@ -101,9 +101,9 @@ In a link:yaml.html[YAML] dataset, write the placeholder in quotes, as
 they fail in every dataset format for a row whose key is null or has no value, or is a blank text that
 the column reads as a null, and for a table without the key column. The message names the table, the
 row, and the column. The row counts from 0, through all files of the dataset. In a teardown of a prep
-and expected test, these are the prep files and then the expected files. Before 3.7.0, `UPDATE` and
-`DELETE` changed no row for a null or no value, and said nothing, and `REFRESH` tried to insert the
-row.
+and expected test, these are the prep files and then the expected files. A `DELETE` tries each other
+row once, deletes those that it can, and then fails. Before 3.7.0, `UPDATE` and `DELETE` changed no
+row for a null or no value, and said nothing, and `REFRESH` tried to insert the row.
 
 `INSERT` and `CLEAN_INSERT` do not check the key, as the database can generate it.
 
