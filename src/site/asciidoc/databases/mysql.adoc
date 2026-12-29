@@ -88,3 +88,7 @@ Forgetting to register `MySqlMetadataHandler` is the most common cause of a
 spurious `NoSuchColumnException` on MySQL. See the FAQ:
 link:../faq.html#NoSuchColumnException[Why am I getting a "NoSuchColumnException"
 but I am sure that the column actually exists?]
+
+With `useAffectedRows=true` in the JDBC URL, the driver does not count a row that
+already has the values of the dataset. An `UPDATE` then logs a warning about
+missing rows although none is missing.

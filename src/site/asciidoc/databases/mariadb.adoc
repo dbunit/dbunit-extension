@@ -91,3 +91,7 @@ Forgetting to register `MySqlMetadataHandler` (or the
 on MariaDB: it surfaces as a `SQLSyntaxErrorException` naming a
 `performance_schema` table such as `global_status` rather than anything
 that looks like a configuration problem — see `IMetadataHandler` above.
+
+With `useAffectedRows=true` in the JDBC URL, the driver does not count a row that
+already has the values of the dataset. An `UPDATE` then logs a warning about
+missing rows although none is missing.

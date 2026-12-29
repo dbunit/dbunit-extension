@@ -148,6 +148,20 @@ public abstract class AbstractBatchOperation extends AbstractOperation
         return "Give the row its key, or remove the row from the dataset.";
     }
 
+    /**
+     * Looks at how many rows the database changed for the rows of one statement.
+     *
+     * @param tableName The table of the rows.
+     * @param rowCount The number of rows that the dataset has for the statement.
+     * @param changedRowCount The number of rows that the database changed, which is negative when
+     *            the driver does not report it.
+     */
+    void handleChangedRowCount(final String tableName, final int rowCount,
+            final int changedRowCount)
+    {
+        // only some operations expect the database to change a row for each row
+    }
+
     abstract OperationData getOperationData(ITableMetaData metaData,
             BitSet ignoreMapping, IDatabaseConnection connection)
             throws DataSetException;
@@ -203,6 +217,7 @@ public abstract class AbstractBatchOperation extends AbstractOperation
         BitSet ignoreMapping = null;
         OperationData operationData = null;
         IPreparedBatchStatement statement = null;
+        int rowCount = 0;
 
         try
         {
@@ -223,9 +238,9 @@ public abstract class AbstractBatchOperation extends AbstractOperation
                         // Execute and close previous statement
                         if (statement != null)
                         {
-                            statement.executeBatch();
-                            statement.clearBatch();
+                            executeBatch(statement, tableName, rowCount);
                             statement.close();
+                            rowCount = 0;
                         }
 
                         ignoreMapping = getIgnoreMapping(table, row);
@@ -272,6 +287,7 @@ public abstract class AbstractBatchOperation extends AbstractOperation
                         }
                     }
                     statement.addBatch();
+                    rowCount++;
                 }
             } catch (RowOutOfBoundsException e)
             {
@@ -281,8 +297,7 @@ public abstract class AbstractBatchOperation extends AbstractOperation
                 // end of table
             }
 
-            statement.executeBatch();
-            statement.clearBatch();
+            executeBatch(statement, tableName, rowCount);
         } catch (SQLException e)
         {
             final String msg =
@@ -295,6 +310,14 @@ public abstract class AbstractBatchOperation extends AbstractOperation
                 statement.close();
             }
         }
+    }
+
+    private void executeBatch(final IPreparedBatchStatement statement, final String tableName,
+            final int rowCount) throws SQLException
+    {
+        final int changedRowCount = statement.executeBatch();
+        statement.clearBatch();
+        handleChangedRowCount(tableName, rowCount, changedRowCount);
     }
 
     /**

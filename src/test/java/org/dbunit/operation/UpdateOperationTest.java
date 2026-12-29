@@ -21,6 +21,7 @@
 
 package org.dbunit.operation;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,6 +31,8 @@ import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.util.Collections;
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.dbunit.database.DatabaseConfig;
@@ -50,6 +53,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * Unit tests for {@link UpdateOperation} using mock objects.
@@ -336,6 +345,54 @@ class UpdateOperationTest
                 .hasMessage("Could not find the row in the database, as the dataset has " + found
                         + " for its primary key (table=ACCOUNT, row=1, col=ID). Give the row its key,"
                         + " or remove the row from the dataset.");
+    }
+
+    @ParameterizedTest
+    @MethodSource("changedRowCounts")
+    void testExecute_databaseChangesRows_logsAWarningOnlyForFewerRowsThanTheDataset(
+            final int countOfFirstRow, final int countOfSecondRow, final List<String> expected)
+            throws Exception
+    {
+        final DefaultTable table = makeAccountTable();
+        table.addRow(new Object[] {1, "Ann"});
+        table.addRow(new Object[] {5, "Bob"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+        final PreparedStatement statement = mock(PreparedStatement.class);
+        when(statement.getUpdateCount()).thenReturn(countOfFirstRow, countOfSecondRow);
+        final Connection jdbcConnection = mock(Connection.class);
+        when(jdbcConnection.prepareStatement(anyString())).thenReturn(statement);
+        final MockDatabaseConnection connection = makeConnection(dataSet);
+        connection.setupConnection(jdbcConnection);
+        final Logger logger = (Logger) LoggerFactory.getLogger(UpdateOperation.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try
+        {
+            new UpdateOperation().execute(connection, dataSet);
+        } finally
+        {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).as("The warnings of the operation.")
+                .filteredOn(event -> event.getLevel() == Level.WARN)
+                .extracting(ILoggingEvent::getFormattedMessage).isEqualTo(expected);
+    }
+
+    private static Stream<Arguments> changedRowCounts()
+    {
+        final String warning = "UPDATE changed fewer rows in the database than the dataset has"
+                + " (table=ACCOUNT, rows in the dataset=2, changed rows=%d). It changes nothing for a"
+                + " row whose primary key the database does not have. Check the keys, or use REFRESH"
+                + " to insert the missing rows.";
+        final List<String> noWarning = Collections.emptyList();
+        final int notReported = -1;
+        return Stream.of(
+                Arguments.of(1, 0, Collections.singletonList(String.format(warning, 1))),
+                Arguments.of(0, 0, Collections.singletonList(String.format(warning, 0))),
+                Arguments.of(1, 1, noWarning), Arguments.of(2, 1, noWarning),
+                Arguments.of(notReported, notReported, noWarning));
     }
 
     @Test
