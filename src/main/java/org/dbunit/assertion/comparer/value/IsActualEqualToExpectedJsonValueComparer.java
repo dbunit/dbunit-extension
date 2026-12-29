@@ -32,7 +32,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * the expected and actual documents are equivalent. This comparer instead
  * treats JSON object member order as insignificant while still treating JSON
  * array element order as significant, matching JSON's own equality
- * semantics. Special case: if both values are null, they match.
+ * semantics. Special case: if both values are null, they match. A cell without a value
+ * ({@link ITable#NO_VALUE}) compares as null.
  *
  * <p>Two values are equal when their documents are the same, as JSON defines it:
  * <ul>
@@ -173,22 +174,23 @@ public class IsActualEqualToExpectedJsonValueComparer
             final DataType dataType, final Object expectedValue,
             final Object actualValue) throws DatabaseUnitException
     {
+        final Object expected = expectedValue == ITable.NO_VALUE ? null : expectedValue;
+        final Object actual = actualValue == ITable.NO_VALUE ? null : actualValue;
         final boolean isExpected;
 
         // handle nulls: prevent NPE and isExpected=true when both null
-        if (expectedValue == null && actualValue == null)
+        if (expected == null && actual == null)
         {
             // both are null, so match
             isExpected = true;
-        } else if (expectedValue == null || actualValue == null)
+        } else if (expected == null || actual == null)
         {
             // both aren't null, one is null, so no match
             isExpected = false;
         } else
         {
             // neither are null, so compare
-            isExpected = isJsonEqual(rowNum, columnName, expectedValue,
-                    actualValue);
+            isExpected = isJsonEqual(rowNum, columnName, expected, actual);
         }
 
         return isExpected;

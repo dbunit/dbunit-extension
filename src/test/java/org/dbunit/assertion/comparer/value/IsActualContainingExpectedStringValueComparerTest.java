@@ -2,10 +2,15 @@ package org.dbunit.assertion.comparer.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.stream.Stream;
+
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.datatype.DataType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class IsActualContainingExpectedStringValueComparerTest
 {
@@ -238,6 +243,37 @@ class IsActualContainingExpectedStringValueComparerTest
         assertThat(actual)
                 .as("Actual does not contain expected, should have been false.")
                 .isFalse();
+    }
+
+    @ParameterizedTest
+    @MethodSource("cellsWithoutAValue")
+    void testIsExpected_cellHasNoValue_comparesItAsNull(final Object expectedValue,
+            final Object actualValue, final boolean expected) throws DatabaseUnitException
+    {
+        final boolean actual = sut.isExpected(null, null, 0, "NAME", DataType.VARCHAR,
+                expectedValue, actualValue);
+
+        assertThat(actual).as("A cell without a value must compare as null does.")
+                .isEqualTo(expected);
+    }
+
+    private static Stream<Arguments> cellsWithoutAValue()
+    {
+        return Stream.of(Arguments.of(ITable.NO_VALUE, "Ann", false),
+                Arguments.of("Ann", ITable.NO_VALUE, false),
+                Arguments.of(ITable.NO_VALUE, null, true),
+                Arguments.of(null, ITable.NO_VALUE, true),
+                Arguments.of(ITable.NO_VALUE, ITable.NO_VALUE, true));
+    }
+
+    @Test
+    void testCompare_expectedCellHasNoValue_messageNamesBothValues() throws DatabaseUnitException
+    {
+        final String actual = sut.compare(null, null, 0, "NAME", DataType.VARCHAR,
+                ITable.NO_VALUE, "Ann");
+
+        assertThat(actual).as("The user must learn that the expected cell has no value.")
+                .contains("Ann").contains("no value");
     }
 
     @Test
