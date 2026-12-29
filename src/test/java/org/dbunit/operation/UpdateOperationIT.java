@@ -26,7 +26,10 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.List;
+import java.util.stream.Collectors;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.dbunit.AbstractDatabaseIT;
 import org.dbunit.Assertion;
 import org.dbunit.DatabaseEnvironment;
@@ -46,6 +49,14 @@ import org.dbunit.dataset.xml.FlatXmlDataSetBuilder;
 import org.dbunit.dataset.xml.XmlDataSet;
 import org.dbunit.testutil.TestUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * @author Manuel Laflamme
@@ -349,6 +360,63 @@ class UpdateOperationIT extends AbstractDatabaseIT
         assertThat(tableAfter.getRowCount()).as("row count after.").isEqualTo(3);
         assertThat(tableAfter.getValue(1, "NORMAL0")).as("NORMAL0.").hasToString("toto");
         assertThat(tableAfter.getValue(1, "NORMAL1")).as("NORMAL1.").hasToString("qwerty");
+    }
+
+    @Test
+    void testExecute_databaseDoesNotHaveTheRow_changesTheOtherRowsAndLogsAWarning() throws Exception
+    {
+        final DefaultTable table = makePkTable();
+        table.addRow(new Object[] {0, 0, 0, "changed", "value"});
+        table.addRow(new Object[] {99, 99, 99, "missing", "value"});
+
+        final List<String> warnings = updateAndGetWarnings(new DefaultDataSet(table));
+
+        final ITable actual = createOrderedTable("PK_TABLE", "PK0");
+        assertThat(actual.getRowCount()).as("The operation inserts no row.").isEqualTo(3);
+        assertThat(actual.getValue(0, "NORMAL0")).as("The row that the database has.")
+                .hasToString("changed");
+        assertThat(warnings).as("The warning about the row that the database does not have.")
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .contains("(table=PK_TABLE, rows in the dataset=2, changed rows=1)");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testExecute_databaseHasEachRow_logsNoWarning(final boolean isBatched) throws Exception
+    {
+        final DefaultTable table = makePkTable();
+        table.addRow(new Object[] {0, 0, 0, "changed", "value"});
+        table.addRow(new Object[] {1, 1, 1, "changed", "value"});
+        _connection.getConfig().setFeature(DatabaseConfig.FEATURE_BATCHED_STATEMENTS, isBatched);
+
+        final List<String> warnings = updateAndGetWarnings(new DefaultDataSet(table));
+
+        assertThat(warnings).as("The warnings for rows that the database has.").isEmpty();
+    }
+
+    private static DefaultTable makePkTable()
+    {
+        final Column[] columns = {new Column("PK0", DataType.NUMERIC),
+                new Column("PK1", DataType.NUMERIC), new Column("PK2", DataType.NUMERIC),
+                new Column("NORMAL0", DataType.VARCHAR), new Column("NORMAL1", DataType.VARCHAR)};
+        return new DefaultTable("PK_TABLE", columns);
+    }
+
+    private List<String> updateAndGetWarnings(final IDataSet dataSet) throws Exception
+    {
+        final Logger operationLogger = (Logger) LoggerFactory.getLogger(UpdateOperation.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        operationLogger.addAppender(appender);
+        try
+        {
+            DatabaseOperation.UPDATE.execute(_connection, dataSet);
+        } finally
+        {
+            operationLogger.detachAppender(appender);
+        }
+        return appender.list.stream().filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage).collect(Collectors.toList());
     }
 
     @Test

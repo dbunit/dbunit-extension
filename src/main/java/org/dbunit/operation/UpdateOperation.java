@@ -36,9 +36,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Updates the database from the dataset contents. This operation assumes that
- * table data already exists in the database and fails if this is not the case.
- * This operation finds each row by its primary key, and fails for a row
- * without one.
+ * table data already exists in the database. It changes nothing for a row whose
+ * primary key the database does not have, and logs a warning when the database
+ * driver reports fewer changed rows than the dataset has. This operation finds
+ * each row by its primary key, and fails for a row without one.
 
  * @author Manuel Laflamme
  * @version $Revision$
@@ -63,6 +64,20 @@ public class UpdateOperation extends AbstractBatchOperation
     boolean isFindingRowsByPrimaryKey()
     {
         return true;
+    }
+
+    @Override
+    void handleChangedRowCount(final String tableName, final int rowCount,
+            final int changedRowCount)
+    {
+        final boolean isReported = changedRowCount >= 0;
+        if (isReported && changedRowCount < rowCount)
+        {
+            logger.warn("UPDATE changed fewer rows in the database than the dataset has (table={},"
+                    + " rows in the dataset={}, changed rows={}). It changes nothing for a row whose"
+                    + " primary key the database does not have. Check the keys, or use REFRESH to"
+                    + " insert the missing rows.", tableName, rowCount, changedRowCount);
+        }
     }
 
     public OperationData getOperationData(ITableMetaData metaData, BitSet ignoreMapping, IDatabaseConnection connection) throws DataSetException
