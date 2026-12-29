@@ -201,6 +201,14 @@ public class DefaultTable extends AbstractTable
         return _rowList.size();
     }
 
+    /**
+     * Returns the values of a row in the order of the columns. The caller must not change them.
+     */
+    Object[] getRowValues(int row)
+    {
+        return (Object[]) _rowList.get(row);
+    }
+
     public Object getValue(int row, String column) throws DataSetException
     {
         if(logger.isDebugEnabled())

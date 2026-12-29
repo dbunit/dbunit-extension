@@ -566,6 +566,26 @@ class CompareTest
                 .cause().isInstanceOf(NoSuchTableException.class).hasMessage("ACCOUNT");
     }
 
+    @Test
+    void testExecute_onlyTheLaterPartOfATableHasTheWrongColumn_failsOnTheWrongValue()
+            throws Exception
+    {
+        execute("INSERT INTO ACCOUNT VALUES (2, 'Bob', 'OPEN')");
+        final Compare compare = makeFullXmlCompare("<table name='ACCOUNT'><column>ID</column>"
+                + "<column>NAME</column><row><value>1</value><value>Ann</value></row></table>"
+                + "<table name='ACCOUNT'><column>ID</column><column>NAME</column>"
+                + "<column>STATUS</column>"
+                + "<row><value>2</value><value>Bob</value><value>WRONG</value></row></table>");
+        compare.addQuery(makeQuery("SELECT ID, NAME, CASE ID WHEN 2 THEN STATUS END AS STATUS"
+                + " FROM ACCOUNT ORDER BY ID"));
+
+        assertThatThrownBy(() -> compare.execute(connection))
+                .as("The step must compare a column that only the later part of the table has.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("value (table=ACCOUNT, row=1, col=STATUS)"
+                        + " expected:<WRONG> but was:<OPEN>");
+    }
+
     private static Query makeQuery(final String sql)
     {
         final Query query = new Query();

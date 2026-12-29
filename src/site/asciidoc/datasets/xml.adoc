@@ -101,6 +101,28 @@ link:json.html[JSON] or link:yaml.html[YAML] dataset. An unpaired surrogate is n
 can hold, and it may not read back from those either: JSON written to a stream holds `?` in its
 place.
 
+[#parts]
+== A Table in Several Parts
+
+A file can have the same table in more than one `<table>` element. When dbUnit reads the file into
+memory, the table has the columns and the rows of all its elements. A row has no value, as with
+`<none/>`, for a column that its own element lacks:
+
+* A comparison fails when the table of the database has a value there.
+* A `REFRESH` or an `UPDATE` sets the column to null, also when the table of the database has a value
+there. The Ant task and the Maven plugin read a single source file part by part for these operations
+and for an `INSERT`, unless `ordered` is on, and then leave the column alone.
+
+To avoid both, give each element every column of the table.
+
+All of this holds for one file. A table that several files have takes its columns from the first of
+them that has any, so give every file all the columns of the table. See
+link:../testcases/PrepAndExpectedTestCase.html[Prep and Expected Test Case].
+
+Before 3.7.0, the table had only the columns of its first element. dbUnit dropped each value of a
+column that only a later element has, so a comparison could pass on wrong data. When a later element
+lacked a column, reading the file failed with a `NoSuchColumnException`.
+
 [#faulty]
 == Faulty Files
 
