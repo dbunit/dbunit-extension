@@ -142,7 +142,7 @@ To create your own data type factory, see the generic base implementation at lin
 
 |anchor:primarykeysfilter[]http://www.dbunit.org/properties/primaryKeyFilter
 |_none_
-|Use to override primary keys detection. The Object must implement link:apidocs/org/dbunit/dataset/filter/IColumnFilter.html[org.dbunit.dataset.filter.IColumnFilter].
+|Use to override primary keys detection. The Object must implement link:apidocs/org/dbunit/dataset/filter/IColumnFilter.html[org.dbunit.dataset.filter.IColumnFilter]. Choose columns that are never null: `UPDATE`, `DELETE`, and `REFRESH` fail for a row with a null in one of them. See link:datasets/values.html#key[A row without a primary key].
 |
 
 |anchor:identitycolumnfilter[]http://www.dbunit.org/properties/mssql/identityColumnFilter

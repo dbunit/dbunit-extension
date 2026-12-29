@@ -94,10 +94,27 @@ apply replacements automatically.
 In a link:yaml.html[YAML] dataset, write the placeholder in quotes, as
 `'[NULL]'`: YAML reads an unquoted `[NULL]` as a list, which dbUnit rejects.
 
+[#key]
+== A row without a primary key
+
+`UPDATE`, `DELETE`, and `REFRESH` find each row by its primary key, and SQL finds no row by a null. So
+they fail in every dataset format for a row whose key is null or has no value, or is a blank text that
+the column reads as a null, and for a table without the key column. The message names the table, the
+row, and the column. The row counts from 0, through all files of the dataset. In a teardown of a prep
+and expected test, these are the prep files and then the expected files. Before 3.7.0, `UPDATE` and
+`DELETE` changed no row for a null or no value, and said nothing, and `REFRESH` tried to insert the
+row.
+
+`INSERT` and `CLEAN_INSERT` do not check the key, as the database can generate it.
+
+A table without rows, such as `<ACCOUNT/>` in Flat XML, has no row to find, so no operation fails for
+it. In a prep dataset, it makes `CLEAN_INSERT` remove all rows of the table, and so does a
+`DELETE_ALL` teardown.
+
 [#empty]
 == Empty string vs. missing
 
-A missing value is null (previous section). An explicitly empty string —
+A missing value is <<null,null>>. An explicitly empty string —
 `COL=""` in Flat XML — is different: by default dbUnit rejects it on
 `INSERT`, `UPDATE`, and `CLEAN_INSERT`, and in a key column on `DELETE`, which binds only the
 key columns, rather than treating it as null or as an empty string. `REFRESH` does not check:
@@ -108,6 +125,11 @@ for a date or time column.
 ----
 table.column=TEST_TABLE.COL0 value is empty but must contain a value (to disable this feature check, set DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS to true)
 ----
+
+In a key column, `UPDATE` and `DELETE` give this message only when dbUnit reads the column as text or
+binary, as it does a `uuid` of PostgreSQL or H2. For any other key column, they fail as for a
+<<key,row without a primary key>>, or with a `TypeCastException` that names the value, whether the
+feature is on or off.
 
 The check (`AbstractBatchOperation`) fires only for a genuinely empty string
 (`""`), not for null or a missing attribute. Set the
@@ -120,7 +142,8 @@ config.setProperty(DatabaseConfig.FEATURE_ALLOW_EMPTY_FIELDS, true);
 ----
 
 With the default `PreparedStatementFactory`, the other operations then treat an
-empty string as `REFRESH` does.
+empty string as `REFRESH` does. All of them but `INSERT` and `CLEAN_INSERT` refuse it in a
+<<key,key column>> that reads it as a null.
 
 [#binary]
 == Binary, BLOB, and CLOB

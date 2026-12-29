@@ -48,7 +48,8 @@ import java.util.BitSet;
  * This operation literally refreshes dataset contents into the database. This
  * means that data of existing rows is updated and non-existing row get
  * inserted. Any rows which exist in the database but not in dataset stay
- * unaffected.
+ * unaffected. This operation finds each row by its primary key, and fails for a
+ * row without one.
  *
  * @author Manuel Laflamme
  * @version $Revision$
@@ -112,6 +113,7 @@ public class RefreshOperation extends AbstractOperation
                 // refresh all rows
                 for (int i = 0; ; i++)
                 {
+                    checkRowHasKey(metaData, table, i);
                     if (!updateRowOperation.execute(table, i))
                     {
                         insertRowOperation.execute(table, i);
@@ -185,6 +187,14 @@ public class RefreshOperation extends AbstractOperation
             }
         }
 
+    }
+
+    /** Fails for a row without a key, as this operation cannot tell whether the row exists. */
+    private static void checkRowHasKey(final ITableMetaData metaData, final ITable table,
+            final int row) throws DataSetException
+    {
+        AbstractBatchOperation.checkRowHasKey(metaData, table, row,
+                "Give the row its key, or use INSERT for a key that the database generates.");
     }
 
     private RowOperation createUpdateOperation(IDatabaseConnection connection,

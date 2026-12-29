@@ -35,6 +35,7 @@ import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableIterator;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.NoSuchColumnException;
 import org.dbunit.dataset.RowOutOfBoundsException;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.TypeCastException;
@@ -129,6 +130,21 @@ public abstract class AbstractBatchOperation extends AbstractOperation
         return true;
     }
 
+    /**
+     * Returns whether this operation finds each row by its primary key, so that
+     * it must refuse a row whose key is null: SQL finds no row by a null.
+     */
+    boolean isFindingRowsByPrimaryKey()
+    {
+        return false;
+    }
+
+    /** Returns what the user can do about a row without a key, for the message. */
+    String getAdviceForRowWithoutKey()
+    {
+        return "Give the row its key, or remove the row from the dataset.";
+    }
+
     abstract OperationData getOperationData(ITableMetaData metaData,
             BitSet ignoreMapping, IDatabaseConnection connection)
             throws DataSetException;
@@ -204,6 +220,11 @@ public abstract class AbstractBatchOperation extends AbstractOperation
                                     operationData.getSql(), connection);
                         }
 
+                        if (isFindingRowsByPrimaryKey())
+                        {
+                            checkRowHasKey(metaData, table, row, getAdviceForRowWithoutKey());
+                        }
+
                         // for each column
                         Column[] columns = operationData.getColumns();
                         for (int j = 0; j < columns.length; j++)
@@ -260,6 +281,70 @@ public abstract class AbstractBatchOperation extends AbstractOperation
                 }
             }
         }
+    }
+
+    /**
+     * Fails for a row whose key is null in the database, as SQL finds no row by it.
+     *
+     * @throws NoSuchColumnException If the table of the row has no column for the key.
+     */
+    static void checkRowHasKey(final ITableMetaData metaData, final ITable table, final int row,
+            final String advice) throws DataSetException
+    {
+        final String tableName = table.getTableMetaData().getTableName();
+        for (final Column key : metaData.getPrimaryKeys())
+        {
+            final String columnName = key.getColumnName();
+            final String found;
+            try
+            {
+                final Object value = table.getValue(row, columnName);
+                found = describeNullKey(value, key.getDataType());
+            } catch (final NoSuchColumnException e)
+            {
+                throw new NoSuchColumnException(
+                        makeMissingKeyMessage(tableName, columnName, row, "no column", advice), e);
+            } catch (final TypeCastException e)
+            {
+                throw new TypeCastException(
+                        makeCastErrorMessage(tableName, columnName, row, e), e);
+            }
+            if (found != null)
+            {
+                throw new DataSetException(
+                        makeMissingKeyMessage(tableName, columnName, row, found, advice));
+            }
+        }
+    }
+
+    private static String makeMissingKeyMessage(final String tableName, final String columnName,
+            final int row, final String found, final String advice)
+    {
+        return "Could not find the row in the database, as the dataset has " + found
+                + " for its primary key (table=" + tableName + ", row=" + row + ", col="
+                + columnName + "). " + advice;
+    }
+
+    /** Returns what the dataset has for a key that is null in the database, or null for a key. */
+    private static String describeNullKey(final Object value, final DataType dataType)
+            throws TypeCastException
+    {
+        final String found;
+        if (value == ITable.NO_VALUE)
+        {
+            found = "no value";
+        } else if (value == null)
+        {
+            found = "null";
+        } else if (value instanceof String && ((String) value).trim().isEmpty()
+                && dataType.typeCast(value) == null)
+        {
+            found = "a blank text";
+        } else
+        {
+            found = null;
+        }
+        return found;
     }
 
     /**

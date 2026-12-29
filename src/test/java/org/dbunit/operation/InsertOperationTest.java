@@ -21,6 +21,7 @@
 
 package org.dbunit.operation;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -371,6 +372,33 @@ class InsertOperationTest
         statement.verify();
         factory.verify();
         connection.verify();
+    }
+
+    @Test
+    void testExecute_rowHasNoKey_insertsTheRow() throws Exception
+    {
+        final Column[] columns =
+                {new Column("ID", DataType.INTEGER), new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable(
+                new DefaultTableMetaData("ACCOUNT", columns, new String[] {"ID"}));
+        table.addRow(new Object[] {null, "Ann"});
+        table.addRow(new Object[] {ITable.NO_VALUE, "Bob"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+
+        final MockBatchStatement statement = new MockBatchStatement();
+        final MockStatementFactory factory = new MockStatementFactory();
+        factory.setupStatement(statement);
+        final MockDatabaseConnection connection = new MockDatabaseConnection();
+        connection.setupDataSet(dataSet);
+        connection.setupSchema("schema");
+        connection.setupStatementFactory(factory);
+
+        new InsertOperation().execute(connection, dataSet);
+
+        assertThat(statement.getCapturedSql())
+                .as("An INSERT must take a row without a key, as the database can generate it.")
+                .containsExactly("insert into schema.ACCOUNT (ID, NAME) values (NULL, 'Ann')",
+                        "insert into schema.ACCOUNT (NAME) values ('Bob')");
     }
 
     @Test

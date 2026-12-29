@@ -38,7 +38,8 @@ import org.dbunit.dataset.NoPrimaryKeyException;
 /**
  * Deletes only the dataset contents from the database. This operation does not
  * delete the entire table contents but only data that are present in the
- * dataset.
+ * dataset. This operation finds each row by its primary key, and fails for a
+ * row without one.
  *
  * @author Manuel Laflamme
  * @version $Revision$
@@ -64,6 +65,19 @@ public class DeleteOperation extends AbstractBatchOperation
     {
         logger.debug("iterator(dataSet={}) - start", dataSet);
         return dataSet.reverseIterator();
+    }
+
+    @Override
+    boolean isFindingRowsByPrimaryKey()
+    {
+        return true;
+    }
+
+    @Override
+    String getAdviceForRowWithoutKey()
+    {
+        return "Give the row its key, or remove the row from the dataset. If the table has no"
+                + " other rows to keep, DELETE_ALL removes this row, too.";
     }
 
     public OperationData getOperationData(ITableMetaData metaData, BitSet ignoreMapping, IDatabaseConnection connection) throws DataSetException

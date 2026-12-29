@@ -112,8 +112,11 @@ memory, the table has the columns and the rows of all its elements. A row has no
 * A `REFRESH` or an `UPDATE` sets the column to null, also when the table of the database has a value
 there. The Ant task and the Maven plugin read a single source file part by part for these operations
 and for an `INSERT`, unless `ordered` is on, and then leave the column alone.
+* An `UPDATE`, a `DELETE`, or a `REFRESH` fails for a row whose element lacks the primary key. See
+link:values.html#key[A row without a primary key]. When the Ant task or the Maven plugin reads the
+file part by part, the row in the message counts from 0 in each element.
 
-To avoid both, give each element every column of the table.
+To avoid all of this, give each element every column of the table.
 
 All of this holds for one file. A table that several files have takes its columns from the first of
 them that has any, so give every file all the columns of the table. See

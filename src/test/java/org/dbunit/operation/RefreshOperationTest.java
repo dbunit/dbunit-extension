@@ -22,25 +22,37 @@
 package org.dbunit.operation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.stream.Stream;
 
 import org.dbunit.DatabaseUnitException;
 import org.dbunit.database.MockDatabaseConnection;
+import org.dbunit.database.statement.PreparedStatementFactory;
 import org.dbunit.dataset.Column;
+import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.DefaultDataSet;
 import org.dbunit.dataset.DefaultTable;
 import org.dbunit.dataset.DefaultTableMetaData;
 import org.dbunit.dataset.IDataSet;
+import org.dbunit.dataset.ITable;
 import org.dbunit.dataset.ITableMetaData;
+import org.dbunit.dataset.NoSuchColumnException;
 import org.dbunit.dataset.datatype.DataType;
 import org.dbunit.dataset.datatype.TypeCastException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
 /**
@@ -229,5 +241,129 @@ class RefreshOperationTest
                 .hasMessage("Error casting value for table 'ACCOUNT' and column '" + columnName
                         + "' (row=" + refusedRow + "): " + reason)
                 .cause().hasMessage(reason);
+    }
+
+    @ParameterizedTest
+    @MethodSource("keysThatAreNullInTheDatabase")
+    void testExecute_rowHasNoKey_failsNamingTheRowAndTheKey(final Object key, final String found)
+            throws Exception
+    {
+        final DefaultTable table = makeAccountTable();
+        table.addRow(new Object[] {1, "Ann"});
+        table.addRow(new Object[] {key, "Bob"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+        final MockDatabaseConnection connection = makeConnection(dataSet);
+
+        assertThatThrownBy(() -> new RefreshOperation().execute(connection, dataSet))
+                .as("The operation must not insert a row that it cannot find.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessage("Could not find the row in the database, as the dataset has " + found
+                        + " for its primary key (table=ACCOUNT, row=1, col=ID). Give the row its key,"
+                        + " or use INSERT for a key that the database generates.");
+    }
+
+    @Test
+    void testExecute_withBlankKeyThatTheColumnRefuses_namesTheTableTheColumnAndTheRow() throws Exception
+    {
+        final Column[] columns =
+                {new Column("ID", DataType.BIGINT), new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable(
+                new DefaultTableMetaData("ACCOUNT", columns, new String[] {"ID"}));
+        table.addRow(new Object[] {1L, "Ann"});
+        table.addRow(new Object[] {" ", "Bob"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+        final MockDatabaseConnection connection = makeConnection(dataSet);
+
+        assertThatThrownBy(() -> new RefreshOperation().execute(connection, dataSet))
+                .as("The error must name the place, also when the check of the key finds it.")
+                .isInstanceOf(TypeCastException.class)
+                .hasMessageStartingWith("Error casting value for table 'ACCOUNT' and column 'ID' (row=1): ");
+    }
+
+    @Test
+    void testExecute_laterPartOfACompositeKeyIsNull_failsNamingTheColumn() throws Exception
+    {
+        final Column[] columns = {new Column("ID", DataType.INTEGER),
+                new Column("REGION", DataType.INTEGER), new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable(new DefaultTableMetaData("ACCOUNT", columns,
+                new String[] {"ID", "REGION"}));
+        table.addRow(new Object[] {1, null, "Ann"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+        final MockDatabaseConnection connection = makeConnection(dataSet);
+
+        assertThatThrownBy(() -> new RefreshOperation().execute(connection, dataSet))
+                .as("SQL finds no row when one part of the key is null.")
+                .isInstanceOf(DataSetException.class)
+                .hasMessageContaining("has null for its primary key (table=ACCOUNT, row=0, col=REGION)");
+    }
+
+    @Test
+    void testExecute_keyIsABlankTextInATextColumn_doesNotFail() throws Exception
+    {
+        final Column[] columns =
+                {new Column("ID", DataType.VARCHAR), new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable(
+                new DefaultTableMetaData("ACCOUNT", columns, new String[] {"ID"}));
+        table.addRow(new Object[] {" ", "Ann"});
+        final IDataSet dataSet = new DefaultDataSet(table);
+        final MockDatabaseConnection connection = makeConnection(dataSet);
+
+        assertThatCode(() -> new RefreshOperation().execute(connection, dataSet))
+                .as("A blank text is a key like any other in a text column.")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testExecute_tableHasNoKeyColumn_failsNamingTheRowAndTheKey() throws Exception
+    {
+        final Column[] columns = {new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {"Ann"});
+        final MockDatabaseConnection connection =
+                makeConnection(new DefaultDataSet(makeAccountTable()));
+
+        assertThatThrownBy(
+                () -> new RefreshOperation().execute(connection, new DefaultDataSet(table)))
+                        .as("The message must say what the dataset lacks and what to do.")
+                        .isInstanceOf(NoSuchColumnException.class)
+                        .hasMessage("Could not find the row in the database, as the dataset has no"
+                                + " column for its primary key (table=ACCOUNT, row=0, col=ID). "
+                                + "Give the row its key, or use INSERT for a key that the database"
+                                + " generates.");
+    }
+
+    private static Stream<Arguments> keysThatAreNullInTheDatabase()
+    {
+        return Stream.of(Arguments.of(null, "null"), Arguments.of(ITable.NO_VALUE, "no value"),
+                Arguments.of(" ", "a blank text"));
+    }
+
+    @Test
+    void testExecute_tableHasNoRows_doesNotFail() throws Exception
+    {
+        final IDataSet dataSet = new DefaultDataSet(new DefaultTable("LOG"), makeAccountTable());
+        final MockDatabaseConnection connection = makeConnection(dataSet);
+
+        assertThatCode(() -> new RefreshOperation().execute(connection, dataSet))
+                .as("A table without rows has no row to find.").doesNotThrowAnyException();
+    }
+
+    private static DefaultTable makeAccountTable()
+    {
+        final Column[] columns =
+                {new Column("ID", DataType.INTEGER), new Column("NAME", DataType.VARCHAR)};
+        return new DefaultTable(new DefaultTableMetaData("ACCOUNT", columns, new String[] {"ID"}));
+    }
+
+    private static MockDatabaseConnection makeConnection(final IDataSet dataSet) throws Exception
+    {
+        final Connection jdbcConnection = mock(Connection.class);
+        when(jdbcConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
+        final MockDatabaseConnection connection = new MockDatabaseConnection();
+        connection.setupDataSet(dataSet);
+        connection.setupSchema("schema");
+        connection.setupConnection(jdbcConnection);
+        connection.setupStatementFactory(new PreparedStatementFactory());
+        return connection;
     }
 }

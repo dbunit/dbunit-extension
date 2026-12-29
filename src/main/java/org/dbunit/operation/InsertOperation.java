@@ -170,7 +170,8 @@ public class InsertOperation extends AbstractBatchOperation
      * (update, delete) bind every requested column's value directly with no
      * equivalent ignore-mapping, so a genuinely missing column there must keep
      * throwing {@link NoSuchColumnException} instead of silently binding
-     * {@code NULL} into a {@code WHERE} clause.
+     * {@code NULL} into a {@code WHERE} clause. When the row has the column, but
+     * no value for it, they refuse a key.
      *
      * @param table
      *            The table being read.
