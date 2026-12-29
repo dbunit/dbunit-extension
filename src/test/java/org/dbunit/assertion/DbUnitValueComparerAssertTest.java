@@ -538,6 +538,23 @@ class DbUnitValueComparerAssertTest
         assertThat(diff.getActualValue()).as("actual value.").isEqualTo("Wrong");
     }
 
+    @Test
+    void testAssertWithValueComparer_expectedCellHasNoValue_messageSaysNoValue() throws Exception
+    {
+        final Column[] columns = {new Column("NAME", DataType.VARCHAR)};
+        final DefaultTable expected = new DefaultTable("ACCOUNT", columns);
+        expected.addRow(new Object[] {ITable.NO_VALUE});
+        final DefaultTable actual = new DefaultTable("ACCOUNT", columns);
+        actual.addRow(new Object[] {"Ann"});
+
+        assertThatThrownBy(() -> assertion.assertWithValueComparer(expected, actual,
+                ValueComparers.isActualEqualToExpected))
+                        .as("The message must say that the expected table has no value there.")
+                        .isInstanceOf(Error.class).hasMessageContaining("Ann")
+                        .hasMessageContaining("no value")
+                        .hasMessageNotContaining("java.lang.Object");
+    }
+
     // -------------------------------------------------------------------------
     // a comparer that throws
     // -------------------------------------------------------------------------

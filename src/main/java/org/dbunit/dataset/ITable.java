@@ -31,8 +31,18 @@ package org.dbunit.dataset;
  */
 public interface ITable
 {
-    /** Sentinel returned by {@link #getValue(int, String)} to distinguish "no value" from a null value. */
-    public static final Object NO_VALUE = new Object();
+    /**
+     * Sentinel returned by {@link #getValue(int, String)} to distinguish "no value" from a null value.
+     * Its text is <code>no value</code>, so that a message about a cell without a value says so.
+     */
+    public static final Object NO_VALUE = new Object()
+    {
+        @Override
+        public String toString()
+        {
+            return "no value";
+        }
+    };
 
     /**
      * Returns this table metadata.

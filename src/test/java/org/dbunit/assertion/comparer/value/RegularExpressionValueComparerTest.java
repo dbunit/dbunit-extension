@@ -567,14 +567,25 @@ class RegularExpressionValueComparerTest
     }
 
     @Test
-    void testCompare_ExpectedHasNoValue_ReturnsFailMessageWithNull() throws DatabaseUnitException
+    void testCompare_ExpectedHasNoValue_ReturnsFailMessageWithNoValue() throws DatabaseUnitException
     {
         final String actual = sut.compare(expectedTable, actualTable, rowNum, columnName, dataType,
                 ITable.NO_VALUE, "ABC");
 
-        assertThat(actual).as("The fail message should show a cell without a value as a null.")
+        assertThat(actual).as("The fail message should say that the cell has no value.")
                 .isEqualTo("Actual value='ABC' is not matching the regular expression of expected"
-                        + " value='null'");
+                        + " value='no value'");
+    }
+
+    @Test
+    void testCompare_ActualHasNoValue_ReturnsFailMessageWithNoValue() throws DatabaseUnitException
+    {
+        final String actual = sut.compare(expectedTable, actualTable, rowNum, columnName, dataType,
+                "[A-Z]+", ITable.NO_VALUE);
+
+        assertThat(actual).as("The fail message should say that the cell has no value.")
+                .isEqualTo("Actual value='no value' is not matching the regular expression of"
+                        + " expected value='[A-Z]+'");
     }
 
     @Test
