@@ -19,7 +19,8 @@ public interface ITable
 `getValue(row, column)` uses a zero-based row index and looks the column up by name.
 The sentinel constant `ITable.NO_VALUE` is a marker object some `ITable` implementations
 return in place of `null` — check identity (`==`) against it rather than assuming a
-`null` return always means "no value."
+`null` return always means "no value." The message of a failed comparison shows such a
+cell as `no value`.
 
 See link:../datasets.html[Datasets] for how `IDataSet` assembles many `ITable`
 instances from a file, a live database, or code.

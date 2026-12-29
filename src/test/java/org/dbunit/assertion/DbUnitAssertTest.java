@@ -657,6 +657,21 @@ class DbUnitAssertTest
                                 + " expected column ID.");
     }
 
+    @Test
+    void testAssertEquals_expectedCellHasNoValue_messageSaysNoValue() throws Exception
+    {
+        final ITable expected = makeTable(new Object[] {1, ITable.NO_VALUE},
+                new Column("ID", DataType.UNKNOWN), new Column("NAME", DataType.UNKNOWN));
+        final ITable actual = makeTable(new Object[] {1, "Ann"},
+                new Column("ID", DataType.INTEGER), new Column("NAME", DataType.VARCHAR));
+
+        assertThatThrownBy(() -> assertion.assertEquals(expected, actual))
+                .as("The message must say that the expected table has no value there.")
+                .isInstanceOf(DbComparisonFailure.class)
+                .hasMessage("value (table=ACCOUNT, row=0, col=NAME)"
+                        + " expected:<no value> but was:<Ann>");
+    }
+
     private static ITable makeTable(final Object[] row, final Column... columns)
             throws DataSetException
     {

@@ -112,8 +112,8 @@ public class RegularExpressionValueComparer extends ValueComparerTemplateBase
             final int rowNum, final String columnName, final DataType dataType,
             final Object expectedValue, final Object actualValue) throws DatabaseUnitException
     {
-        final String regex = textOf(expectedValue);
-        final String actualText = textOf(actualValue);
+        final Object regex = textOrNoValueOf(expectedValue);
+        final Object actualText = textOrNoValueOf(actualValue);
 
         return super.doCompare(expectedTable, actualTable, rowNum, columnName, dataType, regex,
                 actualText);
@@ -152,6 +152,12 @@ public class RegularExpressionValueComparer extends ValueComparerTemplateBase
         }
 
         return isExpected;
+    }
+
+    /** Keeps a cell without a value, so that a fail message says that it has none. */
+    private static Object textOrNoValueOf(final Object value) throws TypeCastException
+    {
+        return value == ITable.NO_VALUE ? value : textOf(value);
     }
 
     /**
