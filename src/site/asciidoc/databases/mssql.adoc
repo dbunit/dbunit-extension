@@ -69,3 +69,22 @@ Using the Microsoft driver
 `SelectMethod=cursor` to the JDBC URL. See the FAQ:
 link:../faq.html#clonedconnection[Why am I getting a "Can't start a cloned
 connection" exception when I use InsertIdentityOperation?]
+
+With the Microsoft driver, dbUnit can miss the error of a trigger. When a
+trigger inserts, updates, or deletes rows of another table, the driver can
+report that result before the one of the operation, and dbUnit reads only the
+first result. This has two effects:
+
+* When the trigger then refuses the row, for example with `THROW`, dbUnit does
+not see the error. An `INSERT`, `UPDATE`, `DELETE`, `DELETE_ALL`, or `REFRESH`
+can change nothing and still report success.
+* When the trigger refuses nothing, dbUnit takes the number of rows that the
+trigger changed for the number that the operation changed. An `UPDATE` can log
+a warning about missing rows although none is missing, or log none although one
+is. A `REFRESH` can skip a new row without an error, or fail with a violation of
+the primary key for a row that exists.
+
+To avoid both, start the trigger with `SET NOCOUNT ON`. When the trigger has to
+stay as it is, turn on
+link:../properties.html#batchstatement[batched statements], which avoid both,
+too, except for a `REFRESH`, which never uses them.
