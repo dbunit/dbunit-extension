@@ -95,3 +95,12 @@ that looks like a configuration problem — see `IMetadataHandler` above.
 With `useAffectedRows=true` in the JDBC URL, the driver does not count a row that
 already has the values of the dataset. An `UPDATE` then logs a warning about
 missing rows although none is missing.
+
+Since MariaDB 11.6.2, `innodb_snapshot_isolation` is `ON` by default. In a
+transaction with `REPEATABLE READ`, the default isolation level, an operation then
+fails with "Record has changed since last read" when another connection inserted,
+updated, or deleted one of its rows after the first read of the transaction. For a
+`DELETE_ALL` or a `CLEAN_INSERT`, any row of the table counts. A `TRUNCATE_TABLE`
+does not fail. A `REFRESH` of a dataset with only the key columns does not fail
+either when the other connection deleted the row, and leaves the row out. To
+prevent all of this, commit before the operation, or use autocommit.
