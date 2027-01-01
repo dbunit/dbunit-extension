@@ -20,17 +20,21 @@
  */
 package org.dbunit.database.search;
 
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Set;
 
+import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
+import org.dbunit.database.IMetadataHandler;
 import org.dbunit.database.PrimaryKeyFilter.PkTableMap;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.FilteredDataSet;
 import org.dbunit.dataset.IDataSet;
 import org.dbunit.dataset.filter.ITableFilter;
 import org.dbunit.util.CollectionsHelper;
+import org.dbunit.util.QualifiedTableName;
 import org.dbunit.util.search.DepthFirstSearch;
 import org.dbunit.util.search.SearchException;
 import org.slf4j.Logger;
@@ -305,29 +309,35 @@ public class TablesDependencyHelper {
      * Lowercases the given table names when the database stores unquoted
      * identifiers in lowercase (e.g. PostgreSQL), so that
      * {@link DepthFirstSearch}'s visited-node set stays consistent with the
-     * lowercase FK-metadata names returned by the driver. For databases that
+     * lowercase FK-metadata names returned by the driver. Keeps a name when
+     * the database stores a table under exactly that name. For databases that
      * store uppercase or mixed-case identifiers the names are returned as-is,
      * because uppercase normalization would corrupt quoted mixed-case
      * identifiers that are already in their stored form.
      *
      * @param connection the database connection used to determine stored identifier case.
      * @param tableNames the table names to normalize.
-     * @return the table names lowercased if needed, otherwise the original array.
-     * @throws SearchException if the JDBC connection cannot be obtained.
+     * @return The table names in their stored case, or the original array when the
+     * database does not store unquoted identifiers in lowercase.
+     * @throws SearchException If the database metadata cannot be read.
      */
     private static String[] normalizeToStoredCase(final IDatabaseConnection connection,
             final String[] tableNames) throws SearchException
     {
         try
         {
-            if (!connection.getConnection().getMetaData().storesLowerCaseIdentifiers())
+            final DatabaseMetaData metaData = connection.getConnection().getMetaData();
+            if (!metaData.storesLowerCaseIdentifiers())
             {
                 return tableNames;
             }
             final String[] normalized = new String[tableNames.length];
             for (int i = 0; i < tableNames.length; i++)
             {
-                normalized[i] = tableNames[i].toLowerCase(Locale.ENGLISH);
+                final String lowerCaseName = tableNames[i].toLowerCase(Locale.ENGLISH);
+                final boolean isStoredName = tableNames[i].equals(lowerCaseName)
+                        || isQuotedTableName(connection, metaData, tableNames[i]);
+                normalized[i] = isStoredName ? tableNames[i] : lowerCaseName;
             }
             return normalized;
         }
@@ -335,6 +345,34 @@ public class TablesDependencyHelper {
         {
             throw new SearchException(e);
         }
+    }
+
+    /**
+     * Tells whether the database stores a table under exactly this name, as it does
+     * for a quoted name. A database that ignores the case of quoted names, such as
+     * MySQL on Windows, finds a table by a name in any case, so there the lookup
+     * would prove nothing.
+     *
+     * @param connection The database connection that gives the schema and the metadata handler.
+     * @param metaData The metadata of the database.
+     * @param tableName The table name to look up, with or without a schema.
+     * @return Whether the database stores a table under exactly this name; {@code false}
+     * when the database ignores the case of quoted names.
+     * @throws SQLException If the database metadata cannot be read.
+     */
+    private static boolean isQuotedTableName(final IDatabaseConnection connection,
+            final DatabaseMetaData metaData, final String tableName) throws SQLException
+    {
+        if (!metaData.supportsMixedCaseQuotedIdentifiers())
+        {
+            return false;
+        }
+        final QualifiedTableName qualifiedName =
+                new QualifiedTableName(tableName, connection.getSchema());
+        final IMetadataHandler metadataHandler = (IMetadataHandler) connection.getConfig()
+                .getProperty(DatabaseConfig.PROPERTY_METADATA_HANDLER);
+        return metadataHandler.tableExists(metaData, qualifiedName.getSchema(),
+                qualifiedName.getTable());
     }
 
 }

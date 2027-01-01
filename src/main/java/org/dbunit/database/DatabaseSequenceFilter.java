@@ -20,6 +20,7 @@
  */
 package org.dbunit.database;
 
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,6 +37,7 @@ import org.dbunit.database.search.ExportedKeysSearchCallback;
 import org.dbunit.database.search.ImportedKeysSearchCallback;
 import org.dbunit.dataset.DataSetException;
 import org.dbunit.dataset.filter.SequenceTableFilter;
+import org.dbunit.util.QualifiedTableName;
 import org.dbunit.util.search.DepthFirstSearch;
 import org.dbunit.util.search.ISearchCallback;
 import org.dbunit.util.search.SearchException;
@@ -135,17 +137,17 @@ public class DatabaseSequenceFilter extends SequenceTableFilter
         Map exportedEdgesCache = new HashMap();
         String[] normalizedNames;
         try {
+            // Dependency-set entries come back in the database's native identifier case (e.g.
+            // lowercase on PostgreSQL), which can differ from the caller-supplied tableNames
+            // case; normalize here so the searches, sort()/componentsOf()'s edge lookups and the
+            // cycle-dedup below key on the same case as the intersect sets they compare against.
+            normalizedNames = normalizeToStoredCase(connection, tableNames);
             for (int i = 0; i < tableNames.length; i++) {
                 String tableName = tableNames[i];
                 DependencyInfo info = getDependencyInfo(connection, tableName,
-                        importedEdgesCache, exportedEdgesCache);
+                        normalizedNames[i], importedEdgesCache, exportedEdgesCache);
                 dependencies.put(tableName, info);
             }
-            // Dependency-set entries come back in the database's native identifier case (e.g.
-            // lowercase on PostgreSQL), which can differ from the caller-supplied tableNames
-            // case; normalize here so both sort()/componentsOf()'s edge lookups and the
-            // cycle-dedup below key on the same case as the intersect sets they compare against.
-            normalizedNames = normalizeToStoredCase(connection, tableNames);
         } catch (SearchException e) {
             throw new DataSetException("Exception while searching the dependent tables.", e);
         }
@@ -364,6 +366,7 @@ public class DatabaseSequenceFilter extends SequenceTableFilter
      * Creates the dependency information for the given table.
      * @param connection The database connection used to resolve foreign-key metadata.
      * @param tableName The table name for which to compute dependency information.
+     * @param normalizedName {@code tableName} normalized to the database's stored identifier case.
      * @param importedEdgesCache Per-{@code sortTableNames}-invocation cache of {@code ImportedKeysSearchCallback}
      * edges, shared across all tables being sorted; keyed by table name.
      * @param exportedEdgesCache Same as {@code importedEdgesCache}, for {@code ExportedKeysSearchCallback} edges.
@@ -371,7 +374,7 @@ public class DatabaseSequenceFilter extends SequenceTableFilter
      * @throws SearchException If the JDBC connection cannot be obtained.
      */
     private static DependencyInfo getDependencyInfo(
-            IDatabaseConnection connection, String tableName,
+            IDatabaseConnection connection, String tableName, String normalizedName,
             Map importedEdgesCache, Map exportedEdgesCache)
     throws SearchException
     {
@@ -387,7 +390,7 @@ public class DatabaseSequenceFilter extends SequenceTableFilter
                 new ImportedKeysSearchCallback(connection), importedEdgesCache);
         ISearchCallback exportedCallback = new CachingSearchCallback(
                 new ExportedKeysSearchCallback(connection), exportedEdgesCache);
-        String[] normalizedRoot = normalizeToStoredCase(connection, new String[] {tableName});
+        String[] normalizedRoot = {normalizedName};
 
         Set allDependsOnTablesSet = new DepthFirstSearch().search(normalizedRoot, importedCallback);
         Set allDependentTablesSet = new DepthFirstSearch().search(normalizedRoot, exportedCallback);
@@ -408,29 +411,35 @@ public class DatabaseSequenceFilter extends SequenceTableFilter
     /**
      * Lowercases the given table names when the database stores unquoted identifiers in
      * lowercase (e.g. PostgreSQL), so that {@link DepthFirstSearch}'s visited-node set stays
-     * consistent with the lowercase FK-metadata names returned by the driver. Mirrors
+     * consistent with the lowercase FK-metadata names returned by the driver. Keeps a name
+     * when the database stores a table under exactly that name. Mirrors
      * {@code TablesDependencyHelper.normalizeToStoredCase}, duplicated here (rather than reused)
      * since it is private there and this class no longer calls through the helper's per-search
      * factory methods -- doing so would prevent the callback (and therefore its edge cache) from
      * being shared between the direct and transitive searches for the same table.
      * @param connection The database connection used to determine stored identifier case.
      * @param tableNames The table names to normalize.
-     * @return The table names lowercased if needed, otherwise the original array.
-     * @throws SearchException If the JDBC connection cannot be obtained.
+     * @return The table names in their stored case, or the original array when the database does
+     * not store unquoted identifiers in lowercase.
+     * @throws SearchException If the database metadata cannot be read.
      */
     private static String[] normalizeToStoredCase(IDatabaseConnection connection, String[] tableNames)
     throws SearchException
     {
         try
         {
-            if (!connection.getConnection().getMetaData().storesLowerCaseIdentifiers())
+            DatabaseMetaData metaData = connection.getConnection().getMetaData();
+            if (!metaData.storesLowerCaseIdentifiers())
             {
                 return tableNames;
             }
             String[] normalized = new String[tableNames.length];
             for (int i = 0; i < tableNames.length; i++)
             {
-                normalized[i] = tableNames[i].toLowerCase(Locale.ENGLISH);
+                String lowerCaseName = tableNames[i].toLowerCase(Locale.ENGLISH);
+                boolean isStoredName = tableNames[i].equals(lowerCaseName)
+                        || isQuotedTableName(connection, metaData, tableNames[i]);
+                normalized[i] = isStoredName ? tableNames[i] : lowerCaseName;
             }
             return normalized;
         }
@@ -438,6 +447,32 @@ public class DatabaseSequenceFilter extends SequenceTableFilter
         {
             throw new SearchException(e);
         }
+    }
+
+    /**
+     * Tells whether the database stores a table under exactly this name, as it does for a quoted
+     * name. A database that ignores the case of quoted names, such as MySQL on Windows, finds a
+     * table by a name in any case, so there the lookup would prove nothing.
+     * @param connection The database connection that gives the schema and the metadata handler.
+     * @param metaData The metadata of the database.
+     * @param tableName The table name to look up, with or without a schema.
+     * @return Whether the database stores a table under exactly this name; {@code false} when
+     * the database ignores the case of quoted names.
+     * @throws SQLException If the database metadata cannot be read.
+     */
+    private static boolean isQuotedTableName(IDatabaseConnection connection,
+            DatabaseMetaData metaData, String tableName) throws SQLException
+    {
+        if (!metaData.supportsMixedCaseQuotedIdentifiers())
+        {
+            return false;
+        }
+        QualifiedTableName qualifiedName =
+                new QualifiedTableName(tableName, connection.getSchema());
+        IMetadataHandler metadataHandler = (IMetadataHandler) connection.getConfig()
+                .getProperty(DatabaseConfig.PROPERTY_METADATA_HANDLER);
+        return metadataHandler.tableExists(metaData, qualifiedName.getSchema(),
+                qualifiedName.getTable());
     }
 
     /**

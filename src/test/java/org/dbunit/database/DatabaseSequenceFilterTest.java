@@ -195,6 +195,55 @@ class DatabaseSequenceFilterTest
     }
 
     @Test
+    void testSort_lowerCaseFoldingDatabaseAndQuotedMixedCaseNames_ordersTablesByForeignKeys()
+            throws Exception
+    {
+        final Connection realConnection = DriverManager.getConnection(
+                "jdbc:h2:mem:dbunit_seqfilter_mixedcase;DATABASE_TO_LOWER=TRUE");
+        final Statement stmt = realConnection.createStatement();
+        stmt.execute("CREATE TABLE CUSTOMER (ID INT PRIMARY KEY)");
+        stmt.execute("CREATE TABLE \"AccountEntry\" "
+                + "(ID INT PRIMARY KEY, CUSTOMER_ID INT REFERENCES CUSTOMER(ID))");
+        stmt.execute("CREATE TABLE \"EntryLine\" "
+                + "(ID INT PRIMARY KEY, ENTRY_ID INT REFERENCES \"AccountEntry\"(ID))");
+        stmt.close();
+        connection = new DatabaseConnection(realConnection);
+
+        final String[] sorted = DatabaseSequenceFilter.sortTableNames(connection,
+                new String[] {"EntryLine", "AccountEntry", "CUSTOMER"});
+
+        assertThat(sorted)
+                .as("The sort must find a table with a quoted name by exactly that name, "
+                        + "and CUSTOMER by its stored name 'customer'.")
+                .containsExactly("CUSTOMER", "AccountEntry", "EntryLine");
+    }
+
+    @Test
+    void testSort_databaseIgnoresCaseOfNames_ordersTablesByForeignKeys() throws Exception
+    {
+        // The driver then reports that quoted names ignore the case, as on MySQL on Windows
+        final Connection realConnection = DriverManager.getConnection(
+                "jdbc:h2:mem:dbunit_seqfilter_ignorecase;DATABASE_TO_LOWER=TRUE;"
+                        + "CASE_INSENSITIVE_IDENTIFIERS=TRUE");
+        final Statement stmt = realConnection.createStatement();
+        stmt.execute("CREATE TABLE PARENT (ID INT PRIMARY KEY)");
+        stmt.execute(
+                "CREATE TABLE CHILD (ID INT PRIMARY KEY, PARENT_ID INT REFERENCES PARENT(ID))");
+        stmt.close();
+        connection = new DatabaseConnection(realConnection);
+        connection.getConfig().setProperty(DatabaseConfig.PROPERTY_METADATA_HANDLER,
+                new CaseIgnoringMetadataHandler());
+
+        final String[] sorted = DatabaseSequenceFilter.sortTableNames(connection,
+                new String[] {"CHILD", "PARENT"});
+
+        assertThat(sorted)
+                .as("The sort must use the stored names 'child' and 'parent', although the "
+                        + "database finds the tables by the names of the caller, too.")
+                .containsExactly("PARENT", "CHILD");
+    }
+
+    @Test
     void testSort_cyclicFkConstraints_throwsCyclicTablesDependencyException() throws Exception
     {
         connection = InMemoryDatabaseConnection.create();
