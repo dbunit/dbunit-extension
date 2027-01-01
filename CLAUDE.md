@@ -187,7 +187,7 @@ Integration tests use `DatabaseEnvironment` to bootstrap the target database fro
     - A squashed commit keeps its oldest member's author date, and its message describes the combined final state with the members' trailers deduplicated in one footer block.
     - Before moving the branch: create a backup branch, verify the new tip's tree equals the old tip's, and run the commit check, which "This Repository" names, on every commit whose tree changed. A conflict-free replay does not prove that the commits in between still build.
     - An autosquash of only `fixup!` and `amend!` commits needs less: run the commit check on each commit that absorbed one, and the tip check at the tip. Run the commit check on the later commits too only when a fixup renames or removes something they use.
-    - Do not push a rewritten branch unless told to; it needs `--force-with-lease`.
+    - Do not push a rewritten branch unless told to; it needs `--force-with-lease --force-if-includes`. After a fetch, the first option alone lets a push drop commits that somebody pushed from elsewhere.
     - GitHub's "Rebase and merge" gives every commit a new hash. Before rebasing a branch that was cut from the merged branch, compare main with the old tip of the merged branch (`git diff`). When the merged content is equal, move only the branch's own commits: `git rebase --onto origin/main <old tip of the merged branch>`.
 
 - Commit Messages:
